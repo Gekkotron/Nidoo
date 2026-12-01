@@ -23,17 +23,24 @@ Under it, one tile per figure. Each shows its current value, a line of detail an
 | Devices | the devices the hub knows | the number of entities |
 | Retained | the messages the broker keeps for the retained topics | |
 | Commands | the commands the hub sent today | |
+| History drops | the states the history lost since the hub started (left out when history is off) | when the last drop happened |
+| Engine lag | the times the flow engine fell behind its event feed since the start | when it last happened |
+| Flow failures | the flow runs that failed today | |
 | Broker | up or down (red when down) | since when |
 | Zigbee2MQTT | up or down (red when down) | since when |
 | Database | up or down (red when down) | since when |
 
 Tap a CPU, RAM, Disk or Temperature tile to open its full chart. It has the 24 h, 7 d and 30 d ranges, with the server and the hub as two lines and a key, the same look as the [history](history.md) chart of an entity.
 
+The three tiles after Commands are the hub's own counters. A counter at zero reads **none** and is quiet. Above zero it turns amber. A drop or a lag counted since the start but with no known time reads **since start**. Tap **Flow failures** to open the [flows](flows.md) page and see which flow failed.
+
 A tile reads **unknown** when the hub cannot measure it right now. This is not a fault. A machine that exposes no temperature sensor, such as many virtual machines, has no Temperature tile at all. A broker that does not report its retained count leaves the Retained tile unknown.
 
 ## Restarts
 
-Tap the uptime card for the restart list. It covers the last 30 days, newest first. Each row has the time the hub started, how long it was down before that, and whether the stop before it was a **clean stop**, an **unexpected stop**, or the **first start** (the first time the hub ever ran on this data).
+Tap the uptime card for the restart list. It covers the last 30 days, newest first. Each row has the time the hub started, how long it was down before that, and whether the stop before it was a **clean stop**, an **unexpected stop**, a **task failed** stop, or the **first start** (the first time the hub ever ran on this data). A **task failed** row names the part that failed, such as "Task failed: flow engine".
+
+When a core part of the hub stops, the hub does not limp on without it. The core parts are the MQTT link, the web server, the flow engine, the alarm, the push retry, the history writer and the other background services. If one of them ends or crashes, the hub exits on purpose, so it restarts itself and the house keeps working. The restart list then says which part failed. This relies on the container restart policy: the Docker install sets `restart: unless-stopped` in `compose.yml`, which brings the hub back up. A part that is only waiting for a setting you have not entered is not a failure and does not restart the hub.
 
 The same view is at [`GET /api/v1/system`](../reference/http-api.md#system-health), and an assistant reads it with the `system_status` tool (see [MCP tools](../reference/mcp-tools.md)).
 
@@ -48,13 +55,15 @@ At the next start the hub reads that file:
 - **Clean stop**: the note is there. Stopping with `docker compose stop`, `docker compose restart` or `docker compose up -d --build` counts as clean, so a rebuild or an update does not look like a fault. A stop that arrives while the hub is still starting is clean too.
 - **Unexpected stop**: there is no note, only the last heartbeat. A crash, a `kill -9`, a power cut or a host that froze all look like this. The downtime is counted from the last heartbeat, so it is accurate to about a minute.
 
-Only an unexpected restart sends a push. A clean restart is recorded and shown in the list, and nothing is sent.
+Only an unexpected restart or a task failure sends a push. A clean restart is recorded and shown in the list, and nothing is sent.
 
 ## Notify me
 
 At the bottom of the page, **Notify me** is off by default. Turn it on to receive these pushes on the Android app (see [Push notifications](push-notifications.md)):
 
 - **Hub restarted unexpectedly**: one push after the restart, with how long the hub was down when that is known. A clean restart sends nothing.
+- **Hub restarted after a task failure**: one push after the restart that names the part that failed, such as "The flow engine failed and the hub restarted (down 1 min)."
+- **History lost states**: one push once the history stops dropping states, with how many were lost and between which times, such as "History lost 1240 states between 14:02 and 14:09." It is sent once per episode, not once per state.
 - **Broker, Zigbee2MQTT or database unreachable** for 5 minutes in a row: one "unreachable" push. When it answers again, one "reachable again" push follows. A shorter outage sends nothing, in either direction.
 
 The switch is also `PUT /api/v1/system/notify` in the [HTTP API](../reference/http-api.md#system-health).
