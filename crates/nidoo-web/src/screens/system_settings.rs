@@ -441,7 +441,9 @@ fn RestartRow(restart: RestartView) -> impl IntoView {
         StopKind::First => SystemText::StopFirst,
         StopKind::Clean => SystemText::StopClean,
         StopKind::Unexpected => SystemText::StopUnexpected,
+        StopKind::TaskFailed => SystemText::StopTaskFailed,
     };
+    let task = restart.task.clone();
     let down = move || {
         let l = lang();
         let how_long = restart
@@ -454,7 +456,15 @@ fn RestartRow(restart: RestartView) -> impl IntoView {
             <span class="system__restart-when">
                 {move || date_time(lang(), local_date_time(restart.started_at))}
             </span>
-            <span class="system__restart-stop">{move || system_text(lang(), stop)}</span>
+            <span class="system__restart-stop">{move || {
+                let l = lang();
+                let text = system_text(l, stop);
+                match &task {
+                    Some(task) if l == Lang::Fr => format!("{text} : {task}"),
+                    Some(task) => format!("{text}: {task}"),
+                    None => text.to_owned(),
+                }
+            }}</span>
             <span class="system__restart-down">{move || (!first).then(down)}</span>
         </li>
     }

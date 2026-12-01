@@ -17,7 +17,21 @@ pub const FILE: &str = "system-heartbeat.json";
 pub struct Heartbeat {
     pub heartbeat: u64,
     pub clean_stop: Option<u64>,
+    /// Set when a core task ended and the hub is exiting to be restarted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_task: Option<FailedTask>,
 }
+
+/// A core task that ended: which one, why (cut to [`REASON_MAX`] characters) and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedTask {
+    pub task: String,
+    pub reason: String,
+    pub at: u64,
+}
+
+/// The longest failure reason kept in the file.
+const REASON_MAX: usize = 200;
 
 /// What the previous run left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,13 +54,23 @@ pub fn read(dir: &Path) -> Previous {
 }
 
 /// How the previous run ended and how long the hub was down (seconds, if known).
-pub fn classify(prev: &Previous, boot: u64) -> (StopKind, Option<u64>) {
+/// The third value is the failed task's name, for a task failure.
+pub fn classify(prev: &Previous, boot: u64) -> (StopKind, Option<u64>, Option<String>) {
     match prev {
-        Previous::None => (StopKind::First, Some(0)),
-        Previous::Corrupt => (StopKind::Unexpected, None),
-        Previous::Found(h) => match h.clean_stop {
-            Some(t) => (StopKind::Clean, Some(boot.saturating_sub(t))),
-            None => (StopKind::Unexpected, Some(boot.saturating_sub(h.heartbeat))),
+        Previous::None => (StopKind::First, Some(0), None),
+        Previous::Corrupt => (StopKind::Unexpected, None, None),
+        Previous::Found(h) => match (&h.failed_task, h.clean_stop) {
+            (Some(f), _) => (
+                StopKind::TaskFailed,
+                Some(boot.saturating_sub(f.at)),
+                Some(f.task.clone()),
+            ),
+            (None, Some(t)) => (StopKind::Clean, Some(boot.saturating_sub(t)), None),
+            (None, None) => (
+                StopKind::Unexpected,
+                Some(boot.saturating_sub(h.heartbeat)),
+                None,
+            ),
         },
     }
 }
@@ -79,6 +103,7 @@ pub fn write_heartbeat(dir: &Path, now: u64) -> io::Result<()> {
         &Heartbeat {
             heartbeat: now,
             clean_stop: None,
+            failed_task: None,
         },
     )
 }
@@ -101,6 +126,36 @@ pub fn write_clean_stop(dir: &Path, now: u64) -> io::Result<()> {
         &Heartbeat {
             heartbeat,
             clean_stop: Some(now),
+            failed_task: None,
+        },
+    )
+}
+
+/// Record that a core task ended, keeping the previous heartbeat value. Like a clean stop,
+/// later heartbeats of this process into `dir` are skipped so the marker stays; unlike it,
+/// a clean stop already written wins (a deliberate stop is never a failure). Without a
+/// heartbeat file nothing is written.
+pub fn write_task_failure(dir: &Path, now: u64, task: &str, reason: &str) -> io::Result<()> {
+    let mut stopped = stopped();
+    if stopped.iter().any(|d| d == dir) {
+        return Ok(());
+    }
+    stopped.push(dir.to_path_buf());
+    let heartbeat = match read(dir) {
+        Previous::None => return Ok(()),
+        Previous::Found(h) => h.heartbeat,
+        Previous::Corrupt => now,
+    };
+    write(
+        dir,
+        &Heartbeat {
+            heartbeat,
+            clean_stop: None,
+            failed_task: Some(FailedTask {
+                task: task.to_owned(),
+                reason: reason.chars().take(REASON_MAX).collect(),
+                at: now,
+            }),
         },
     )
 }
@@ -113,12 +168,16 @@ mod tests {
         Previous::Found(Heartbeat {
             heartbeat,
             clean_stop,
+            failed_task: None,
         })
     }
 
     #[test]
     fn first_boot_is_first() {
-        assert_eq!(classify(&Previous::None, 500), (StopKind::First, Some(0)));
+        assert_eq!(
+            classify(&Previous::None, 500),
+            (StopKind::First, Some(0), None)
+        );
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Previous::None);
     }
@@ -127,7 +186,7 @@ mod tests {
     fn clean_stop_counts_from_stop_time() {
         assert_eq!(
             classify(&found(90, Some(100)), 160),
-            (StopKind::Clean, Some(60))
+            (StopKind::Clean, Some(60), None)
         );
     }
 
@@ -135,7 +194,7 @@ mod tests {
     fn missing_marker_is_unexpected() {
         assert_eq!(
             classify(&found(100, None), 400),
-            (StopKind::Unexpected, Some(300))
+            (StopKind::Unexpected, Some(300), None)
         );
     }
 
@@ -143,7 +202,7 @@ mod tests {
     fn clock_backwards_saturates() {
         assert_eq!(
             classify(&found(500, None), 400),
-            (StopKind::Unexpected, Some(0))
+            (StopKind::Unexpected, Some(0), None)
         );
     }
 
@@ -153,7 +212,7 @@ mod tests {
         std::fs::write(dir.path().join(FILE), b"{\"heart").unwrap();
         let prev = read(dir.path());
         assert_eq!(prev, Previous::Corrupt);
-        assert_eq!(classify(&prev, 400), (StopKind::Unexpected, None));
+        assert_eq!(classify(&prev, 400), (StopKind::Unexpected, None, None));
     }
 
     #[test]
@@ -182,5 +241,60 @@ mod tests {
         assert_eq!(read(dir.path()), Previous::None);
         write_heartbeat(dir.path(), 30).unwrap();
         assert_eq!(read(dir.path()), Previous::None);
+    }
+
+    #[test]
+    fn task_failure_is_classified_with_its_task() {
+        let dir = tempfile::tempdir().unwrap();
+        write_heartbeat(dir.path(), 100).unwrap();
+        write_task_failure(dir.path(), 130, "flow engine", "boom").unwrap();
+        assert_eq!(
+            classify(&read(dir.path()), 160),
+            (StopKind::TaskFailed, Some(30), Some("flow engine".into()))
+        );
+    }
+
+    #[test]
+    fn task_failure_after_clean_stop_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        write_heartbeat(dir.path(), 100).unwrap();
+        write_clean_stop(dir.path(), 120).unwrap();
+        write_task_failure(dir.path(), 130, "x", "y").unwrap();
+        assert_eq!(classify(&read(dir.path()), 160).0, StopKind::Clean);
+    }
+
+    #[test]
+    fn heartbeat_after_task_failure_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        write_heartbeat(dir.path(), 100).unwrap();
+        write_task_failure(dir.path(), 130, "x", "y").unwrap();
+        write_heartbeat(dir.path(), 200).unwrap();
+        let Previous::Found(h) = read(dir.path()) else {
+            panic!("no heartbeat file");
+        };
+        assert_eq!(h.heartbeat, 100);
+        assert!(h.failed_task.is_some());
+    }
+
+    #[test]
+    fn old_heartbeat_without_failed_task_parses() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(FILE),
+            br#"{"heartbeat":100,"clean_stop":null}"#,
+        )
+        .unwrap();
+        assert_eq!(read(dir.path()), found(100, None));
+    }
+
+    #[test]
+    fn reason_is_cut_to_200_chars() {
+        let dir = tempfile::tempdir().unwrap();
+        write_heartbeat(dir.path(), 100).unwrap();
+        write_task_failure(dir.path(), 130, "x", &"é".repeat(500)).unwrap();
+        let Previous::Found(h) = read(dir.path()) else {
+            panic!("no heartbeat file");
+        };
+        assert_eq!(h.failed_task.unwrap().reason.chars().count(), 200);
     }
 }

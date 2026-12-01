@@ -218,7 +218,7 @@ impl Hub {
 
     /// Reads what the previous run left in `dir` before this run writes its first heartbeat.
     fn system_boot(&self, dir: &Path, boot: u64) {
-        let (stop, down_secs) = heartbeat::classify(&heartbeat::read(dir), boot);
+        let (stop, down_secs, task) = heartbeat::classify(&heartbeat::read(dir), boot);
         {
             let mut state = self.system_state();
             state.started_at = boot;
@@ -226,11 +226,12 @@ impl Hub {
                 started_at: boot,
                 down_secs,
                 stop,
+                task: task.clone(),
             });
         }
-        tracing::info!(?stop, ?down_secs, "hub started");
-        if stop == StopKind::Unexpected && self.system_notify() {
-            self.raise_system(Some(restart_alert(boot, down_secs)));
+        tracing::info!(?stop, ?down_secs, ?task, "hub started");
+        if matches!(stop, StopKind::Unexpected | StopKind::TaskFailed) && self.system_notify() {
+            self.raise_system(Some(restart_alert(boot, down_secs, task.as_deref())));
         }
     }
 
@@ -644,12 +645,25 @@ fn gigabytes(bytes: u64) -> String {
 
 /// The push sent after an unexpected stop. The `loc` arguments are strings, as the push
 /// service requires; an unknown downtime leaves `minutes` out.
-fn restart_alert(boot: u64, down_secs: Option<u64>) -> Value {
+fn restart_alert(boot: u64, down_secs: Option<u64>, task: Option<&str>) -> Value {
     let minutes = down_secs.map(|secs| secs / 60);
     let down = minutes.map_or_else(|| "an unknown time".to_owned(), |m| format!("{m} min"));
-    let args = match minutes {
+    let mut args = match minutes {
         Some(m) => json!({"minutes": m.to_string()}),
         None => json!({}),
+    };
+    let (body, key) = match task {
+        Some(task) => {
+            args["task"] = json!(task);
+            (
+                format!("The {task} failed and the hub restarted (down {down})."),
+                "hub.restarted_task_failed",
+            )
+        }
+        None => (
+            format!("The hub restarted after an unexpected stop (down {down})."),
+            "hub.restarted_unexpectedly",
+        ),
     };
     json!({
         "v": 1,
@@ -657,10 +671,10 @@ fn restart_alert(boot: u64, down_secs: Option<u64>) -> Value {
         "channel": "system",
         "severity": "warning",
         "title": "Hub restarted",
-        "body": format!("The hub restarted after an unexpected stop (down {down})."),
+        "body": body,
         "silent": false,
         "ttl": RESTART_TTL,
-        "loc": {"key": "hub.restarted_unexpectedly", "args": args},
+        "loc": {"key": key, "args": args},
     })
 }
 
@@ -755,7 +769,7 @@ mod tests {
 
     #[test]
     fn restart_alert_texts() {
-        let alert = restart_alert(1_000, Some(725));
+        let alert = restart_alert(1_000, Some(725), None);
         assert_eq!(alert["id"], "hub-restart-1000");
         assert_eq!(
             alert["body"],
@@ -763,7 +777,7 @@ mod tests {
         );
         assert_eq!(alert["loc"]["key"], "hub.restarted_unexpectedly");
         assert_eq!(alert["loc"]["args"]["minutes"], "12");
-        let unknown = restart_alert(1_000, None);
+        let unknown = restart_alert(1_000, None, None);
         assert_eq!(
             unknown["body"],
             "The hub restarted after an unexpected stop (down an unknown time)."
@@ -772,10 +786,27 @@ mod tests {
     }
 
     #[test]
+    fn restart_alert_names_the_failed_task() {
+        let alert = restart_alert(1_000, Some(65), Some("flow engine"));
+        assert_eq!(
+            alert["body"],
+            "The flow engine failed and the hub restarted (down 1 min)."
+        );
+        assert_eq!(alert["loc"]["key"], "hub.restarted_task_failed");
+        assert_eq!(
+            alert["loc"]["args"],
+            json!({"task": "flow engine", "minutes": "1"})
+        );
+    }
+
+    #[test]
     fn restart_alert_passes_the_push_checks() {
-        let alert =
-            nidoo_push::normalize::normalize("system", &restart_alert(1_000, Some(600)), 1_000)
-                .expect("a valid alert");
+        let alert = nidoo_push::normalize::normalize(
+            "system",
+            &restart_alert(1_000, Some(600), None),
+            1_000,
+        )
+        .expect("a valid alert");
         assert!(alert.loc.is_some(), "the loc hint was dropped");
     }
 
@@ -812,6 +843,7 @@ mod tests {
             started_at: T0,
             down_secs: Some(600),
             stop: StopKind::Unexpected,
+            task: None,
         };
         let mut state = SystemState::new(false, T0);
         state.pending = Some(start.clone());

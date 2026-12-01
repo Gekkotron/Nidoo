@@ -47,6 +47,7 @@ pub enum SystemText {
     DownFor,
     StopClean,
     StopUnexpected,
+    StopTaskFailed,
     StopFirst,
     UnitSecond,
     SupervisorTitle,
@@ -122,6 +123,7 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
         DownFor => ("down", "arrêt de"),
         StopClean => ("Clean stop", "Arrêt propre"),
         StopUnexpected => ("Unexpected stop", "Arrêt inattendu"),
+        StopTaskFailed => ("Task failed", "Tâche en échec"),
         StopFirst => ("First start", "Premier démarrage"),
         UnitSecond => ("s", "s"),
         SupervisorTitle => ("Sensor supervisor", "Surveillance des capteurs"),
@@ -185,11 +187,12 @@ mod tests {
             | EngineLag | FlowFailures | NoneYet | SinceStart | Broker | Zigbee | Database
             | Hub | DatabaseSize | NotifyMe | NotifyHint | Loading | CouldNotLoad | UnitDay
             | UnitHour | UnitMinute | UnitGb | UnitMb | Back | Server | HubLine
-            | RestartsHeading | NoRestarts | DownFor | StopClean | StopUnexpected | StopFirst
-            | UnitSecond | SupervisorTitle | SupervisorHint | Supervise | SupervisorRecovered
-            | Sensitivity | SensitivityLow | SensitivityNormal | SensitivityHigh
-            | IgnoredSensors | AddSensor | Unignore | OpenProblems | NoProblems | Mute
-            | NeedsDatabase | CheckStuck | CheckSilent | CheckImpossible | For => true,
+            | RestartsHeading | NoRestarts | DownFor | StopClean | StopUnexpected
+            | StopTaskFailed | StopFirst | UnitSecond | SupervisorTitle | SupervisorHint
+            | Supervise | SupervisorRecovered | Sensitivity | SensitivityLow
+            | SensitivityNormal | SensitivityHigh | IgnoredSensors | AddSensor | Unignore
+            | OpenProblems | NoProblems | Mute | NeedsDatabase | CheckStuck | CheckSilent
+            | CheckImpossible | For => true,
         }
     }
 
@@ -238,6 +241,7 @@ mod tests {
             DownFor,
             StopClean,
             StopUnexpected,
+            StopTaskFailed,
             StopFirst,
             UnitSecond,
             SupervisorTitle,

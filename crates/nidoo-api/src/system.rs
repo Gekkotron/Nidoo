@@ -64,6 +64,9 @@ pub struct RestartView {
     pub down_secs: Option<u64>,
     /// How the previous run ended.
     pub stop: StopKind,
+    /// The core task that failed, when the run ended on a task failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 /// How a run ended.
@@ -76,6 +79,8 @@ pub enum StopKind {
     Clean,
     /// The hub went down without saying so.
     Unexpected,
+    /// A core task ended and the hub exited to be restarted.
+    TaskFailed,
 }
 
 /// Processor load in percent.
@@ -198,6 +203,7 @@ mod tests {
                 started_at: 10,
                 down_secs: None,
                 stop: StopKind::Unexpected,
+                task: None,
             }],
             cpu: None,
             ram: None,
