@@ -903,6 +903,22 @@ async fn gt_on_a_bool_fails_the_run() {
 }
 
 #[tokio::test]
+async fn failed_run_counts_a_flow_failure() {
+    let (hub, publisher, _engine) = engine_hub();
+    let _log = echo(publisher, Arc::clone(&hub));
+    let flow = tweaked(|v| v["nodes"][1]["params"] = serde_json::json!({"op": "gt", "value": 1}));
+    hub.ingest(FLOW_TOPIC, flow.as_bytes());
+    settle().await;
+    let mut events = hub.subscribe();
+    assert_eq!(hub.flow_failures_total(), 0);
+
+    motion(&hub, false);
+    motion(&hub, true);
+    next_run_event(&mut events, RunStatus::Failed).await;
+    assert_eq!(hub.flow_failures_total(), 1);
+}
+
+#[tokio::test]
 async fn string_to_filter_never_fires() {
     let (hub, _publisher, _engine) = engine_hub();
     let flow = tweaked(|v| v["nodes"][0]["params"]["to"] = "true".into());

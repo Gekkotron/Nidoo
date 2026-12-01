@@ -50,6 +50,7 @@ pub async fn run(
                 };
                 if !pending.push(inc) {
                     pending_drops += 1;
+                    history.note_drop(crate::clock::now());
                     if !drop_logged {
                         tracing::warn!("history pending buffer full; dropping oldest states");
                         drop_logged = true;
