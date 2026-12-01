@@ -438,6 +438,28 @@ async fn server_error_does_not_retry_immediately() {
 }
 
 #[tokio::test]
+async fn unreadable_key_file_stays_off_without_ending() {
+    let mut cfg = Config::default();
+    cfg.solcast.enabled = true;
+    cfg.solcast.sites = vec!["a".to_owned()];
+    cfg.solcast.api_key_file = Some(std::env::temp_dir().join(format!(
+        "nidoo-solar-poller-{}-missing.key",
+        std::process::id()
+    )));
+    let (tx, _rx) = mpsc::channel::<Publish>(16);
+    let hub = Hub::new(&cfg, tx);
+    let stub = Stub::new(&[("a", Answer::Ok)], 1.0);
+    let base = serve_stub(Arc::clone(&stub)).await;
+    let task = spawn_with(&hub, base, Duration::ZERO);
+
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(stub.total(), 0);
+    // The poller idles rather than ending: an ended core task restarts the hub.
+    assert!(!task.is_finished());
+    task.abort();
+}
+
+#[tokio::test]
 async fn unauthorized_stops_all_calls() {
     let app = app(true, &["a", "b"], 10).await;
     let stub = Stub::new(
