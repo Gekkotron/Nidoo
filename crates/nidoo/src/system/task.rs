@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, SecondsFormat};
+use chrono_tz::Tz;
 use nidoo_api::system::ids;
 use nidoo_api::{
     ConnectionStatus, DiskView, InternalsView, RestartView, ServiceState, ServiceView, StopKind,
@@ -20,11 +21,13 @@ use tokio::time::{MissedTickBehavior, timeout};
 
 use super::CommandsToday;
 use super::discovery::{availability_topic, config, config_topic, state_topic};
+use super::drops::DropWatch;
 use super::heartbeat;
 use super::restarts::{KEEP_SECS, WINDOW_SECS, uptime_pct};
 use super::sample::{Resources, Sampler};
 use super::services::{ServiceStatus, bridge_state, broker_state};
 use crate::clock;
+use crate::history::DropBatch;
 use crate::history::db::Db;
 use crate::hub::Hub;
 use crate::outage::{Outage, Service};
@@ -118,6 +121,8 @@ pub struct SystemState {
     epoch: Option<u64>,
     /// The local day of the last retention purge attempt.
     purged_on: Option<NaiveDate>,
+    /// Groups history drops into episodes.
+    drops: DropWatch,
 }
 
 impl SystemState {
@@ -140,6 +145,7 @@ impl SystemState {
             published: BTreeMap::new(),
             epoch: None,
             purged_on: None,
+            drops: DropWatch::default(),
         }
     }
 
@@ -278,12 +284,20 @@ impl Hub {
             epoch,
             last_backup: self.last_backup().and_then(|r| r.last_ok_at),
         };
+        // Taken every tick, so batches never pile up while pushes are off.
+        let batch = self.history().and_then(|h| h.take_drops());
+        let zone = self.zone();
         let (alerts, configs) = {
             let mut state = self.system_state();
             state
                 .flow_failures
                 .count(self.flow_failures_total(), readings.today);
-            let alerts = state.absorb(now, resources, db, &readings);
+            let mut alerts = state.absorb(now, resources, db, &readings);
+            if let Some(ep) = state.drops.tick(batch)
+                && readings.notify
+            {
+                alerts.push(drops_alert(&ep, zone));
+            }
             let values = state.values(&readings);
             let configs = self.publish_system(&mut state, readings.epoch, values);
             (alerts, configs)
@@ -650,9 +664,94 @@ fn restart_alert(boot: u64, down_secs: Option<u64>) -> Value {
     })
 }
 
+/// The push sent once a history-drop episode has ended. Times are in the house zone; dates
+/// are added when the episode spans two local days.
+fn drops_alert(ep: &DropBatch, zone: Tz) -> Value {
+    let at = |secs: u64| {
+        i64::try_from(secs)
+            .ok()
+            .and_then(|s| DateTime::from_timestamp(s, 0))
+            .map(|t| t.with_timezone(&zone))
+    };
+    let (from, to) = match (at(ep.first_at), at(ep.last_at)) {
+        (Some(a), Some(b)) => {
+            let fmt = if a.date_naive() == b.date_naive() {
+                "%H:%M"
+            } else {
+                "%Y-%m-%d %H:%M"
+            };
+            (a.format(fmt).to_string(), b.format(fmt).to_string())
+        }
+        _ => (ep.first_at.to_string(), ep.last_at.to_string()),
+    };
+    let count = ep.count.to_string();
+    json!({
+        "v": 1,
+        "id": format!("history-drops-{}", ep.last_at),
+        "channel": "system",
+        "severity": "warning",
+        "title": "History lost states",
+        "body": format!("History lost {count} states between {from} and {to}."),
+        "silent": false,
+        "ttl": RESTART_TTL,
+        "loc": {"key": "history.states_dropped", "args": {"count": count, "from": from, "to": to}},
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_alert_texts() {
+        // 2026-12-01 14:02:00 and 14:09:00 Europe/Paris
+        let ep = DropBatch {
+            count: 1240,
+            first_at: 1_796_130_120,
+            last_at: 1_796_130_540,
+        };
+        let a = drops_alert(&ep, chrono_tz::Europe::Paris);
+        assert_eq!(a["title"], "History lost states");
+        assert_eq!(
+            a["body"],
+            "History lost 1240 states between 14:02 and 14:09."
+        );
+        assert_eq!(a["severity"], "warning");
+        assert_eq!(a["channel"], "system");
+        assert_eq!(a["loc"]["key"], "history.states_dropped");
+        assert_eq!(a["loc"]["args"]["count"], "1240");
+        assert_eq!(a["id"], "history-drops-1796130540");
+    }
+
+    #[test]
+    fn drops_alert_adds_dates_across_midnight() {
+        // 2026-12-01 23:58 -> 2026-12-02 00:03 Europe/Paris
+        let ep = DropBatch {
+            count: 7,
+            first_at: 1_796_165_880,
+            last_at: 1_796_166_180,
+        };
+        let a = drops_alert(&ep, chrono_tz::Europe::Paris);
+        assert_eq!(
+            a["body"],
+            "History lost 7 states between 2026-12-01 23:58 and 2026-12-02 00:03."
+        );
+    }
+
+    #[test]
+    fn drops_alert_passes_the_push_checks() {
+        let ep = DropBatch {
+            count: 3,
+            first_at: 1_796_130_120,
+            last_at: 1_796_130_540,
+        };
+        nidoo_push::normalize::normalize(
+            "system",
+            &drops_alert(&ep, chrono_tz::Europe::Paris),
+            1_796_130_540,
+        )
+        .unwrap();
+    }
 
     #[test]
     fn restart_alert_texts() {
