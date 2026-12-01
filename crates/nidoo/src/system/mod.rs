@@ -1,5 +1,6 @@
 //! System health: machine figures, restart tracking and service status.
 
+pub mod core;
 pub mod discovery;
 pub mod drops;
 pub mod heartbeat;

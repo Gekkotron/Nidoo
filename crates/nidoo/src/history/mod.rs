@@ -23,6 +23,7 @@ use nidoo_core::history::Incoming;
 
 use self::db::Db;
 use crate::config::HistoryConfig;
+use crate::system::core::CoreTask;
 
 /// The channel the ingest path hands [`Incoming`]s to. The writer task drains it; a full
 /// channel drops the state via `try_send` so `Hub::ingest` never blocks.
@@ -79,6 +80,8 @@ pub struct History {
     /// Lowest hour (in microseconds) whose rollup may now be stale. The rollup task reads
     /// this and resets it to `i64::MAX` after a successful pass.
     pub(crate) dirty_from: AtomicI64,
+    /// The writer and rollup tasks, until [`History::take_tasks`] hands them out.
+    tasks: Mutex<Vec<CoreTask>>,
 }
 
 impl History {
@@ -94,15 +97,32 @@ impl History {
             drop_count: AtomicU64::new(0),
             drops: Mutex::new(DropLog::default()),
             dirty_from: AtomicI64::new(i64::MAX),
+            tasks: Mutex::new(Vec::new()),
         });
-        tokio::spawn(writer::run(
+        let writer = tokio::spawn(writer::run(
             db.clone(),
             history.clone(),
             rx,
             cfg.buffer_rows,
         ));
-        tokio::spawn(rollup::run(db, history.clone()));
+        let rollup = tokio::spawn(rollup::run(db, history.clone()));
+        *history.tasks.lock().unwrap_or_else(|e| e.into_inner()) = vec![
+            CoreTask {
+                name: "history writer",
+                handle: writer,
+            },
+            CoreTask {
+                name: "history rollup",
+                handle: rollup,
+            },
+        ];
         Ok(history)
+    }
+
+    /// Hands out the writer and rollup tasks so the caller can watch them. The first call
+    /// gets both; later calls, and instances built without tasks, get none.
+    pub fn take_tasks(&self) -> Vec<CoreTask> {
+        std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// Builds a History wrapping an existing [`Db`] with no spawned tasks — the caller
@@ -117,6 +137,7 @@ impl History {
             drop_count: AtomicU64::new(0),
             drops: Mutex::new(DropLog::default()),
             dirty_from: AtomicI64::new(i64::MAX),
+            tasks: Mutex::new(Vec::new()),
         })
     }
 
@@ -136,6 +157,7 @@ impl History {
             drop_count: AtomicU64::new(0),
             drops: Mutex::new(DropLog::default()),
             dirty_from: AtomicI64::new(i64::MAX),
+            tasks: Mutex::new(Vec::new()),
         });
         let handle = tokio::spawn(writer::run(db, history.clone(), rx, cfg.buffer_rows));
         Ok((history, handle))
@@ -151,6 +173,7 @@ impl History {
             drop_count: AtomicU64::new(0),
             drops: Mutex::new(DropLog::default()),
             dirty_from: AtomicI64::new(i64::MAX),
+            tasks: Mutex::new(Vec::new()),
         });
         (h, rx)
     }
