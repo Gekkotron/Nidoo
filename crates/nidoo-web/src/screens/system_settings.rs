@@ -106,13 +106,18 @@ fn Tile(
     #[prop(into)] value: Signal<String>,
     #[prop(into, optional)] sub: Signal<String>,
     #[prop(optional)] href: Option<String>,
+    /// Draws the value in the warning colour.
+    #[prop(optional)]
+    warn: bool,
     /// The entities of the tile's 24 h trend: the server's and, when there is one, the hub's.
     #[prop(optional)]
     trend: Option<(&'static str, Option<&'static str>)>,
 ) -> impl IntoView {
     let body = view! {
         <span class="system__label">{move || label.get()}</span>
-        <span class="system__value">{move || value.get()}</span>
+        <span class="system__value" class:system__value--warn=warn>
+            {move || value.get()}
+        </span>
         <span class="system__sub">{move || sub.get()}</span>
         {trend
             .map(|(server, hub)| match hub {
@@ -168,6 +173,52 @@ fn ServiceTile(service: ServiceView) -> impl IntoView {
             <span class="system__sub">{since}</span>
         </div>
     }
+}
+
+/// One internals tile: its caption, count, small line and whether it draws in the warning colour.
+struct InternalsTile {
+    label: SystemText,
+    value: String,
+    sub: String,
+    warn: bool,
+    href: Option<&'static str>,
+}
+
+/// The hub's own counters as tiles. History drops are left out when history is off, and each
+/// counter turns amber once it is above zero.
+fn internals_tiles(view: &SystemView, lang: Lang) -> Vec<InternalsTile> {
+    let internals = &view.internals;
+    let count = |n: u64| decimal_grouped(lang, n as f64, 0);
+    let last = |n: u64, at: Option<u64>| match at {
+        Some(at) => date_time(lang, local_date_time(at)),
+        None if n > 0 => system_text(lang, SystemText::SinceStart).to_owned(),
+        None => system_text(lang, SystemText::NoneYet).to_owned(),
+    };
+    let mut tiles = Vec::new();
+    if let Some(n) = internals.history_dropped {
+        tiles.push(InternalsTile {
+            label: SystemText::HistoryDrops,
+            value: count(n),
+            sub: last(n, internals.history_dropped_at),
+            warn: n > 0,
+            href: None,
+        });
+    }
+    tiles.push(InternalsTile {
+        label: SystemText::EngineLag,
+        value: count(internals.engine_lag_events),
+        sub: last(internals.engine_lag_events, internals.engine_lag_at),
+        warn: internals.engine_lag_events > 0,
+        href: None,
+    });
+    tiles.push(InternalsTile {
+        label: SystemText::FlowFailures,
+        value: count(internals.flow_failures_today),
+        sub: String::new(),
+        warn: internals.flow_failures_today > 0,
+        href: Some("/flows"),
+    });
+    tiles
 }
 
 /// The chart tiles and counters, in the order the page shows them.
@@ -238,6 +289,25 @@ fn tiles(view: &SystemView, lang: Lang) -> impl IntoView + use<> {
         .cloned()
         .map(|service| view! { <ServiceTile service /> })
         .collect_view();
+    let internals = internals_tiles(view, lang)
+        .into_iter()
+        .map(|tile| match tile.href {
+            Some(href) => view! {
+                <Tile
+                    label=t(tile.label)
+                    value=tile.value
+                    sub=tile.sub
+                    warn=tile.warn
+                    href=href.to_owned()
+                />
+            }
+            .into_any(),
+            None => view! {
+                <Tile label=t(tile.label) value=tile.value sub=tile.sub warn=tile.warn />
+            }
+            .into_any(),
+        })
+        .collect_view();
     view! {
         {cpu}
         {ram}
@@ -257,6 +327,7 @@ fn tiles(view: &SystemView, lang: Lang) -> impl IntoView + use<> {
             label=t(SystemText::CommandsToday)
             value=decimal_grouped(lang, view.commands_today as f64, 0)
         />
+        {internals}
         {services}
     }
 }
@@ -620,6 +691,32 @@ mod tests {
     fn whole_never_prints_negative_zero() {
         assert_eq!(whole(Lang::En, -0.4), "0");
         assert_eq!(whole(Lang::En, -1.6), "-2");
+    }
+
+    fn view_with(history_dropped: Option<u64>, flow_failures_today: u64) -> SystemView {
+        let mut view: SystemView = serde_json::from_value(serde_json::json!({
+            "startedAt": 0, "uptimePct": 100.0, "restarts": [], "devices": 0, "entities": 0,
+            "commandsToday": 0, "services": [], "notify": false
+        }))
+        .expect("a system view");
+        view.internals.history_dropped = history_dropped;
+        view.internals.flow_failures_today = flow_failures_today;
+        view
+    }
+
+    #[test]
+    fn internals_tiles_hide_history_drops_without_history() {
+        let tiles = internals_tiles(&view_with(None, 0), Lang::En);
+        let labels: Vec<_> = tiles.iter().map(|t| t.label).collect();
+        assert_eq!(labels, [SystemText::EngineLag, SystemText::FlowFailures]);
+        assert!(tiles.iter().all(|t| !t.warn));
+
+        let tiles = internals_tiles(&view_with(Some(3), 2), Lang::En);
+        assert_eq!(tiles[0].label, SystemText::HistoryDrops);
+        assert!(tiles[0].warn);
+        let failures = tiles.last().expect("flow failures");
+        assert_eq!(failures.value, "2");
+        assert!(failures.warn);
     }
 
     #[test]

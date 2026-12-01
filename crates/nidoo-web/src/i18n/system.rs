@@ -20,6 +20,11 @@ pub enum SystemText {
     Entities,
     Retained,
     CommandsToday,
+    HistoryDrops,
+    EngineLag,
+    FlowFailures,
+    NoneYet,
+    SinceStart,
     Broker,
     Zigbee,
     Database,
@@ -84,6 +89,11 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
         Entities => ("entities", "entités"),
         Retained => ("Retained", "Retenus"),
         CommandsToday => ("Commands today", "Commandes du jour"),
+        HistoryDrops => ("History drops", "Pertes d'historique"),
+        EngineLag => ("Engine lag", "Retards du moteur"),
+        FlowFailures => ("Flow failures", "Échecs de flows"),
+        NoneYet => ("none", "aucune"),
+        SinceStart => ("since start", "depuis le démarrage"),
         Broker => ("Broker", "Broker MQTT"),
         Zigbee => ("Zigbee2MQTT", "Zigbee2MQTT"),
         Database => ("Database", "Base de données"),
@@ -171,9 +181,10 @@ mod tests {
         use SystemText::*;
         match k {
             Up | Down | Unknown | Since | UpOver30Days | Restart | Restarts | Cpu | Ram | Disk
-            | Temperature | Devices | Entities | Retained | CommandsToday | Broker | Zigbee
-            | Database | Hub | DatabaseSize | NotifyMe | NotifyHint | Loading | CouldNotLoad
-            | UnitDay | UnitHour | UnitMinute | UnitGb | UnitMb | Back | Server | HubLine
+            | Temperature | Devices | Entities | Retained | CommandsToday | HistoryDrops
+            | EngineLag | FlowFailures | NoneYet | SinceStart | Broker | Zigbee | Database
+            | Hub | DatabaseSize | NotifyMe | NotifyHint | Loading | CouldNotLoad | UnitDay
+            | UnitHour | UnitMinute | UnitGb | UnitMb | Back | Server | HubLine
             | RestartsHeading | NoRestarts | DownFor | StopClean | StopUnexpected | StopFirst
             | UnitSecond | SupervisorTitle | SupervisorHint | Supervise | SupervisorRecovered
             | Sensitivity | SensitivityLow | SensitivityNormal | SensitivityHigh
@@ -200,6 +211,11 @@ mod tests {
             Entities,
             Retained,
             CommandsToday,
+            HistoryDrops,
+            EngineLag,
+            FlowFailures,
+            NoneYet,
+            SinceStart,
             Broker,
             Zigbee,
             Database,

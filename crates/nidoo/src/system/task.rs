@@ -10,8 +10,8 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDate, SecondsFormat};
 use nidoo_api::system::ids;
 use nidoo_api::{
-    ConnectionStatus, DiskView, RestartView, ServiceState, ServiceView, StopKind, SystemService,
-    SystemView,
+    ConnectionStatus, DiskView, InternalsView, RestartView, ServiceState, ServiceView, StopKind,
+    SystemService, SystemView,
 };
 use nidoo_core::command::Publish;
 use serde_json::{Value, json};
@@ -96,6 +96,8 @@ pub struct SystemState {
     /// Built at the first tick, from the setup context's data directory.
     sampler: Option<Arc<Mutex<Sampler>>>,
     commands: CommandsToday,
+    /// Flow failures, counted per local day like the commands.
+    flow_failures: CommandsToday,
     broker: Watched,
     zigbee2mqtt: Watched,
     database: Watched,
@@ -123,6 +125,7 @@ impl SystemState {
         Self {
             sampler: None,
             commands: CommandsToday::default(),
+            flow_failures: CommandsToday::default(),
             broker: Watched::new(Service::Broker, notify),
             zigbee2mqtt: Watched::new(Service::Zigbee2mqtt, notify),
             database: Watched::new(Service::Database, notify),
@@ -277,6 +280,9 @@ impl Hub {
         };
         let (alerts, configs) = {
             let mut state = self.system_state();
+            state
+                .flow_failures
+                .count(self.flow_failures_total(), readings.today);
             let alerts = state.absorb(now, resources, db, &readings);
             let values = state.values(&readings);
             let configs = self.publish_system(&mut state, readings.epoch, values);
@@ -298,6 +304,9 @@ impl Hub {
         let commands_total = self.commands_sent();
         let today = local_day(self.zone(), clock::now());
         let notify = self.system_notify();
+        let history = self.history();
+        let (engine_lag_events, engine_lag_at) = self.engine_lag();
+        let flow_failures_total = self.flow_failures_total();
         let mut state = self.system_state();
         let resources = state.resources.clone();
         SystemView {
@@ -325,6 +334,13 @@ impl Hub {
                 state.database.view(SystemService::Database),
             ],
             notify,
+            internals: InternalsView {
+                history_dropped: history.map(|h| h.dropped_total()),
+                history_dropped_at: history.and_then(|h| h.last_drop_at()),
+                engine_lag_events,
+                engine_lag_at,
+                flow_failures_today: state.flow_failures.count(flow_failures_total, today),
+            },
         }
     }
 

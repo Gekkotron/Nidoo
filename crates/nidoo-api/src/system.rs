@@ -33,6 +33,25 @@ pub struct SystemView {
     pub services: Vec<ServiceView>,
     /// Whether a service outage sends a push.
     pub notify: bool,
+    /// The hub's own counters since it started.
+    #[serde(default)]
+    pub internals: InternalsView,
+}
+
+/// What the hub counts about itself; times are Unix seconds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InternalsView {
+    /// States the history lost since the hub started; `None` when history is off.
+    pub history_dropped: Option<u64>,
+    /// When the history last lost a state.
+    pub history_dropped_at: Option<u64>,
+    /// Times the engine fell behind its event feed since the hub started.
+    pub engine_lag_events: u64,
+    /// When the engine last fell behind.
+    pub engine_lag_at: Option<u64>,
+    /// Flow runs that failed today.
+    pub flow_failures_today: u64,
 }
 
 /// One start of the hub.
@@ -194,11 +213,17 @@ mod tests {
                 since: Some(5),
             }],
             notify: false,
+            internals: InternalsView {
+                flow_failures_today: 2,
+                ..InternalsView::default()
+            },
         };
         let value = serde_json::to_value(&view).unwrap();
         assert_eq!(value["startedAt"], 1);
         assert_eq!(value["uptimePct"], 99.5);
         assert_eq!(value["commandsToday"], 7);
+        assert_eq!(value["internals"]["flowFailuresToday"], 2);
+        assert!(value["internals"]["historyDropped"].is_null());
         assert!(value["restarts"][0]["downSecs"].is_null());
         assert_eq!(value["restarts"][0]["stop"], "unexpected");
         assert_eq!(value["services"][0]["service"], "zigbee2mqtt");
