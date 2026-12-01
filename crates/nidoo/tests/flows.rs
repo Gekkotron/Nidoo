@@ -919,6 +919,20 @@ async fn failed_run_counts_a_flow_failure() {
 }
 
 #[tokio::test]
+async fn successful_run_leaves_the_flow_failure_count() {
+    let (hub, publisher, _engine) = engine_hub();
+    let _log = echo(publisher, Arc::clone(&hub));
+    hub.ingest(FLOW_TOPIC, reference_json().as_bytes());
+    settle().await;
+    let mut events = hub.subscribe();
+
+    motion(&hub, false);
+    motion(&hub, true);
+    next_run_event(&mut events, RunStatus::Done).await;
+    assert_eq!(hub.flow_failures_total(), 0);
+}
+
+#[tokio::test]
 async fn string_to_filter_never_fires() {
     let (hub, _publisher, _engine) = engine_hub();
     let flow = tweaked(|v| v["nodes"][0]["params"]["to"] = "true".into());
