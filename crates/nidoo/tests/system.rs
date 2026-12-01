@@ -533,7 +533,9 @@ async fn system_view_counts_flow_failures_today() {
     flows::next_run_event(&mut events, nidoo_api::RunStatus::Failed).await;
     assert_eq!(hub.system_view().internals.flow_failures_today, 1);
 
-    // The first tick of a later day moves the baseline, so the count starts again at 0.
+    // A tick two days later runs the day rollover. `system_view` reads the real clock, so this
+    // only checks the count never reads above what happened; the baseline itself is not
+    // observable here.
     hub.tick_with(now + 2 * 86_400, resources(None)).await;
     assert_eq!(hub.system_view().internals.flow_failures_today, 0);
 }

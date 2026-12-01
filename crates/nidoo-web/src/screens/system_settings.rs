@@ -18,7 +18,7 @@ use crate::components::sparkline::SparklinePair;
 use crate::components::system_chart::SystemChart;
 use crate::i18n::format::{date_time, decimal, decimal_grouped, local_date_time};
 use crate::i18n::history::range_chip;
-use crate::i18n::{Lang, SystemText, system_text, use_lang, use_system_text};
+use crate::i18n::{Lang, SystemText, system_text, task_name, use_lang, use_system_text};
 use crate::screens::alarm_settings::SwitchRow;
 use crate::screens::system_supervisor::SupervisorCard;
 
@@ -460,8 +460,11 @@ fn RestartRow(restart: RestartView) -> impl IntoView {
                 let l = lang();
                 let text = system_text(l, stop);
                 match &task {
-                    Some(task) if l == Lang::Fr => format!("{text} : {task}"),
-                    Some(task) => format!("{text}: {task}"),
+                    Some(task) => format!(
+                        "{text}{}{}",
+                        system_text(l, SystemText::TaskSeparator),
+                        task_name(l, task)
+                    ),
                     None => text.to_owned(),
                 }
             }}</span>

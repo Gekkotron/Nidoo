@@ -54,7 +54,7 @@ The hub's own services use the same alerts with a shorter wait: the broker, Zigb
 
 When the hub starts after an unexpected stop (a crash, a power cut, a kill), it sends one `system` alert, "Hub restarted", `warning`, with the minutes it was down when that is known. Its localisation key is `hub.restarted_unexpectedly`, with the argument `minutes` as a string; the argument is left out when the downtime is unknown. A clean restart, such as `docker compose restart`, sends nothing. The switch is **Notify me** on [System health](system-health.md#notify-me), off by default.
 
-When the hub restarted because a core part of it failed, the alert is the same ("Hub restarted", `warning`) with the text "The flow engine failed and the hub restarted (down 1 min)." Its key is `hub.restarted_task_failed`, with the arguments `task` (the name of the part, such as `flow engine`) and `minutes`, both strings; `minutes` is left out when the downtime is unknown.
+When the hub restarted because a core part of it failed, the alert is the same ("Hub restarted", `warning`) with the text "The flow engine failed and the hub restarted (down 1 min)." Its key is `hub.restarted_task_failed`, with the arguments `task` (the internal id of the part, not a display name: `mqtt link`, `http server`, `flow engine`, `alarm`, `push retry`, `climate`, `network`, `weather`, `solar`, `outage watch`, `system`, `supervisor`, `acl tail`, `history writer` and `history rollup`) and `minutes`, both strings; `minutes` is left out when the downtime is unknown. The same task sends at most one such push per hour.
 
 ## History drop pushes
 

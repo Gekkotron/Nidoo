@@ -230,8 +230,29 @@ impl Hub {
             });
         }
         tracing::info!(?stop, ?down_secs, ?task, "hub started");
-        if matches!(stop, StopKind::Unexpected | StopKind::TaskFailed) && self.system_notify() {
-            self.raise_system(Some(restart_alert(boot, down_secs, task.as_deref())));
+        if !self.system_notify() {
+            return;
+        }
+        match (stop, task.as_deref()) {
+            (StopKind::Unexpected, _) => {
+                self.raise_system(Some(restart_alert(boot, down_secs, None)));
+            }
+            (StopKind::TaskFailed, task) => {
+                // A task that fails at every boot restarts the hub in a loop: push once an
+                // hour per task. The restart log still records every restart.
+                let due = task.is_none_or(|t| {
+                    heartbeat::task_push_due(heartbeat::read_task_push(dir).as_ref(), t, boot)
+                });
+                if due {
+                    self.raise_system(Some(restart_alert(boot, down_secs, task)));
+                    if let Some(t) = task
+                        && let Err(e) = heartbeat::write_task_push(dir, t, boot)
+                    {
+                        tracing::warn!(error = %e, "could not record the task-failure push");
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -643,6 +664,28 @@ fn gigabytes(bytes: u64) -> String {
     format!("{:.2}", bytes as f64 / 1e9)
 }
 
+/// What a core task is called in the push text; an unknown id is used as is.
+fn task_label(task: &str) -> &str {
+    match task {
+        "mqtt link" => "MQTT link",
+        "http server" => "web server",
+        "flow engine" => "flow engine",
+        "alarm" => "alarm",
+        "push retry" => "push sender",
+        "climate" => "climate controller",
+        "network" => "network monitor",
+        "weather" => "weather feed",
+        "solar" => "solar forecast",
+        "outage watch" => "outage watch",
+        "system" => "system monitor",
+        "supervisor" => "sensor supervisor",
+        "acl tail" => "broker log watch",
+        "history writer" => "history writer",
+        "history rollup" => "history rollup",
+        other => other,
+    }
+}
+
 /// The push sent after an unexpected stop. The `loc` arguments are strings, as the push
 /// service requires; an unknown downtime leaves `minutes` out.
 fn restart_alert(boot: u64, down_secs: Option<u64>, task: Option<&str>) -> Value {
@@ -656,7 +699,10 @@ fn restart_alert(boot: u64, down_secs: Option<u64>, task: Option<&str>) -> Value
         Some(task) => {
             args["task"] = json!(task);
             (
-                format!("The {task} failed and the hub restarted (down {down})."),
+                format!(
+                    "The {} failed and the hub restarted (down {down}).",
+                    task_label(task)
+                ),
                 "hub.restarted_task_failed",
             )
         }
@@ -797,6 +843,25 @@ mod tests {
             alert["loc"]["args"],
             json!({"task": "flow engine", "minutes": "1"})
         );
+    }
+
+    #[test]
+    fn restart_alert_uses_display_names() {
+        let body = |task| restart_alert(1, Some(0), Some(task))["body"].clone();
+        assert_eq!(
+            body("system"),
+            "The system monitor failed and the hub restarted (down 0 min)."
+        );
+        assert_eq!(
+            body("acl tail"),
+            "The broker log watch failed and the hub restarted (down 0 min)."
+        );
+        assert_eq!(
+            body("mystery"),
+            "The mystery failed and the hub restarted (down 0 min)."
+        );
+        let alert = restart_alert(1, Some(0), Some("acl tail"));
+        assert_eq!(alert["loc"]["args"]["task"], "acl tail");
     }
 
     #[test]

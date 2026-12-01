@@ -30,6 +30,44 @@ pub struct FailedTask {
     pub at: u64,
 }
 
+/// File name of the last task-failure push, inside the data directory.
+pub const TASK_PUSH_FILE: &str = "system-task-push.json";
+
+/// How long a task-failure push silences the next one for the same task, in seconds.
+pub const TASK_PUSH_GAP: u64 = 3600;
+
+/// The last task-failure push: which task and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskPush {
+    pub task: String,
+    pub at: u64,
+}
+
+/// The last task-failure push. Missing or corrupt reads as none.
+pub fn read_task_push(dir: &Path) -> Option<TaskPush> {
+    let bytes = std::fs::read(dir.join(TASK_PUSH_FILE)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Remember that a task-failure push for `task` went out at `now`.
+pub fn write_task_push(dir: &Path, task: &str, now: u64) -> io::Result<()> {
+    let value = TaskPush {
+        task: task.to_owned(),
+        at: now,
+    };
+    let bytes = serde_json::to_vec(&value).map_err(io::Error::other)?;
+    write_private_atomic(&dir.join(TASK_PUSH_FILE), &bytes)
+}
+
+/// Whether a task-failure push for `task` is due: not when the same task already got one in
+/// the last [`TASK_PUSH_GAP`] seconds, so a restart loop does not push all night.
+pub fn task_push_due(prev: Option<&TaskPush>, task: &str, now: u64) -> bool {
+    match prev {
+        Some(p) if p.task == task => now.saturating_sub(p.at) >= TASK_PUSH_GAP,
+        _ => true,
+    }
+}
+
 /// The longest failure reason kept in the file.
 const REASON_MAX: usize = 200;
 
@@ -296,5 +334,45 @@ mod tests {
             panic!("no heartbeat file");
         };
         assert_eq!(h.failed_task.unwrap().reason.chars().count(), 200);
+    }
+
+    #[test]
+    fn task_push_is_due_without_a_previous_one() {
+        assert!(task_push_due(None, "flow engine", 5_000));
+    }
+
+    #[test]
+    fn task_push_waits_an_hour_for_the_same_task() {
+        let prev = TaskPush {
+            task: "flow engine".to_owned(),
+            at: 1_000,
+        };
+        assert!(!task_push_due(Some(&prev), "flow engine", 1_000 + 3_599));
+        assert!(task_push_due(Some(&prev), "flow engine", 1_000 + 3_600));
+    }
+
+    #[test]
+    fn task_push_is_due_for_another_task() {
+        let prev = TaskPush {
+            task: "flow engine".to_owned(),
+            at: 1_000,
+        };
+        assert!(task_push_due(Some(&prev), "alarm", 1_010));
+    }
+
+    #[test]
+    fn task_push_file_round_trips_and_corrupt_reads_none() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_task_push(dir.path()), None);
+        write_task_push(dir.path(), "alarm", 42).unwrap();
+        assert_eq!(
+            read_task_push(dir.path()),
+            Some(TaskPush {
+                task: "alarm".to_owned(),
+                at: 42
+            })
+        );
+        std::fs::write(dir.path().join(TASK_PUSH_FILE), b"{\"task").unwrap();
+        assert_eq!(read_task_push(dir.path()), None);
     }
 }
