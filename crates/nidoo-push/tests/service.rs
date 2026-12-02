@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use nidoo_core::command::Publish;
-use nidoo_push::Priority;
 use nidoo_push::fcm::{FcmTransport, Outcome};
 use nidoo_push::service::{PushService, PushSettings, PushState};
+use nidoo_push::{Priority, SilentCommand, SilentSend};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -965,4 +965,108 @@ async fn the_token_list_is_capped() {
         h.register(&tok(&format!("i{i}")), &format!("k{i}"));
     }
     assert_eq!(h.svc.status().installs, MAX_INSTALLS);
+}
+
+// ---------- silent commands ----------
+
+#[tokio::test(start_paused = true)]
+async fn silent_presence_refresh_goes_to_every_phone_at_high_priority() {
+    let mut h = harness().ready().await;
+    h.register(&tok("a"), "tokA");
+    h.register(&tok("b"), "tokB");
+    assert_eq!(
+        h.svc.send_silent(SilentCommand::PresenceRefresh, 30),
+        SilentSend::Sending(2)
+    );
+    flush().await;
+    let calls = h.fcm.calls();
+    assert_eq!(calls.len(), 2);
+    for call in &calls {
+        let want = BTreeMap::from([
+            ("v".to_string(), "1".to_string()),
+            ("cmd".to_string(), "presence_refresh".to_string()),
+        ]);
+        assert_eq!(call.data, want);
+        assert_eq!(call.priority, Priority::High);
+        assert_eq!(call.ttl, 30);
+    }
+    assert_eq!(h.fcm.tokens(), ["tokA", "tokB"]);
+    assert!(
+        h.history_publishes().is_empty(),
+        "a silent command is no alert"
+    );
+    assert_eq!(h.svc.status().queued, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn silent_command_is_never_retried() {
+    let h = harness().ready().await;
+    h.register(&tok("a"), "tokA");
+    let worker = h.svc.spawn_retry_worker();
+    flush().await;
+    h.fcm.script("tokA", vec![Outcome::Transient("503".into())]);
+    h.svc.send_silent(SilentCommand::PresenceRefresh, 30);
+    flush().await;
+    assert_eq!(h.svc.status().queued, 0, "too late once retried");
+    advance(120.0).await;
+    assert_eq!(h.fcm.tokens(), ["tokA"]);
+    worker.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn silent_command_clears_an_invalid_token() {
+    let mut h = harness().ready().await;
+    h.register(&tok("inst-a"), "tokA");
+    h.fcm.script("tokA", vec![Outcome::Invalid]);
+    h.svc.send_silent(SilentCommand::PresenceRefresh, 30);
+    flush().await;
+    assert_eq!(clears(&h.drain()), [tok("inst-a")]);
+    assert_eq!(h.svc.status().installs, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn silent_command_is_not_jammed_behind_a_slow_alert() {
+    let h = harness().ready().await;
+    h.register(&tok("a"), "tokA");
+    h.fcm.delay_next(Duration::from_secs(9));
+    h.notify("frigate", &v1(json!({})));
+    flush().await;
+    h.svc.send_silent(SilentCommand::PresenceRefresh, 30);
+    flush().await;
+    let cmds: Vec<String> = h
+        .fcm
+        .calls()
+        .iter()
+        .filter_map(|c| c.data.get("cmd").cloned())
+        .collect();
+    assert_eq!(
+        cmds,
+        ["presence_refresh"],
+        "sent while the alert is in flight"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn silent_command_sends_nothing_when_it_cannot() {
+    let h = harness_with(settings(), false).ready().await;
+    h.register(&tok("a"), "tokA");
+    assert_eq!(
+        h.svc.send_silent(SilentCommand::PresenceRefresh, 30),
+        SilentSend::Off
+    );
+
+    let h = harness();
+    h.register(&tok("a"), "tokA");
+    assert_eq!(
+        h.svc.send_silent(SilentCommand::PresenceRefresh, 30),
+        SilentSend::Syncing
+    );
+
+    let h = harness().ready().await;
+    assert_eq!(
+        h.svc.send_silent(SilentCommand::PresenceRefresh, 30),
+        SilentSend::NoTokens
+    );
+    flush().await;
+    assert!(h.fcm.calls().is_empty());
 }
