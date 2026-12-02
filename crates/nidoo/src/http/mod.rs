@@ -46,6 +46,27 @@ pub fn router_with_solcast(
     geocoding: Endpoints,
     solcast_base: &str,
 ) -> Router {
+    build(hub, ctx, geocoding, solcast_base, Limits::default())
+}
+
+/// [`router`] with its own API limits (tests shrink them).
+pub fn router_with_limits(hub: Arc<Hub>, ctx: Arc<SetupCtx>, limits: Limits) -> Router {
+    build(
+        hub,
+        ctx,
+        Endpoints::default(),
+        nidoo_solcast::BASE_URL,
+        limits,
+    )
+}
+
+fn build(
+    hub: Arc<Hub>,
+    ctx: Arc<SetupCtx>,
+    geocoding: Endpoints,
+    solcast_base: &str,
+    limits: Limits,
+) -> Router {
     Router::new()
         .merge(setup_routes::router_with_solcast(
             ctx,
@@ -53,7 +74,7 @@ pub fn router_with_solcast(
             solcast_base,
         ))
         .route("/health", get(api::health))
-        .nest("/api/v1", api::routes())
+        .nest("/api/v1", api::routes(limits))
         .route("/api/{*rest}", any(api::not_found))
         .route("/ws", get(ws::upgrade))
         .nest_service("/mcp", mcp::mcp_service(Arc::clone(&hub)))

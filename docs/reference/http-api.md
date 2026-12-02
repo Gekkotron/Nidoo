@@ -14,6 +14,10 @@ Besides the JSON API, the same port serves:
 
 Ids in paths are the entity, flow, group or dashboard ids the API returns. Bodies are JSON; send `Content-Type: application/json`.
 
+## Limits
+
+Every `/api/v1` route answers `503` `{"error": "the hub is busy, try again"}` when 64 requests are already being handled, and `503` `{"error": "the request took too long"}` when it has not started answering after 30 s. The camera stream, the backup downloads and the TTS file upload are exempt. Request bodies are capped at 2 MiB (`413`), except the TTS and restore uploads. The limits are constants, not settings.
+
 ## Health and snapshot
 
 | Route | What it does |

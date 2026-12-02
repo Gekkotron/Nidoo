@@ -23,6 +23,14 @@ use crate::hub::Hub;
 type HubState = State<Arc<Hub>>;
 type Json_<T> = Result<Json<T>, JsonRejection>;
 
+/// The model upload: it may take as long as the file takes to arrive, and has no body cap.
+pub(super) fn long_routes() -> Router<Arc<Hub>> {
+    Router::new().route(
+        "/assist/tts/uploads/{id}/files/{name}",
+        put(upload_file).layer(DefaultBodyLimit::disable()),
+    )
+}
+
 pub(super) fn routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/assist/tts/status", get(status))
@@ -41,10 +49,6 @@ pub(super) fn routes() -> Router<Arc<Hub>> {
             get(current_download).delete(cancel_download),
         )
         .route("/assist/tts/uploads", post(open_upload))
-        .route(
-            "/assist/tts/uploads/{id}/files/{name}",
-            put(upload_file).layer(DefaultBodyLimit::disable()),
-        )
         .route("/assist/tts/uploads/{id}/finish", post(finish_upload))
         .route("/assist/tts/uploads/{id}", delete(abort_upload))
         .route("/assist/tts/voices", get(voices))

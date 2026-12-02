@@ -34,7 +34,6 @@ impl Default for Limits {
 }
 
 /// The biggest request body the API accepts.
-#[allow(dead_code)] // used from api::routes (Task 2)
 pub(super) const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 pub(super) const BUSY: &str = "the hub is busy, try again";
@@ -48,7 +47,6 @@ struct GuardState {
 
 /// Wrap `router` so every request holds one of `limits.concurrent` permits while it runs and
 /// is cut after `limits.time`.
-#[allow(dead_code)] // used from api::routes (Task 2)
 pub(super) fn guard<S: Clone + Send + Sync + 'static>(
     router: Router<S>,
     limits: Limits,

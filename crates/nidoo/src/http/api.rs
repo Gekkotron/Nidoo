@@ -6,7 +6,7 @@ use axum::Json;
 use axum::Router;
 use axum::body::Body as HttpBody;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, RawQuery, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
@@ -29,6 +29,7 @@ use nidoo_core::flow::{Flow, Schedule};
 use nidoo_core::model::{AreasDocument, Command};
 use serde::Serialize;
 
+use super::limits::{BODY_LIMIT, Limits, guard};
 use crate::history::window::{DateWindow, WindowUse, check_limits, parse_window};
 use crate::history::{HistoryError, query as history_query};
 use crate::hub::{Hub, HubError};
@@ -41,7 +42,19 @@ type HubState = State<Arc<Hub>>;
 /// A JSON body, or the rejection that becomes a JSON error reply.
 type Body<T> = Result<Json<T>, JsonRejection>;
 
-pub(super) fn routes() -> Router<Arc<Hub>> {
+/// The `/api/v1` routes: the short ones under the time limit and the concurrency cap, the long
+/// ones (streams and big transfers) outside it, and the body cap over both.
+pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
+    let long = Router::new()
+        .route("/cameras/{id}/stream", get(camera_stream))
+        .merge(super::tts::long_routes())
+        .merge(super::backup::long_routes());
+    guard(short_routes(), limits)
+        .merge(long)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+fn short_routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/snapshot", get(snapshot))
         .route("/entities/{id}/command", post(command))
@@ -59,7 +72,6 @@ pub(super) fn routes() -> Router<Arc<Hub>> {
         .route("/media", get(media))
         .route("/cameras", get(cameras))
         .route("/cameras/{id}/latest.jpg", get(camera_latest))
-        .route("/cameras/{id}/stream", get(camera_stream))
         .route("/flows", get(flows))
         .route("/schedule", get(schedule_preview))
         .route("/config/flows", get(flows_config))
