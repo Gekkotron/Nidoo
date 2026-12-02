@@ -115,7 +115,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 
 ### Hub robustness
 
-- [x] ~~**P1** History retention~~: declined 2026-11-27. Real growth is about 22 MB a week (1.1 GB a year), and every raw row is kept on purpose: no `keep_days`, no `drop_chunks`. The 8.9 GB live database is mostly index bloat: about 40 compressed chunks (2026-01-15 to 10-15) each keep a ~200 MB index on their empty uncompressed heap, about 7 GB in all, likely left by the history backfill. A `REINDEX` of those chunks gets it back without losing data.
+- [x] ~~**P1** History retention~~: declined 2026-11-27. Real growth is about 22 MB a week (1.1 GB a year), and every raw row is kept on purpose: no `keep_days`, no `drop_chunks`. The 8.9 GB live database is mostly index bloat: about 40 compressed chunks (2026-01-15 to 10-15) each keep a ~200 MB index on their empty uncompressed heap, about 7 GB in all, likely left by the history backfill. Rebuilt on 2026-12-02 with `REINDEX TABLE` on those 40 chunks (no data lost): the database went from 9.3 GB to 2.3 GB. A future backfill into compressed chunks can leave the same bloat; the same `REINDEX` fixes it.
 - [x] ~~**P1** A real readiness check~~: done differently, see `docs/superpowers/specs/2026-12-01-hub-internals-design.md` (internals tiles in System health; no `/health/ready` or `/metrics`).
 - [x] ~~**P1** Bounded engine and push queues~~: already bounded, see the Non-goals of `docs/superpowers/specs/2026-12-01-hub-internals-design.md`.
 - [x] ~~**P2** Supervised background tasks~~: done, a failed core task restarts the hub and shows in the restart list, see `docs/superpowers/specs/2026-12-01-hub-internals-design.md`.
