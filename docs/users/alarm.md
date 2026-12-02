@@ -136,7 +136,7 @@ The hub reads the trackers' state at start-up too. A phone that came home while 
 A phone's geofence can miss a homecoming, so its tracker still reads *away* when you open the door. When a delayed door starts the entry delay, the hub sends every phone a silent push (see [Push notifications](push-notifications.md#silent-commands)). Each phone takes a fresh location fix and reports again. If you are home, your tracker turns *home* and the alarm disarms before the siren, as for any homecoming.
 
 - It is sent once per entry delay, and only when it could help: **Disarm when someone comes home** is on, at least one tracker last read *away*, and the entry delay is not 0. A house armed for the night with every phone home is not woken.
-- It never disarms by itself. The only thing that disarms is a tracker that read *away* turning *home*, so someone walking in while every phone is away still trips the alarm.
+- It never disarms by itself. It can only disarm through the usual homecoming rule (a tracker whose last reading was *away* turning *home*), so someone walking in while every phone is away still trips the alarm. Disarming from the panel, a remote or the push button works as before.
 - The push, waking the app, an indoor fix and the report all have to fit in the entry delay (30 s by default). If the siren often goes off before your phone has answered, raise **Entry delay (s)**. A fix too imprecise to tell inside from outside the home radius reports nothing.
 - Android only: the iOS app has no push. A hub restart during the entry delay does not send it again.
 
