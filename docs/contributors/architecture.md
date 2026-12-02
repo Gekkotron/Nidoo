@@ -78,6 +78,8 @@ The flow store keeps the decoded definitions read from `<automation_prefix>/#` a
 
 The ingest path offers each changed state to a bounded channel with `try_send`, so a slow database never blocks the house. The writer task batches rows into TimescaleDB, retrying with backoff while the database is down and dropping the oldest pending rows past the `history_buffer_rows` setting (advanced section). A rollup task keeps an hourly table for the chart queries behind `/api/v1/history/*`. Secret entities are never offered to it.
 
+The database handle (`history/db.rs`) holds two pools. Reads (charts, MCP, climate, the assistant, settings) share a pool of 4 connections whose statements are cut after 30 s (`READ_TIMEOUT`). The writer, the rollup, migrations, backup and restore use a separate pool of 2 with no time limit, so a slow read never holds the connection the writer needs.
+
 ### Speech
 
 `crates/nidoo/src/assist/tts/` holds the text-to-speech engine, behind the cargo feature `tts` of the `nidoo` crate, on by default. Without it the hub builds, the routes answer, and status says the hub was built without speech. `ptts` (Phonon, pinned exactly, never its `hub` feature, which reads `HF_TOKEN` and downloads on its own) and `xn` are dependencies of the `nidoo` crate only: `nidoo-assist`, `nidoo-api` and `nidoo-web` stay pure and keep building for wasm.

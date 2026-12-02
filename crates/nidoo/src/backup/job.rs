@@ -690,7 +690,8 @@ impl Hub {
         z2m: Option<Bytes>,
     ) -> Result<Sources<'a>, BackupError> {
         Ok(Sources {
-            pool: ctx.db.as_ref().ok_or_else(no_database)?.pool(),
+            // No statement time limit: a backup's COPY of the history runs for minutes.
+            pool: ctx.db.as_ref().ok_or_else(no_database)?.background_pool(),
             broker,
             layout: self.backups.layout.clone(),
             hub,

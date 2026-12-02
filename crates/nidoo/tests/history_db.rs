@@ -208,6 +208,41 @@ async fn hourly_upsert_keeps_the_last_of_a_repeated_bucket() {
 }
 
 #[tokio::test]
+async fn read_pool_caps_statements_and_background_pool_does_not() {
+    let Some(tdb) = fresh_db().await else { return };
+    let read: String = sqlx::query_scalar("SHOW statement_timeout")
+        .fetch_one(tdb.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(read, nidoo::history::db::READ_TIMEOUT);
+    let background: String = sqlx::query_scalar("SHOW statement_timeout")
+        .fetch_one(tdb.db.background_pool())
+        .await
+        .unwrap();
+    assert_eq!(background, "0");
+}
+
+#[tokio::test]
+async fn writer_handle_inserts_while_every_read_connection_is_busy() {
+    let Some(tdb) = fresh_db().await else { return };
+    // Hold every connection of the read pool, as four slow page reads would.
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        held.push(tdb.db.pool().acquire().await.unwrap());
+    }
+    let writer = tdb.db.background();
+    writer
+        .insert(&Rows {
+            values: vec![value_row("a", 1_000_000, 21.0)],
+            availability: vec![],
+        })
+        .await
+        .unwrap();
+    assert!(writer.is_recorded("a").await.unwrap());
+    drop(held);
+}
+
+#[tokio::test]
 async fn insert_keeps_the_newest_of_a_batch_as_latest() {
     let Some(tdb) = fresh_db().await else { return };
     // Out of order, with a tie on the newest time: the later row of the tie wins.
