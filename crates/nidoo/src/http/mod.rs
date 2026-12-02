@@ -3,6 +3,7 @@
 
 mod api;
 mod backup;
+mod limits;
 mod sound;
 mod static_ui;
 mod stt;
@@ -23,6 +24,8 @@ use crate::hub::Hub;
 use crate::mcp;
 use crate::setup::{SetupCtx, routes as setup_routes};
 use crate::weather::open_meteo::Endpoints;
+
+pub use limits::Limits;
 
 /// The API, the WebSocket, the MCP server and the web UI, with CORS open to any
 /// origin (no auth in v1). Unknown paths under `/api` answer a JSON 404; every other unknown
