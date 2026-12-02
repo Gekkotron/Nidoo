@@ -1099,3 +1099,108 @@ fn never_seen_home_sets_ready_without_disarming() {
     assert!(matches!(rt.phase, Phase::Armed { .. }));
     assert!(rt.auto_arm_ready);
 }
+
+/// Armed away by presence with `tracker.a` reading away and `tracker.b` home.
+fn armed_one_away(s: &AlarmSettings) -> Runtime {
+    let mut rt = armed(s, ArmMode::Away);
+    go(&mut rt, s, seen("tracker.a", Presence::Away), 1);
+    go(&mut rt, s, seen("tracker.b", Presence::Home), 1);
+    rt
+}
+
+const REFRESH: Effect = Effect::PresenceRefresh { within_s: 30 };
+
+#[test]
+fn entry_delay_asks_the_phones_where_they_are() {
+    let s = trackers_settings();
+    let mut rt = armed_one_away(&s);
+    let fx = go(&mut rt, &s, sensor_ev("door", true), 100);
+    assert!(matches!(rt.phase, Phase::Pending { until: 130, .. }));
+    assert_eq!(fx, vec![REFRESH]);
+}
+
+#[test]
+fn presence_refresh_is_sent_once_per_entry_delay() {
+    let s = trackers_settings();
+    let mut rt = armed_one_away(&s);
+    assert_eq!(go(&mut rt, &s, sensor_ev("door", true), 100), vec![REFRESH]);
+    assert!(go(&mut rt, &s, sensor_ev("door", false), 101).is_empty());
+    assert!(go(&mut rt, &s, sensor_ev("door", true), 102).is_empty());
+    assert!(go(&mut rt, &s, sensor_ev("hall", true), 103).is_empty());
+    assert!(go(&mut rt, &s, Event::Tick, 110).is_empty());
+    assert!(matches!(rt.phase, Phase::Pending { .. }));
+}
+
+#[test]
+fn no_presence_refresh_when_presence_cannot_disarm() {
+    let mut s = trackers_settings();
+    s.presence.disarm = false;
+    let mut rt = armed_one_away(&s);
+    assert!(go(&mut rt, &s, sensor_ev("door", true), 100).is_empty());
+    assert!(matches!(rt.phase, Phase::Pending { .. }));
+}
+
+#[test]
+fn no_presence_refresh_when_no_tracker_reads_away() {
+    let s = trackers_settings();
+    let mut rt = armed(&s, ArmMode::Night);
+    go(&mut rt, &s, seen("tracker.a", Presence::Home), 1);
+    go(&mut rt, &s, seen("tracker.b", Presence::Unknown), 1);
+    assert!(go(&mut rt, &s, sensor_ev("door", true), 100).is_empty());
+    assert!(matches!(rt.phase, Phase::Pending { .. }));
+    // No tracker configured at all.
+    let s = settings();
+    let mut rt = armed(&s, ArmMode::Away);
+    assert!(go(&mut rt, &s, sensor_ev("door", true), 100).is_empty());
+}
+
+#[test]
+fn a_tracker_away_then_unknown_still_gets_a_refresh() {
+    let s = trackers_settings();
+    let mut rt = armed_one_away(&s);
+    go(&mut rt, &s, seen("tracker.a", Presence::Unknown), 50);
+    assert_eq!(go(&mut rt, &s, sensor_ev("door", true), 100), vec![REFRESH]);
+}
+
+#[test]
+fn no_presence_refresh_with_a_zero_entry_delay() {
+    let mut s = trackers_settings();
+    s.entry_delay_s = 0;
+    let mut rt = armed_one_away(&s);
+    assert!(go(&mut rt, &s, sensor_ev("door", true), 100).is_empty());
+}
+
+#[test]
+fn instant_opening_while_armed_sends_no_refresh() {
+    let s = trackers_settings();
+    let mut rt = armed_one_away(&s);
+    let fx = go(&mut rt, &s, sensor_ev("window", true), 100);
+    assert!(!fx.contains(&REFRESH));
+    assert!(matches!(rt.phase, Phase::Triggered { .. }));
+}
+
+#[test]
+fn refreshed_tracker_home_disarms_before_the_siren() {
+    let s = trackers_settings();
+    let mut rt = armed_one_away(&s);
+    go(&mut rt, &s, sensor_ev("door", true), 100);
+    let fx = go(&mut rt, &s, seen("tracker.a", Presence::Home), 115);
+    assert_eq!(
+        fx,
+        vec![Effect::Disarmed {
+            source: Source::Presence
+        }]
+    );
+    assert_eq!(rt.phase, Phase::Disarmed);
+    assert!(go(&mut rt, &s, Event::Tick, 130).is_empty());
+}
+
+#[test]
+fn refreshed_tracker_still_away_lets_the_siren_ring() {
+    let s = trackers_settings();
+    let mut rt = armed_one_away(&s);
+    go(&mut rt, &s, sensor_ev("door", true), 100);
+    assert!(go(&mut rt, &s, seen("tracker.a", Presence::Away), 115).is_empty());
+    let fx = go(&mut rt, &s, Event::Tick, 130);
+    assert!(fx.contains(&Effect::SirensOn));
+}

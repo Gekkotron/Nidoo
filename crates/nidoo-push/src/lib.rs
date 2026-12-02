@@ -8,6 +8,7 @@ pub mod limit;
 pub mod normalize;
 pub mod queue;
 pub mod service;
+pub mod silent;
 pub mod tokens;
 
 pub use history::{History, to_history_entry};
@@ -17,4 +18,5 @@ pub use normalize::{
 };
 pub use queue::{Pending, RetryQueue};
 pub use service::{PushService, PushSettings, PushState, PushStatus};
+pub use silent::{SilentCommand, SilentSend};
 pub use tokens::{TokenStatus, Tokens};

@@ -37,6 +37,10 @@ Producers publish an alert (a v1 or legacy payload) on `nidoo/push/notification/
 
 After each (re)connect the hub waits for its subscription to be acknowledged, then 2 s more for the retained tokens, before it sends; alerts arriving meanwhile wait in the queue. The history is the retained `nidoo/push/history` itself: the hub adopts it at its first sync.
 
+### Silent commands
+
+The hub can also send a **silent command**: a data message `{"v": "1", "cmd": "<name>"}` that the Android app acts on without showing anything. It is not an alert: it never enters the history, it is sent at high priority with a short lifetime, and it is not retried (a retry would come too late). The only one today is `presence_refresh`, sent by the [alarm](alarm.md#presence) when its entry delay starts: each phone takes a fresh location fix and republishes its tracker. A command is not sent before the token map has synced after a (re)connect. The iOS app has no push, so it gets none.
+
 ### Limits
 
 Anything that can publish on the broker can reach these topics, so the hub bounds what it takes from them:
