@@ -49,8 +49,14 @@ pub(crate) async fn reject(response: Response) -> ApiError {
     decode_error(status, &body)
 }
 
+/// True for the hub's own busy or too-slow 503 (it carries `Retry-After`), which is not the 503
+/// the callers give a special meaning to.
+pub(crate) fn is_guard_503(response: &Response) -> bool {
+    response.status() == 503 && response.headers().get("retry-after").is_some()
+}
+
 /// Sends `request` and turns a transport failure or a status of 400 and up into an `ApiError`.
-/// A 503 becomes `on_503` when there is one.
+/// A 503 becomes `on_503` when there is one, unless it is the hub's busy reply.
 pub(crate) async fn check(
     request: Result<Request, gloo_net::Error>,
     on_503: Option<WebError>,
@@ -58,6 +64,7 @@ pub(crate) async fn check(
     let response = send(request).await?;
     let status = response.status();
     if status == 503
+        && !is_guard_503(&response)
         && let Some(e) = on_503
     {
         return Err(e.into());
@@ -68,11 +75,15 @@ pub(crate) async fn check(
     Ok(response)
 }
 
-/// Like [`check`], but a 503 is `Ok(None)`: the hub has nothing to show yet.
+/// Like [`check`], but a 503 is `Ok(None)`: the hub has nothing to show yet. The hub's busy 503
+/// is an error.
 pub(crate) async fn check_unless_503(
     request: Result<Request, gloo_net::Error>,
 ) -> Result<Option<Response>, ApiError> {
     let response = send(request).await?;
+    if is_guard_503(&response) {
+        return Err(reject(response).await);
+    }
     match response.status() {
         503 => Ok(None),
         status if status >= 400 => Err(reject(response).await),

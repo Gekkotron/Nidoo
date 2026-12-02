@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::OriginalUri;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header::RETRY_AFTER};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use tokio::sync::Semaphore;
@@ -58,17 +59,30 @@ pub(super) fn guard<S: Clone + Send + Sync + 'static>(
     router.layer(from_fn_with_state(state, run))
 }
 
+/// The 503 for a refused or cut request; `Retry-After` tells the UI it is the guard's.
+fn refused(message: &'static str) -> Response {
+    let mut response = HttpError::new(StatusCode::SERVICE_UNAVAILABLE, message).into_response();
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from_static("5"));
+    response
+}
+
 async fn run(State(state): State<GuardState>, req: Request, next: Next) -> Response {
-    let path = req.uri().path().to_owned();
+    let path = req
+        .extensions()
+        .get::<OriginalUri>()
+        .map_or_else(|| req.uri().path(), |original| original.0.path())
+        .to_owned();
     let Ok(_permit) = state.permits.try_acquire() else {
         tracing::warn!(%path, limit = "concurrency", "request refused: too many in flight");
-        return HttpError::new(StatusCode::SERVICE_UNAVAILABLE, BUSY).into_response();
+        return refused(BUSY);
     };
     match tokio::time::timeout(state.time, next.run(req)).await {
         Ok(response) => response,
         Err(_) => {
             tracing::warn!(%path, limit = "time", "request cut: it ran past the time limit");
-            HttpError::new(StatusCode::SERVICE_UNAVAILABLE, TOO_LONG).into_response()
+            refused(TOO_LONG)
         }
     }
 }
@@ -124,6 +138,7 @@ mod tests {
 
     async fn assert_503(resp: reqwest::Response, message: &str) {
         assert_eq!(resp.status(), 503);
+        assert_eq!(resp.headers()["retry-after"], "5");
         let content_type = resp.headers()["content-type"].to_str().unwrap().to_owned();
         assert!(
             content_type.starts_with("application/json"),

@@ -47,6 +47,8 @@ type Body<T> = Result<Json<T>, JsonRejection>;
 pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
     let long = Router::new()
         .route("/cameras/{id}/stream", get(camera_stream))
+        // Spawned and bounded by `RunLock`; sequential device confirmations can pass 30 s.
+        .route("/ambiances/{id}/apply", post(apply_ambiance))
         .merge(super::tts::long_routes())
         .merge(super::backup::long_routes());
     guard(short_routes(), limits)
@@ -98,7 +100,6 @@ fn short_routes() -> Router<Arc<Hub>> {
         .route("/supervisor", get(supervisor_view).put(put_supervisor))
         .route("/ambiances", get(list_ambiances))
         .route("/ambiances/{id}", put(put_ambiance).delete(delete_ambiance))
-        .route("/ambiances/{id}/apply", post(apply_ambiance))
         .route("/assist", post(assist))
         .merge(super::tts::routes())
         .merge(super::sound::routes())

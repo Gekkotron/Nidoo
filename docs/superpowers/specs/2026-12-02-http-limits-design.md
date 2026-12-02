@@ -40,7 +40,9 @@ concurrent requests, and a body cap only by axum's implicit 2 MB default on `Jso
 - **Two groups in `api::routes()`** (and the merged `tts`, `sound`, `stt`, `backup` routers):
   - *Long* (no time limit, no cap): `GET /cameras/{id}/stream` (Frigate MJPEG, never ends),
     `GET /backup/download`, `POST /backup/restored-z2m/download`,
-    `PUT /assist/tts/uploads/{id}/files/{name}`.
+    `PUT /assist/tts/uploads/{id}/files/{name}`, `POST /backup/test` (the FTP probe bounds its own
+    steps), `POST /ambiances/{id}/apply` (spawned, bounded by `RunLock`) (moved after the final
+    review).
   - *Short*: everything else, `/assist` included (it is local, no model call).
 - **One middleware** on the short group (`axum::middleware::from_fn_with_state`, no new crate):
   - `Semaphore::try_acquire` on a shared semaphore of **64** permits; none free → `503` JSON

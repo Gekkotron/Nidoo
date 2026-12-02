@@ -16,7 +16,7 @@ Ids in paths are the entity, flow, group or dashboard ids the API returns. Bodie
 
 ## Limits
 
-Every `/api/v1` route answers `503` `{"error": "the hub is busy, try again"}` when 64 requests are already being handled, and `503` `{"error": "the request took too long"}` when it has not started answering after 30 s. The camera stream, the backup downloads and the TTS file upload are exempt. Request bodies are capped at 2 MiB (`413`), except the TTS and restore uploads. The limits are constants, not settings.
+The limits apply to `/api/v1` except the setup and settings routes (`/api/v1/setup/…`, `/api/v1/settings/…`). Such a route answers `503` `{"error": "the hub is busy, try again"}` when 64 requests are already being handled, and `503` `{"error": "the request took too long"}` when it has not started answering after 30 s; both carry `Retry-After: 5`. The long routes are exempt: the camera stream, the backup download, the restored-z2m download, the TTS file upload, the FTP test (`POST /api/v1/backup/test`) and the ambiance apply (`POST /api/v1/ambiances/{id}/apply`). Request bodies under `/api/v1` are capped at 2 MiB (`413`), except the TTS file upload (the restore upload is a setup route with its own limits). The limits are constants, not settings.
 
 ## Health and snapshot
 

@@ -25,17 +25,18 @@ use crate::hub::Hub;
 /// How long a "back up now" may run.
 const TIME_LIMIT: Duration = Duration::from_secs(120 * 60);
 
-/// The downloads: they stream for as long as the client reads.
+/// The downloads (they stream for as long as the client reads) and the FTP test (it bounds its
+/// own steps, up to 60 s each, and must say which one failed).
 pub(super) fn long_routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/backup/download", get(download))
         .route("/backup/restored-z2m/download", post(restored_z2m))
+        .route("/backup/test", post(test_ftp))
 }
 
 pub(super) fn routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/backup/last", get(last))
-        .route("/backup/test", post(test_ftp))
         .route("/backup/runs", post(start))
         .route("/backup/current", get(current).delete(cancel))
         .route("/backup/restored-z2m", delete(delete_z2m))

@@ -3043,10 +3043,24 @@ async fn long_routes_skip_the_cap() {
         .send()
         .await
         .expect("PUT");
+    let ftp_test = server
+        .client
+        .post(server.url("/api/v1/backup/test"))
+        .send()
+        .await
+        .expect("POST");
+    let apply = server
+        .client
+        .post(server.url("/api/v1/ambiances/ghost/apply"))
+        .send()
+        .await
+        .expect("POST");
     for (name, response) in [
         ("backup download", download),
         ("restored z2m download", restored),
         ("tts upload", upload),
+        ("ftp test", ftp_test),
+        ("ambiance apply", apply),
     ] {
         let text = response.text().await.expect("body");
         let error = serde_json::from_str::<Value>(&text)
