@@ -180,6 +180,41 @@ pub fn after_clear(mut turns: Vec<AssistTurn>, mark: Option<&ClearMark>) -> Vec<
     }
 }
 
+/// Puts the `older` page (newest first, as the hub sends it) in front of `list`, oldest first,
+/// without the turns already in `list`. Hub order is kept: turns of one second are not re-sorted.
+/// The page is cut at the clear `mark` like `after_clear` does; whether it cut anything, which
+/// means no older turn may be shown.
+pub fn add_older(
+    list: &mut Vec<AssistTurn>,
+    older: Vec<AssistTurn>,
+    mark: Option<&ClearMark>,
+) -> bool {
+    let mut page: Vec<AssistTurn> = older.into_iter().rev().collect();
+    let mut cut = false;
+    if let Some(mark) = mark {
+        match page.iter().position(|t| t.id == mark.id) {
+            Some(at) => {
+                page = page.split_off(at + 1);
+                cut = true;
+            }
+            None => {
+                let kept = page.len();
+                page.retain(|t| t.at > mark.at);
+                cut = page.len() != kept;
+            }
+        }
+    }
+    page.retain(|t| !list.iter().any(|s| s.id == t.id));
+    list.splice(0..0, page);
+    cut
+}
+
+/// Whether the older-turns button shows after loading the newest page: the hub has more and the
+/// clear mark did not cut the page (`fresh_len` turns shown of `kept_len` received).
+pub fn newest_shows_more(fresh_len: usize, kept_len: usize, more: bool) -> bool {
+    more && fresh_len == kept_len
+}
+
 fn stored_clear_mark() -> Option<ClearMark> {
     storage()
         .and_then(|s| s.get_item(CLEARED_KEY).ok().flatten())
@@ -453,7 +488,7 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
             rev.track();
         }
         spawn_local(async move {
-            let Ok(list) = get_turns(LIMIT).await else {
+            let Ok(list) = get_turns(LIMIT, None).await else {
                 return;
             };
             let mut fresh = list.turns;
