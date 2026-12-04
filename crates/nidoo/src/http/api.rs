@@ -25,7 +25,7 @@ use nidoo_api::{
 };
 use nidoo_climate::doc::{HouseSettings, Rules, ZoneSettings};
 use nidoo_climate::view::{ClimateView, DecisionLog, LearnStatus, OverrideRequest, RoomEcoRequest};
-use nidoo_core::flow::{Flow, Schedule};
+use nidoo_core::flow::Flow;
 use nidoo_core::model::{AreasDocument, Command};
 use serde::Serialize;
 
@@ -35,6 +35,7 @@ use crate::history::{HistoryError, query as history_query};
 use crate::hub::{Hub, HubError};
 use crate::media::{CameraFile, MediaError, Upstream, is_camera_id};
 
+use crate::assist::assist_turn_limit;
 use nidoo_assist::view::{AssistRequest, AssistTurn, AssistTurns};
 
 type HubState = State<Arc<Hub>>;
@@ -877,24 +878,17 @@ async fn schedule_preview(
     State(hub): HubState,
     Query(query): Query<ScheduleQuery>,
 ) -> Result<Json<SchedulePreview>, HttpError> {
-    let schedule = Schedule::parse(&query.cron).map_err(|err| HttpError {
+    let preview = crate::flows::schedule::preview_schedule(
+        hub.zone(),
+        &query.cron,
+        query.count,
+        chrono::Utc::now(),
+    )
+    .map_err(|err| HttpError {
         status: StatusCode::UNPROCESSABLE_ENTITY,
         error: err.to_string(),
     })?;
-    let zone = hub.zone();
-    let mut at = chrono::Utc::now().with_timezone(&zone);
-    let mut next = Vec::new();
-    for _ in 0..query.count.unwrap_or(3).clamp(1, 10) {
-        let Some(tick) = schedule.next_after(&at) else {
-            break;
-        };
-        next.push(tick.to_rfc3339());
-        at = tick;
-    }
-    Ok(Json(SchedulePreview {
-        timezone: zone.name().to_owned(),
-        next,
-    }))
+    Ok(Json(preview))
 }
 
 /// The stored groups (`200`); `503` while `[groups] enabled` is false.
@@ -1211,9 +1205,9 @@ async fn assist_turns(
     RawQuery(q): RawQuery,
 ) -> Result<Json<AssistTurns>, HttpError> {
     let params = parse_query(q.as_deref());
-    let limit = optional_limit(&params)?.unwrap_or(50);
+    let limit = assist_turn_limit(optional_limit(&params)?);
     let before = get_one(&params, "before").filter(|id| !id.is_empty());
-    Ok(Json(hub.assist_turns(limit.min(200), before).await))
+    Ok(Json(hub.assist_turns(limit, before).await))
 }
 
 /// `POST /assist/turns/{id}/wrong` — marks the turn as wrongly understood (`204`); `404` for

@@ -30,7 +30,7 @@ const LINKQUALITY_FIXTURE: &str = "discovery/sensor__0x847127fffe24e322__linkqua
 const LINKQUALITY_ID: &str = "0x847127fffe24e322_linkquality_zigbee2mqtt";
 const LINKQUALITY_TOPIC: &str = "nidoo/sensor/0x847127fffe24e322/linkquality/config";
 
-const EXPECTED_TOOLS: &[&str] = &[
+pub(crate) const EXPECTED_TOOLS: &[&str] = &[
     "bridge_info",
     "system_status",
     "supervisor_status",
@@ -69,6 +69,14 @@ const EXPECTED_TOOLS: &[&str] = &[
     "set_ambiance",
     "delete_ambiance",
     "apply_ambiance",
+    "list_dashboards",
+    "get_dashboard",
+    "set_dashboard",
+    "delete_dashboard",
+    "reorder_dashboards",
+    "list_assist_turns",
+    "mark_assist_wrong",
+    "preview_schedule",
     "get_history",
     "get_grid_day",
     "send_notification",
@@ -244,6 +252,8 @@ async fn lists_the_expected_tools() {
     assert!(instructions.contains("climate_status"), "{instructions}");
     assert!(instructions.contains("nidoo_alarm_house"), "{instructions}");
     assert!(instructions.contains("switch_flow_label"), "{instructions}");
+    assert!(instructions.contains("list_dashboards"), "{instructions}");
+    assert!(instructions.contains("list_assist_turns"), "{instructions}");
 
     let tools = client.list_all_tools().await.expect("list tools");
     let mut names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
@@ -1175,6 +1185,260 @@ async fn mcp_set_then_list_ambiance() {
         &call(&client, "delete_ambiance", json!({ "id": "night" })).await,
     );
     assert_eq!(deleted, json!({ "id": "night" }));
+
+    client.cancel().await.expect("close");
+}
+
+fn dashboard_spec(id: &str, order: u32) -> Value {
+    json!({ "id": id, "name": id, "order": order, "widgets": [] })
+}
+
+fn dashboard_ids(list: &Value) -> Vec<String> {
+    list["dashboards"]
+        .as_array()
+        .expect("dashboards array")
+        .iter()
+        .map(|v| v["dashboard"]["id"].as_str().expect("id").to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn mcp_dashboards_set_get_list_reorder_delete() {
+    let server = Server::start_with_flows().await;
+    let client = server.client().await;
+
+    for (id, order) in [("kitchen", 1), ("office", 2)] {
+        let set = json_of(
+            "set_dashboard",
+            &call(
+                &client,
+                "set_dashboard",
+                json!({ "dashboard": dashboard_spec(id, order) }),
+            )
+            .await,
+        );
+        assert_eq!(set["id"], id);
+    }
+    let list = json_of(
+        "list_dashboards",
+        &call(&client, "list_dashboards", json!({})).await,
+    );
+    assert_eq!(dashboard_ids(&list), ["house", "kitchen", "office"]);
+
+    let reordered = json_of(
+        "reorder_dashboards",
+        &call(
+            &client,
+            "reorder_dashboards",
+            json!({ "order": ["office", "kitchen"] }),
+        )
+        .await,
+    );
+    assert_eq!(reordered, json!({ "order": ["office", "kitchen"] }));
+    let with_house = json_of(
+        "reorder_dashboards",
+        &call(
+            &client,
+            "reorder_dashboards",
+            json!({ "order": ["house", "office", "kitchen"] }),
+        )
+        .await,
+    );
+    assert_eq!(with_house, json!({ "order": ["office", "kitchen"] }));
+    let list = json_of(
+        "list_dashboards",
+        &call(&client, "list_dashboards", json!({})).await,
+    );
+    assert_eq!(dashboard_ids(&list), ["house", "office", "kitchen"]);
+
+    let got = json_of(
+        "get_dashboard",
+        &call(&client, "get_dashboard", json!({ "id": "office" })).await,
+    );
+    assert_eq!(got["dashboard"]["id"], "office");
+    let house = json_of(
+        "get_dashboard",
+        &call(&client, "get_dashboard", json!({ "id": "house" })).await,
+    );
+    assert_eq!(house["dashboard"]["id"], "house");
+
+    let deleted = json_of(
+        "delete_dashboard",
+        &call(&client, "delete_dashboard", json!({ "id": "kitchen" })).await,
+    );
+    assert_eq!(deleted, json!({ "id": "kitchen" }));
+    let list = json_of(
+        "list_dashboards",
+        &call(&client, "list_dashboards", json!({})).await,
+    );
+    assert_eq!(dashboard_ids(&list), ["house", "office"]);
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_dashboard_refusals() {
+    let server = Server::start_with_flows().await;
+    let client = server.client().await;
+
+    let set = call(
+        &client,
+        "set_dashboard",
+        json!({ "dashboard": dashboard_spec("house", 0) }),
+    )
+    .await;
+    assert_eq!(set.is_error, Some(true));
+    assert!(text_of(&set).contains("reserved"), "{}", text_of(&set));
+
+    let del = call(&client, "delete_dashboard", json!({ "id": "house" })).await;
+    assert_eq!(del.is_error, Some(true));
+    assert!(text_of(&del).contains("reserved"), "{}", text_of(&del));
+
+    let got = call(&client, "get_dashboard", json!({ "id": "nope" })).await;
+    assert_eq!(got.is_error, Some(true));
+    assert!(text_of(&got).contains("nope"), "{}", text_of(&got));
+
+    json_of(
+        "set_dashboard",
+        &call(
+            &client,
+            "set_dashboard",
+            json!({ "dashboard": dashboard_spec("kitchen", 1) }),
+        )
+        .await,
+    );
+    let order = call(&client, "reorder_dashboards", json!({ "order": ["house"] })).await;
+    assert_eq!(order.is_error, Some(true));
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_tools_doc_lists_every_tool() {
+    let server = Server::start().await;
+    let client = server.client().await;
+    let tools = client.list_all_tools().await.expect("list tools");
+    let mut live: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
+    live.sort_unstable();
+
+    let doc = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/reference/mcp-tools.md"
+    ))
+    .expect("read mcp-tools.md");
+    // Only rows of tables whose header row starts with `Tool` count as tools.
+    let mut in_tools = false;
+    let mut documented: Vec<String> = doc
+        .lines()
+        .filter_map(|line| {
+            if !line.starts_with('|') {
+                in_tools = false;
+                return None;
+            }
+            if line.starts_with("| Tool |") {
+                in_tools = true;
+                return None;
+            }
+            let name = line.strip_prefix("| `")?;
+            let (name, rest) = name.split_once('`')?;
+            let valid = in_tools
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                && rest.trim_start().starts_with('|');
+            valid.then(|| name.to_string())
+        })
+        .collect();
+    documented.sort_unstable();
+
+    let missing: Vec<&String> = live.iter().filter(|n| !documented.contains(n)).collect();
+    let extra: Vec<&String> = documented.iter().filter(|n| !live.contains(n)).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "mcp-tools.md out of date: missing {missing:?}, extra {extra:?}"
+    );
+    assert_eq!(documented, live);
+    let count = format!("= {}.", live.len());
+    assert!(doc.contains(&count), "the Count paragraph lacks `{count}`");
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_preview_schedule() {
+    let server = Server::start().await;
+    let client = server.client().await;
+
+    let ok = json_of(
+        "preview_schedule",
+        &call(
+            &client,
+            "preview_schedule",
+            json!({ "cron": "*/15 * * * *", "count": 2 }),
+        )
+        .await,
+    );
+    assert_eq!(ok["next"].as_array().expect("next").len(), 2);
+    assert!(!ok["timezone"].as_str().expect("timezone").is_empty());
+
+    let bad = call(&client, "preview_schedule", json!({ "cron": "bad" })).await;
+    assert_eq!(bad.is_error, Some(true));
+    assert!(
+        text_of(&bad).starts_with("bad_request:"),
+        "{}",
+        text_of(&bad)
+    );
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_assist_turns() {
+    let server = Server::start().await;
+    let client = server.client().await;
+
+    let turn = server
+        .hub
+        .assist(nidoo_assist::view::AssistRequest {
+            client: "page-1".into(),
+            text: Some("allume la lumière du salon".into()),
+            reply: None,
+            simulate: false,
+            lang: None,
+        })
+        .await
+        .expect("assist");
+
+    let list = json_of(
+        "list_assist_turns",
+        &call(&client, "list_assist_turns", json!({})).await,
+    );
+    assert_eq!(list["turns"].as_array().expect("turns").len(), 1);
+    assert_eq!(list["turns"][0]["id"], turn.id.as_str());
+    assert_eq!(list["turns"][0]["wrong"], false);
+    assert_eq!(list["more"], false);
+
+    let empty_before = json_of(
+        "list_assist_turns",
+        &call(&client, "list_assist_turns", json!({ "before": "" })).await,
+    );
+    assert_eq!(empty_before["turns"].as_array().expect("turns").len(), 1);
+
+    let marked = json_of(
+        "mark_assist_wrong",
+        &call(&client, "mark_assist_wrong", json!({ "id": turn.id })).await,
+    );
+    assert_eq!(marked, json!({ "id": turn.id }));
+    let list = json_of(
+        "list_assist_turns",
+        &call(&client, "list_assist_turns", json!({})).await,
+    );
+    assert_eq!(list["turns"][0]["wrong"], true);
+
+    let unknown = call(&client, "mark_assist_wrong", json!({ "id": "nope" })).await;
+    assert_eq!(unknown.is_error, Some(true));
+    assert!(text_of(&unknown).contains("nope"), "{}", text_of(&unknown));
 
     client.cancel().await.expect("close");
 }
