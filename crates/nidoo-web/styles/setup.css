@@ -91,10 +91,12 @@
   color: var(--muted);
 }
 
+/* A refused save lists one problem per line. */
 .loc__problem {
   min-height: 1.2em;
   margin: 8px 0;
   color: var(--accent-amber);
+  white-space: pre-line;
 }
 
 .loc__actions {
@@ -569,9 +571,4 @@
   resize: vertical;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   white-space: pre;
-}
-
-/* A refusal lists one problem per line. */
-.repair__error {
-  white-space: pre-line;
 }
