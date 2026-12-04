@@ -266,7 +266,7 @@ pub async fn run_restore(
     } else {
         // A first attempt, or a retry on a target nobody checked (changed since by an env
         // override or a hand edit): refuse data, and record what was found empty.
-        refuse_data(db.pool(), broker.as_ref(), &layout).await?;
+        refuse_data(db.background_pool(), broker.as_ref(), &layout).await?;
         let checked = RestoreTarget::of(&file);
         ctx.update_file(|f| {
             if let Some(r) = f.restore.as_mut() {
@@ -305,7 +305,8 @@ async fn restore(
     ftp_used: Option<FtpSettings>,
     progress: &(dyn Fn(BackupPart, u64) + Sync),
 ) -> Result<(), BackupError> {
-    let restored = read_backup(input, password, db.pool(), broker, progress).await?;
+    // No statement time limit: restoring the history runs for minutes.
+    let restored = read_backup(input, password, db.background_pool(), broker, progress).await?;
     if let Some(zip) = restored.z2m {
         let dir = ctx.data_dir.clone();
         tokio::task::spawn_blocking(move || save_restored_z2m(&dir, &zip))
@@ -378,7 +379,7 @@ async fn clear(
             }
         }
     }
-    db::wipe(db.pool()).await?;
+    db::wipe(db.background_pool()).await?;
     let docs = broker
         .collect(wanted, QUIET)
         .await

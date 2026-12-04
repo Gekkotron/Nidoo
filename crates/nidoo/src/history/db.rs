@@ -2,16 +2,26 @@
 //!
 //! All I/O lives here. The compute types (`Rows`, `ValueRow`, `LastWritten`, `Bucket`,
 //! `Sample`) come from `nidoo_core::history`; this module only converts, binds and runs
-//! queries. The pool is created with [`Db::connect_lazy`] so the hub starts even when the
+//! queries. The pools are created with [`Db::connect_lazy`] so the hub starts even when the
 //! database is temporarily down; the first query times out via `acquire_timeout` instead
 //! of hanging the writer.
+//!
+//! A [`Db`] holds two pools. The read pool ([`Db::pool`]) serves the page, MCP, climate and
+//! assistant reads and caps every statement at [`READ_TIMEOUT`], so a runaway read ends
+//! instead of holding a connection. The background pool ([`Db::background_pool`]) has no cap
+//! and serves the work that must finish however long it takes: the history writer and the
+//! hourly rollup (through [`Db::background`]), migrations, backup and restore. The writer
+//! never waits behind a slow read.
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::Value as Json;
-use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use sqlx::{
+    PgPool, Row,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 
 use nidoo_core::history::buckets::{Bucket, Sample};
 use nidoo_core::history::{AvailabilityRow, LastWritten, Micros, Rows, ValueRow};
@@ -22,31 +32,65 @@ use nidoo_core::model::{Availability, StateValue};
 /// entity that last spoke longer ago than this pays that once more, in a second query.
 pub(super) const CARRY_LOOKBACK: &str = "INTERVAL '30 days'";
 
-/// Handle on the history Postgres pool.
+/// The longest a statement on the read pool may run, as a Postgres `statement_timeout`.
+pub const READ_TIMEOUT: &str = "30s";
+
+/// Connections of the read pool.
+const READ_CONNECTIONS: u32 = 4;
+/// Connections of the background pool: the writer and the rollup on the history handle,
+/// backup and restore on the settings handle.
+const BACKGROUND_CONNECTIONS: u32 = 2;
+
+/// Handle on the history Postgres pools (see the module docs).
 #[derive(Clone)]
 pub struct Db {
+    /// The pool this handle's own queries run on: the read pool, or the background pool on a
+    /// handle from [`Db::background`].
     pub(super) pool: PgPool,
+    background: PgPool,
 }
 
 impl Db {
-    /// Builds a lazy pool — no connection is opened until the first query, so the hub boots
-    /// without a running database.
+    /// Builds both pools lazily — no connection is opened until the first query, so the hub
+    /// boots without a running database.
     pub fn connect_lazy(url: &str) -> Result<Db, sqlx::Error> {
+        let opts: PgConnectOptions = url.parse()?;
         let pool = PgPoolOptions::new()
-            .max_connections(4)
+            .max_connections(READ_CONNECTIONS)
             .acquire_timeout(Duration::from_secs(5))
-            .connect_lazy(url)?;
-        Ok(Db { pool })
+            .connect_lazy_with(opts.clone().options([("statement_timeout", READ_TIMEOUT)]));
+        let background = PgPoolOptions::new()
+            .max_connections(BACKGROUND_CONNECTIONS)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_lazy_with(opts);
+        Ok(Db { pool, background })
     }
 
-    /// Runs the embedded migrations in `./migrations` at startup.
-    /// The underlying pool, for modules outside `history` that keep their own tables.
+    /// The read pool, for modules outside `history` that keep their own tables. Every
+    /// statement on it is cut at [`READ_TIMEOUT`].
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
 
+    /// The background pool, with no statement time limit: for backup, restore and other work
+    /// that must not be cut short.
+    pub fn background_pool(&self) -> &PgPool {
+        &self.background
+    }
+
+    /// A handle whose queries all run on the background pool: for the history writer and the
+    /// rollup, which must neither wait behind a slow read nor be cut short.
+    pub fn background(&self) -> Db {
+        Db {
+            pool: self.background.clone(),
+            background: self.background.clone(),
+        }
+    }
+
+    /// Runs the embedded migrations in `./migrations` at startup, on the background pool: a
+    /// migration may take longer than [`READ_TIMEOUT`].
     pub async fn migrate(&self) -> Result<(), sqlx::migrate::MigrateError> {
-        sqlx::migrate!("./migrations").run(&self.pool).await
+        sqlx::migrate!("./migrations").run(&self.background).await
     }
 
     /// Inserts a batch of value and availability rows in one transaction, then upserts the
@@ -492,9 +536,10 @@ impl Db {
         Ok(row.is_some())
     }
 
-    /// Closes the pool. Used by tests to drop their per-test database cleanly.
+    /// Closes both pools. Used by tests to drop their per-test database cleanly.
     pub async fn close(self) {
         self.pool.close().await;
+        self.background.close().await;
     }
 }
 

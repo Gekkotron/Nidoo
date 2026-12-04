@@ -99,13 +99,15 @@ impl History {
             dirty_from: AtomicI64::new(i64::MAX),
             tasks: Mutex::new(Vec::new()),
         });
+        // The writer and the rollup run on the background pool: a slow page or MCP read on
+        // the read pool never holds the connection they need.
         let writer = tokio::spawn(writer::run(
-            db.clone(),
+            db.background(),
             history.clone(),
             rx,
             cfg.buffer_rows,
         ));
-        let rollup = tokio::spawn(rollup::run(db, history.clone()));
+        let rollup = tokio::spawn(rollup::run(db.background(), history.clone()));
         *history.tasks.lock().unwrap_or_else(|e| e.into_inner()) = vec![
             CoreTask {
                 name: "history writer",
@@ -159,7 +161,12 @@ impl History {
             dirty_from: AtomicI64::new(i64::MAX),
             tasks: Mutex::new(Vec::new()),
         });
-        let handle = tokio::spawn(writer::run(db, history.clone(), rx, cfg.buffer_rows));
+        let handle = tokio::spawn(writer::run(
+            db.background(),
+            history.clone(),
+            rx,
+            cfg.buffer_rows,
+        ));
         Ok((history, handle))
     }
 
