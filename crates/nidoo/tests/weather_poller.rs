@@ -236,7 +236,9 @@ async fn unknown_city_stays_unavailable() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(get_weather(&app).await.status(), 503);
     assert_eq!(stub.forecast_calls.load(Ordering::SeqCst), 0);
-    assert!(task.is_finished());
+    // The poller idles rather than ending: an ended core task restarts the hub.
+    assert!(!task.is_finished());
+    task.abort();
 }
 
 #[tokio::test]

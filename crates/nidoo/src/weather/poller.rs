@@ -37,13 +37,14 @@ pub fn spawn_with(hub: &Arc<Hub>, endpoints: Endpoints) -> JoinHandle<()> {
 }
 
 /// The poller. Publishes the entity configs once the broker is online, resolves the city, then
-/// loops until the task is aborted. A failure never ends it, except an unknown city.
+/// loops until the task is aborted. Nothing ends it while the hub runs: an unknown city turns
+/// the weather off until a restart, the task idling.
 pub async fn run(hub: Arc<Hub>, endpoints: Endpoints) {
     let client = match open_meteo::client() {
         Ok(client) => client,
         Err(e) => {
             tracing::error!(error = %e, "weather: cannot build the HTTP client");
-            return;
+            return stay_off().await;
         }
     };
     let mut connection = hub.connection();
@@ -72,7 +73,7 @@ pub async fn run(hub: Arc<Hub>, endpoints: Endpoints) {
             let Some(place) =
                 resolve(&hub, &client, &endpoints, &city, hub.weather_country()).await
             else {
-                return;
+                return stay_off().await;
             };
             place
         }
@@ -105,6 +106,12 @@ pub async fn run(hub: Arc<Hub>, endpoints: Endpoints) {
         };
         tokio::time::sleep(delay).await;
     }
+}
+
+/// Weather stays off until a restart. The task idles instead of ending: the hub watches it,
+/// and an ended task restarts the hub.
+async fn stay_off() {
+    std::future::pending().await
 }
 
 /// Geocodes `city`, retrying any failed request (network, HTTP status or an undecodable body)

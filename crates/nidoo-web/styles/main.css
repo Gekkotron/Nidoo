@@ -10388,6 +10388,10 @@ dialog.popup::backdrop {
   line-height: 28px;
 }
 
+.system__value--warn {
+  color: var(--warning);
+}
+
 .system__value--service {
   display: flex;
   align-items: center;

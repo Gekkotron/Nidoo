@@ -897,6 +897,7 @@ impl Engine {
     /// Events were missed: values seen before may be stale. A device's answer is forgotten and
     /// seeded again by its next report, or a minute later.
     fn events_lagged(&mut self) {
+        self.hub.note_engine_lag(crate::clock::now());
         // The `Online` event may be among the missed ones.
         self.restart_silents();
         self.known.clear();

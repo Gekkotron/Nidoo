@@ -76,7 +76,7 @@ pub fn start(
 
     let resubscribe = hub.subscriptions_wakeup();
     let full = FullSubscription::default();
-    let outbound = tokio::spawn(outbound(
+    let mut outbound = tokio::spawn(outbound(
         client,
         Arc::clone(&hub),
         cfg.clone(),
@@ -86,8 +86,18 @@ pub fn start(
         full.clone(),
     ));
     let task = tokio::spawn(async move {
-        poll_loop(eventloop, &cfg, &hub, &resubscribe, &full).await;
-        outbound.abort();
+        tokio::select! {
+            () = poll_loop(eventloop, &cfg, &hub, &resubscribe, &full) => outbound.abort(),
+            // The outgoing side is half the link: when it ends, so does the link, carrying its
+            // panic, so whoever watches the link sees it.
+            ended = &mut outbound => {
+                if let Err(e) = ended
+                    && e.is_panic()
+                {
+                    std::panic::resume_unwind(e.into_panic());
+                }
+            }
+        }
     });
     (handle, task)
 }

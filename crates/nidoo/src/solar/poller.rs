@@ -59,7 +59,7 @@ enum Round {
 }
 
 /// The poller. Loops until the task is aborted; only a missing key file or a refused key
-/// stops the calls.
+/// stops the calls, until a restart. Nothing ends the task while the hub runs.
 pub async fn run(hub: Arc<Hub>, base_url: String, cache_grace: Duration) {
     let key = match hub.solar_key_file() {
         _ if hub.solar_api_key().is_some_and(|k| !k.trim().is_empty()) => {
@@ -67,17 +67,17 @@ pub async fn run(hub: Arc<Hub>, base_url: String, cache_grace: Duration) {
         }
         None => {
             tracing::error!("solar: no API key file is configured");
-            return;
+            return stay_off().await;
         }
         Some(path) => match read_key_file(&path) {
             Ok(key) if !key.is_empty() => key,
             Ok(_) => {
                 tracing::error!(path = %path.display(), "solar: the API key file is empty");
-                return;
+                return stay_off().await;
             }
             Err(e) => {
                 tracing::error!(path = %path.display(), error = %e, "solar: cannot read the API key file");
-                return;
+                return stay_off().await;
             }
         },
     };
@@ -85,7 +85,7 @@ pub async fn run(hub: Arc<Hub>, base_url: String, cache_grace: Duration) {
         Ok(client) => client,
         Err(e) => {
             tracing::error!(error = %e, "solar: cannot build the HTTP client");
-            return;
+            return stay_off().await;
         }
     };
     let mut connection = hub.connection();
@@ -146,6 +146,12 @@ pub async fn run(hub: Arc<Hub>, base_url: String, cache_grace: Duration) {
         hub.refresh_solar_states();
         tokio::time::sleep(sleep_for(now, wake)).await;
     }
+}
+
+/// The calls stay off until a restart. The task idles instead of ending: the hub watches it,
+/// and an ended task restarts the hub.
+async fn stay_off() {
+    std::future::pending().await
 }
 
 /// The decision for this turn: [`decide`], except that a refused key (`unauthorized`) means no

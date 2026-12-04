@@ -221,10 +221,10 @@ async fn missing_temperature_hides_tile() {
     view["temperatureC"] = Value::Null;
     stub.reply("GET", "/api/v1/system", 200, &view.to_string());
     let m = mount("/settings/system");
-    wait_for(&m.host, ".system__tile", 9).await;
+    wait_for(&m.host, ".system__tile", 11).await;
     let labels = texts(&m.host, ".system__tile .system__label");
     assert!(!labels.iter().any(|l| l == "Temperature"), "{labels:?}");
-    assert_eq!(labels.len(), 9, "{labels:?}");
+    assert_eq!(labels.len(), 11, "{labels:?}");
 }
 
 #[wasm_bindgen_test]

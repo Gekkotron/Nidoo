@@ -1,6 +1,8 @@
 //! System health: machine figures, restart tracking and service status.
 
+pub mod core;
 pub mod discovery;
+pub mod drops;
 pub mod heartbeat;
 pub mod restarts;
 pub mod sample;
@@ -98,6 +100,26 @@ impl Hub {
     /// Device commands published since boot.
     pub fn commands_sent(&self) -> u64 {
         self.commands_sent.load(Ordering::Relaxed)
+    }
+
+    /// Records that the flow engine missed events at `now`.
+    pub fn note_engine_lag(&self, now: u64) {
+        self.engine_lag_events.fetch_add(1, Ordering::Relaxed);
+        self.engine_lag_at.store(now, Ordering::Relaxed);
+    }
+
+    /// Engine lags since boot and when the last one happened.
+    pub fn engine_lag(&self) -> (u64, Option<u64>) {
+        let at = self.engine_lag_at.load(Ordering::Relaxed);
+        (
+            self.engine_lag_events.load(Ordering::Relaxed),
+            (at != 0).then_some(at),
+        )
+    }
+
+    /// Flow runs that ended in failure since boot.
+    pub fn flow_failures_total(&self) -> u64 {
+        self.flow_failures.load(Ordering::Relaxed)
     }
 
     /// Record a deliberate stop so the next boot counts it as a clean restart.

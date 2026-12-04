@@ -1223,6 +1223,7 @@ async fn restart_log_round_trip() {
         started_at,
         down_secs,
         stop,
+        task: None,
     };
     let rows = [
         mk(1_000_000, None, StopKind::First),
@@ -1238,6 +1239,22 @@ async fn restart_log_round_trip() {
     assert_eq!(all, vec![rows[2].clone(), rows[1].clone(), rows[0].clone()]);
     assert_eq!(tdb.db.first_start().await.unwrap(), Some(1_000_000));
 
+    tdb.drop_db().await;
+}
+
+#[tokio::test]
+async fn restart_log_keeps_the_failed_task() {
+    use nidoo_api::system::{RestartView, StopKind};
+    let Some(tdb) = fresh_db().await else { return };
+    let failed = RestartView {
+        started_at: 2_000_000,
+        down_secs: Some(30),
+        stop: StopKind::TaskFailed,
+        task: Some("alarm".into()),
+    };
+    tdb.db.insert_restart(&failed).await.unwrap();
+    let got = tdb.db.restarts_since(1_500_000).await.unwrap();
+    assert_eq!(got, vec![failed]);
     tdb.drop_db().await;
 }
 
@@ -1287,6 +1304,7 @@ async fn purge_removes_only_system_rows() {
             started_at: 1_000_000,
             down_secs: None,
             stop: StopKind::First,
+            task: None,
         })
         .await
         .unwrap();
