@@ -9,8 +9,8 @@ use nidoo_core::model::Kind;
 
 use crate::api::encode_id;
 use crate::components::history_chart::geom::{
-    NiceScale, SmoothPath, StepPath, YScale, nearest_index, nice_scale, smooth_path, step_decimals,
-    step_path, y_scale,
+    NiceScale, SmoothPath, StepPath, YScale, nearest_index, nice_scale, smooth_path_held,
+    step_decimals, step_path_held, y_scale,
 };
 use crate::history_period::{PeriodState, period_query};
 use crate::i18n::Lang;
@@ -140,6 +140,15 @@ pub fn panels(infos: &[SeriesInfo]) -> Vec<Panel> {
     out
 }
 
+/// How the key and the tooltip name a series: its room first, when it has one, so two entities
+/// with the same name ("thermometer") in different rooms stay apart.
+pub fn series_label(name: &str, room: Option<&str>) -> String {
+    match room.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(room) => format!("{room}\u{a0}· {name}"),
+        None => name.to_owned(),
+    }
+}
+
 /// The colour slot of the entity at `index` in the picked list.
 pub fn color_slot(index: usize) -> usize {
     index % COLOR_SLOTS
@@ -164,19 +173,22 @@ pub fn y_frac(scale: YScale, v: f64) -> f64 {
     1.0 - (v - scale.min) / span
 }
 
-/// One panel's lines on a shared y scale for the x domain `t_start..t_end` in a view of
+/// One panel's lines on a shared y scale for the x domain `(t_start, t_end)` in a view of
 /// `view_w` x `view_h`. Means only: min and max are folded onto the mean, so there is no band.
 /// A discrete panel has a fixed 0..1 scale, two On/Off labels and step lines; the others use a
-/// nice scale over every member's means and smooth lines.
+/// nice scale over every member's means and smooth lines. `hold` is where a running period has
+/// got to, as a fraction of the width: each line holds its last value that far and no further.
+/// `None` (a period that is over, or a preset ending now) holds it to the right edge.
 pub fn panel_geometry(
     lang: Lang,
     discrete: bool,
     members: &[(usize, &[Pt])],
-    t_start: i64,
-    t_end: i64,
+    (t_start, t_end): (i64, i64),
+    hold: Option<f64>,
     view_w: f64,
     view_h: f64,
 ) -> PanelGeometry {
+    let hold_px = hold.map_or(view_w, |f| f.clamp(0.0, 1.0) * view_w);
     let folded: Vec<(usize, Vec<Pt>)> = members
         .iter()
         .filter(|(_, pts)| !pts.is_empty())
@@ -187,7 +199,8 @@ pub fn panel_geometry(
         let lines = folded
             .iter()
             .map(|(i, pts)| {
-                let StepPath { d, .. } = step_path(pts, scale, t_start, t_end, view_w, view_h);
+                let StepPath { d, .. } =
+                    step_path_held(pts, scale, t_start, t_end, view_w, hold_px, view_h);
                 (*i, d)
             })
             .collect();
@@ -223,7 +236,7 @@ pub fn panel_geometry(
             .iter()
             .map(|(i, pts)| {
                 let SmoothPath { line, .. } =
-                    smooth_path(pts, scale, t_start, t_end, view_w, view_h);
+                    smooth_path_held(pts, scale, t_start, t_end, view_w, hold_px, view_h);
                 (*i, line)
             })
             .collect(),

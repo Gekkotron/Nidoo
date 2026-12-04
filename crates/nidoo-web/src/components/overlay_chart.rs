@@ -13,14 +13,15 @@ use crate::components::history_chart::format::tooltip_time;
 use crate::components::history_chart::geom::tooltip_flips;
 use crate::components::history_chart::view::{pct, pointer_frac};
 use crate::components::history_chart::window::{domain, window_range};
-use crate::format::shown_name;
+use crate::format::{area_name, shown_name};
 use crate::history_overlay::{
-    Panel, PanelKey, Pt, SeriesInfo, color_slot, info_of, panel_geometry, panels, time_at,
-    value_at, value_text, y_frac,
+    Panel, PanelKey, Pt, SeriesInfo, color_slot, info_of, panel_geometry, panels, series_label,
+    time_at, value_at, value_text, y_frac,
 };
 use crate::house::House;
 use crate::i18n::history::{HistoryText, history_text, load_error};
 use crate::i18n::use_lang;
+use nidoo_core::model::UNASSIGNED_AREA;
 
 const VIEW_W: f64 = 400.0;
 const VIEW_H: f64 = 150.0;
@@ -129,7 +130,22 @@ pub fn OverlayChart(
                 .iter()
                 .map(|id| {
                     let e = m.get(id);
-                    let name = e.map_or_else(|| id.clone(), |e| shown_name(lang, e).to_owned());
+                    let name = e.map_or_else(
+                        || id.clone(),
+                        |e| {
+                            let room = (e.area != UNASSIGNED_AREA)
+                                .then(|| {
+                                    house.areas.with(|areas| {
+                                        areas
+                                            .iter()
+                                            .find(|a| a.id == e.area)
+                                            .map(|a| area_name(lang, &a.id, &a.name))
+                                    })
+                                })
+                                .flatten();
+                            series_label(shown_name(lang, e), room.as_deref())
+                        },
+                    );
                     (info_of(id, e), name)
                 })
                 .collect::<Vec<_>>()
@@ -286,7 +302,7 @@ fn panel_view(a: PanelArgs) -> impl IntoView {
                 .into_any()
         })
     } else {
-        let geo = panel_geometry(lang, discrete, &drawn, t0, t1, VIEW_W, VIEW_H);
+        let geo = panel_geometry(lang, discrete, &drawn, (t0, t1), now_frac, VIEW_W, VIEW_H);
         let scale = geo.scale;
         let lines = geo
             .lines
