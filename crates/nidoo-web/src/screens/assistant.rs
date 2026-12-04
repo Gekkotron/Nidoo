@@ -232,6 +232,43 @@ fn show_newest() {
     });
 }
 
+/// The turn at the top of `list` and where it is on screen, before older turns go above it.
+fn top_turn(list: &web_sys::Element) -> Option<(web_sys::Element, f64)> {
+    let first = list.query_selector(".assist__turn").ok().flatten()?;
+    let top = first.get_bounding_client_rect().top();
+    Some((first, top))
+}
+
+/// Once the older turns are drawn, scrolls so the turn noted by [`top_turn`] is back where it
+/// was: the nearest scrolling ancestor (the panel's list, or the page) moves by what it moved.
+fn keep_in_place((turn, top): (web_sys::Element, f64)) {
+    request_animation_frame(move || {
+        let moved = turn.get_bounding_client_rect().top() - top;
+        if moved == 0.0 {
+            return;
+        }
+        let window = web_sys::window();
+        let mut at = turn.parent_element();
+        let scroller = loop {
+            let Some(el) = at else {
+                break document().scrolling_element();
+            };
+            let overflow = window
+                .as_ref()
+                .and_then(|w| w.get_computed_style(&el).ok().flatten())
+                .and_then(|style| style.get_property_value("overflow-y").ok())
+                .unwrap_or_default();
+            if overflow == "auto" || overflow == "scroll" {
+                break Some(el);
+            }
+            at = el.parent_element();
+        };
+        if let Some(scroller) = scroller {
+            scroller.set_scroll_top(scroller.scroll_top() + moved.round() as i32);
+        }
+    });
+}
+
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window().and_then(|w| w.local_storage().ok().flatten())
 }
@@ -374,6 +411,13 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
     // Oldest first, as the conversation reads.
     let turns = RwSignal::new(Vec::<AssistTurn>::new());
     let kept = RwSignal::new(None::<bool>);
+    // Whether the hub has turns older than the oldest shown: the "Load older turns" button.
+    let more = RwSignal::new(false);
+    let loading_older = RwSignal::new(false);
+    // Once an older page is shown, only older pages say whether there are more: the newest
+    // page's `more` counts the turns already shown above it.
+    let paged_back = StoredValue::new(false);
+    let list_ref = NodeRef::<leptos::html::Ol>::new();
     let selected = RwSignal::new(None::<String>);
     let text = RwSignal::new(String::new());
     let simulate = RwSignal::new(stored_simulate());
@@ -483,7 +527,11 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
             };
             let mut fresh = list.turns;
             fresh.reverse();
+            let received = fresh.len();
             let fresh = after_clear(fresh, stored_clear_mark().as_ref());
+            if paged_back.try_get_value() == Some(false) {
+                let _ = more.try_set(newest_shows_more(fresh.len(), received, list.more));
+            }
             let mut added = false;
             let _ = turns.try_update(|shown| added = add_turns(shown, fresh));
             let _ = kept.try_set(Some(list.kept));
@@ -622,10 +670,47 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
         store_clear_mark(&mark);
         hush();
         turns.set(Vec::new());
+        // Everything older is behind the mark now; the newest page decides again.
+        more.set(false);
+        paged_back.set_value(false);
         selected.set(None);
         if let Some(field) = input.get_untracked() {
             let _ = field.focus();
         }
+    };
+    // Shows the page of turns before the oldest one shown, above it, without moving the view.
+    let load_older = move || {
+        if loading_older.get_untracked() {
+            return;
+        }
+        let Some(oldest) = turns.with_untracked(|list| list.first().map(|turn| turn.id.clone()))
+        else {
+            return;
+        };
+        loading_older.set(true);
+        spawn_local(async move {
+            match get_turns(LIMIT, Some(&oldest)).await {
+                Ok(page) => {
+                    let anchor = list_ref.get_untracked().and_then(|ol| top_turn(&ol));
+                    let mark = stored_clear_mark();
+                    let mut cut = false;
+                    let _ =
+                        turns.try_update(|list| cut = add_older(list, page.turns, mark.as_ref()));
+                    paged_back.try_set_value(true);
+                    let _ = more.try_set(page.more && !cut);
+                    if let Some(anchor) = anchor {
+                        keep_in_place(anchor);
+                    }
+                }
+                // The button stays for another try.
+                Err(err) => {
+                    if let Some(toasts) = toasts {
+                        toasts.push(format!("{} {}", t(AssistantText::Failed), err.error));
+                    }
+                }
+            }
+            let _ = loading_older.try_set(false);
+        });
     };
     let mark = move |id: String| {
         spawn_local(async move {
@@ -718,7 +803,17 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
                 <Show when=move || compact && turns.with(Vec::is_empty)>
                     <p class="assist__hint assist__empty">{move || t(AssistantText::Hint)}</p>
                 </Show>
-                <ol class="assist__turns">
+                <Show when=move || more.get()>
+                    <button
+                        type="button"
+                        class="assist__older"
+                        disabled=move || loading_older.get()
+                        on:click=move |_| load_older()
+                    >
+                        {move || t(AssistantText::LoadOlder)}
+                    </button>
+                </Show>
+                <ol class="assist__turns" node_ref=list_ref>
                     <For
                         each=move || turns.get()
                         key=|turn| (turn.id.clone(), turn.wrong)

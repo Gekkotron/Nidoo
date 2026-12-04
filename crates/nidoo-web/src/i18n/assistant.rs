@@ -45,6 +45,8 @@ pub enum AssistantText {
     /// The ▶ on a reply.
     Listen,
     SpeakFailed,
+    /// The button above the conversation that shows the turns before the oldest one shown.
+    LoadOlder,
 }
 
 /// A fixed word or sentence of the Assistant page.
@@ -110,6 +112,7 @@ pub fn assistant_text(lang: Lang, k: AssistantText) -> &'static str {
             "The reply could not be read aloud:",
             "La réponse n'a pas pu être lue :",
         ),
+        LoadOlder => ("Load older turns", "Afficher les échanges précédents"),
     };
     match lang {
         Lang::En => en,
@@ -158,6 +161,7 @@ mod tests {
                 SpeakOff,
                 Listen,
                 SpeakFailed,
+                LoadOlder,
             ],
             assistant_text,
             &[Title, Simulation, Actions],

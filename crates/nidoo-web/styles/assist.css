@@ -70,6 +70,30 @@
   font-size: 0.9em;
 }
 
+/* "Load older turns": a quiet link-like button centred above the conversation. */
+.assist__older {
+  flex: none;
+  align-self: center;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.assist__older:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.assist__older:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
 .assist__turns {
   display: flex;
   flex-direction: column;
