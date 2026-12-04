@@ -70,6 +70,14 @@ pub enum HistoryText {
     OnOffPanel,
     /// Title of the overlay panel holding numbers without a unit.
     NoUnitPanel,
+    /// Label of the overlay page's sensor picker.
+    Sensors,
+    /// The overlay page with nothing picked yet.
+    OverlayEmpty,
+    /// Note shown when the overlay page holds as many sensors as it takes.
+    OverlayMax,
+    /// Link from the single-entity page to the overlay page.
+    CompareOthers,
 }
 
 pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
@@ -135,6 +143,16 @@ pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
         T::NextPeriod => ("Next period", "Période suivante"),
         T::OnOffPanel => ("On/off", "Marche/arrêt"),
         T::NoUnitPanel => ("No unit", "Sans unité"),
+        T::Sensors => ("Sensors", "Capteurs"),
+        T::OverlayEmpty => (
+            "Pick sensors to see their curves on one time axis.",
+            "Choisissez des capteurs pour voir leurs courbes sur le même axe de temps.",
+        ),
+        T::OverlayMax => ("Up to 8 sensors.", "8 capteurs au plus."),
+        T::CompareOthers => (
+            "Compare with other sensors",
+            "Comparer avec d'autres capteurs",
+        ),
     };
     match lang {
         Lang::En => en,
@@ -415,6 +433,10 @@ mod tests {
             HistoryText::NextPeriod,
             HistoryText::OnOffPanel,
             HistoryText::NoUnitPanel,
+            HistoryText::Sensors,
+            HistoryText::OverlayEmpty,
+            HistoryText::OverlayMax,
+            HistoryText::CompareOthers,
         ];
         crate::i18n::assert_table(
             ALL,

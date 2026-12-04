@@ -18,6 +18,7 @@ use crate::components::history_chart::{ChartWindow, Flavor, HistoryChart};
 use crate::components::period_bar::PeriodBar;
 use crate::energy::{energy_entities, energy_entity};
 use crate::format::{area_name, shown_name, title_suffix, type_word, wrap_id};
+use crate::history_overlay::overlay_path;
 use crate::history_period::{
     PeriodState, Span, Unit, compare_span, parse_date, parse_state, per_for, shown_span, span_of,
     state_path, switch_unit, zoom,
@@ -274,6 +275,20 @@ pub fn HistoryDetailScreen() -> impl IntoView {
                 if known.get() {
                     view! {
                         <section class="sheet__panel">
+                            <ul class="sheet__links history-detail__links">
+                                <li>
+                                    <a href=move || {
+                                        let s = PeriodState {
+                                            vs: None,
+                                            show: None,
+                                            ..state.get()
+                                        };
+                                        overlay_path(&[id.get()], &s)
+                                    }>
+                                        {move || history_text(lang(), HistoryText::CompareOthers)}
+                                    </a>
+                                </li>
+                            </ul>
                             <PeriodBar
                                 state=state
                                 today=today
