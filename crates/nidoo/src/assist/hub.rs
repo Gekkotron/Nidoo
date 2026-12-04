@@ -759,14 +759,14 @@ impl Hub {
     pub async fn assist_turns(&self, limit: usize) -> AssistTurns {
         if let Some(db) = self.assist_db() {
             let wanted = i64::try_from(limit).unwrap_or(i64::MAX);
-            match timeout(DB_TIMEOUT, db.assist_turns(wanted)).await {
-                Ok(Ok(turns)) => return AssistTurns { turns, kept: true },
+            match timeout(DB_TIMEOUT, db.assist_turns(wanted, None)).await {
+                Ok(Ok((turns, _))) => return AssistTurns { turns, kept: true },
                 Ok(Err(error)) => tracing::warn!(%error, "could not read the assistant turns"),
                 Err(_) => tracing::warn!("reading the assistant turns timed out"),
             }
         }
         AssistTurns {
-            turns: self.assist.turns().newest(limit),
+            turns: self.assist.turns().page(limit, None).0,
             kept: false,
         }
     }
