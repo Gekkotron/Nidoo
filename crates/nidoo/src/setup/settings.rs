@@ -11,8 +11,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nidoo_api::{
-    FrigateInput, FrigateView, PushInput, PushView, Secret, SecretView, SolcastInput, SolcastView,
-    TestResult,
+    ConfigProblem, FrigateInput, FrigateView, PushInput, PushView, Secret, SecretView,
+    SolcastInput, SolcastView, TestResult,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::backup;
-use crate::config::FrigateConfig;
+use crate::config::{FrigateConfig, joined};
 use crate::setup::SetupCtx;
 use crate::setup::routes::{RESTART_DELAY, RouteState, error};
 use crate::setup::sections::{
@@ -290,7 +290,7 @@ fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Res
 /// Whether the hub could boot with `file` and `sections`: the check `main` runs before
 /// anything starts. Every write that leads to a restart runs it first, so a saved change can
 /// never leave a hub that refuses to start.
-pub(super) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), String> {
+pub(super) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), Vec<ConfigProblem>> {
     assemble(file, sections).validate_all()
 }
 
@@ -329,7 +329,7 @@ pub async fn write_section(
     let file = ctx.file.lock().await.clone();
     let mut next = held.clone();
     merge(section, body, &mut next, &file)?;
-    check_boot(&file, &next).map_err(|message| unprocessable(&message))?;
+    check_boot(&file, &next).map_err(|problems| unprocessable(&joined(&problems)))?;
     // Only the edited row: the others in memory may be defaults the hub fell back to while
     // the database was down, and must not overwrite the stored ones.
     if let Err(error) = save_section(db, section, &next).await {

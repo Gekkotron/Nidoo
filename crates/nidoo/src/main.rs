@@ -166,7 +166,7 @@ async fn run() -> anyhow::Result<ExitCode> {
                 Boot::Run { cfg, ctx } => (*cfg, ctx),
             };
             cfg.validate_all()
-                .map_err(|e| anyhow::anyhow!("invalid config: {e}"))?;
+                .map_err(|p| anyhow::anyhow!("invalid config:\n{}", nidoo::config::joined(&p)))?;
             // Nothing leaves the LAN while weather is off.
             if cfg.weather.enabled && setup_ctx.file.lock().await.pending_city.is_some() {
                 spawn_location_lookup(Arc::clone(&setup_ctx), Endpoints::default());

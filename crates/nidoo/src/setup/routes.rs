@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::json;
 use url::Url;
 
-use crate::config::MqttConfig;
+use crate::config::{MqttConfig, joined};
 use crate::setup::bundled::{self, Bundled};
 use crate::setup::hub_file::{DatabaseTarget, RestoreState};
 use crate::setup::{HubFile, Mode, SetupCtx, Written, probe, secret, settings};
@@ -312,7 +312,7 @@ async fn finish_write(s: &RouteState, restarts: bool, edit: impl FnOnce(&mut Hub
                     && (s.ctx.mode != Mode::Setup || (!before.is_complete() && after.is_complete()))
             },
             |after| match &sections {
-                Some(held) => settings::check_boot(after, held),
+                Some(held) => settings::check_boot(after, held).map_err(|p| joined(&p)),
                 None => Ok(()),
             },
         )

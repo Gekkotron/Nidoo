@@ -16,6 +16,14 @@ pub struct Location {
     pub timezone: String,
 }
 
+/// One thing wrong in the settings: the message, and the section of the settings page that
+/// holds the field to fix (`advanced`, `climate`, `weather`, `location` or `solcast`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigProblem {
+    pub section: String,
+    pub message: String,
+}
+
 /// The wizard step the browser resumes at.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
