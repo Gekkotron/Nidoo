@@ -429,7 +429,8 @@ async fn push_status(State(hub): HubState) -> Json<nidoo_push::PushStatus> {
     Json(hub.push().status())
 }
 
-/// `GET /alerts?limit=` — today's alerts; an optional `limit` keeps the first ones.
+/// `GET /alerts?limit=` — the retained alert history, newest first; an optional `limit` keeps
+/// the first ones (`400` when it is not a number).
 async fn alerts(
     State(hub): HubState,
     RawQuery(q): RawQuery,
