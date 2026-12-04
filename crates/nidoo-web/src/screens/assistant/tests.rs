@@ -218,3 +218,93 @@ fn turn_source_names_the_satellite_and_its_room() {
     );
     assert_eq!(turn_source("k3j2h1", &entities, &areas), None, "a browser");
 }
+
+#[test]
+fn an_older_page_goes_in_front_oldest_first() {
+    let mut list = vec![turn("c", 300), turn("d", 300)];
+    let cut = add_older(&mut list, vec![turn("b", 300), turn("a", 100)], None);
+    assert_eq!(ids(&list), ["a", "b", "c", "d"]); // same-second b stays before c
+    assert!(!cut);
+}
+
+#[test]
+fn an_older_page_skips_turns_already_shown() {
+    let mut list = vec![turn("b", 200), turn("c", 300)];
+    let cut = add_older(&mut list, vec![turn("b", 200), turn("a", 100)], None);
+    assert_eq!(ids(&list), ["a", "b", "c"]);
+    assert!(!cut);
+}
+
+#[test]
+fn an_older_page_stops_at_the_clear_mark() {
+    // The marked turn is in the page: nothing from it back is shown.
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "b".into(),
+        at: 200,
+    };
+    assert!(add_older(
+        &mut list,
+        vec![turn("b", 200), turn("a", 100)],
+        Some(&mark)
+    ));
+    assert_eq!(ids(&list), ["c"]);
+    // Marked turn is not in the page: go by its time.
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "zz".into(),
+        at: 150,
+    };
+    assert!(add_older(
+        &mut list,
+        vec![turn("b", 200), turn("a", 100)],
+        Some(&mark)
+    ));
+    assert_eq!(ids(&list), ["b", "c"]);
+    // Nothing older than the mark in the page: not cut.
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "zz".into(),
+        at: 50,
+    };
+    assert!(!add_older(
+        &mut list,
+        vec![turn("b", 200), turn("a", 100)],
+        Some(&mark)
+    ));
+    assert_eq!(ids(&list), ["a", "b", "c"]);
+}
+
+#[test]
+fn the_button_shows_after_an_uncut_newest_page() {
+    assert!(newest_shows_more(50, 50, true));
+    assert!(!newest_shows_more(50, 50, false));
+    assert!(!newest_shows_more(50, 12, true)); // the clear mark cut the newest page
+}
+
+#[test]
+fn an_empty_older_page_changes_nothing() {
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "b".into(),
+        at: 200,
+    };
+    assert!(!add_older(&mut list, vec![], None));
+    assert!(!add_older(&mut list, vec![], Some(&mark)));
+    assert_eq!(ids(&list), ["c"]);
+}
+
+#[test]
+fn a_mark_on_the_newest_turn_of_the_page_keeps_nothing() {
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "b".into(),
+        at: 200,
+    };
+    assert!(add_older(
+        &mut list,
+        vec![turn("b", 200), turn("a", 100)],
+        Some(&mark)
+    ));
+    assert_eq!(ids(&list), ["c"]);
+}

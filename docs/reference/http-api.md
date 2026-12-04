@@ -183,7 +183,7 @@ See [Flow nodes](flow-nodes.md) for the document format.
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/v1/flows` | Every flow with its engine state: definition, why it is invalid, the active run and the recent runs. Each step of a run has `node`, `at`, `outcome`, `detail` and, for a succeeded `if`, `switch`, `time.between`, `ask` or `backup.run` step, `ports`, the output ports it followed. |
+| `GET /api/v1/flows?limit=…` | Every flow (an optional `limit` keeps the first `limit`; `400` for a `limit` that is not a number) with its engine state: definition, why it is invalid, the active run and the recent runs. Each step of a run has `node`, `at`, `outcome`, `detail` and, for a succeeded `if`, `switch`, `time.between`, `ask` or `backup.run` step, `ports`, the output ports it followed. |
 | `GET /api/v1/flows/{id}` | One flow; `404` for an unknown id. |
 | `PUT /api/v1/flows/{id}` | Creates or replaces a flow (`nidoo/automation/<id>`). The path id wins: a body without `id` takes it, another one is `422 id mismatch`. Returns `{flow, warning}`; `warning` is `null`, or a message when the flow reads the sun while the house point is the Paris fallback. `422` for a flow that does not validate against the house, `503` while the broker link is down. |
 | `DELETE /api/v1/flows/{id}` | Removes the flow (`204`), or `404`. |
@@ -202,7 +202,7 @@ See [Flow nodes](flow-nodes.md) for the document format.
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/v1/alerts` | The push alerts the hub keeps in its retained history (`nidoo/push/history`), newest first. |
+| `GET /api/v1/alerts?limit=…` | The push alerts the hub keeps in its retained history (`nidoo/push/history`), newest first; an optional `limit` keeps the first `limit` (`400` for a `limit` that is not a number). |
 | `POST /api/v1/alerts/{id}/actions/{action}` | Publishes the reply the app publishes when a button is tapped (`{"id","action","install_id":"nidoo-web","ts"}` on `nidoo/push/responses`); `202`, or `404` for an unknown alert or action, `503` while the broker link is down. |
 | `GET /api/v1/push` | Push status: `{"state","installs","queued"}`. `state` is `off` (no usable Firebase key saved in **Settings → Notifications**), `syncing` (rebuilding the token map after a connect) or `ready`; `installs` counts the registered app installs, `queued` the alerts waiting in the retry queue. |
 
@@ -366,7 +366,7 @@ The French and English [assistant](../users/assistant.md). Types are camelCase. 
 | Route | What it does |
 | --- | --- |
 | `POST /api/v1/assist` | `{client, text?, reply?, simulate?, lang?}`; returns the turn (`200`). `lang` is `fr` (the default) or `en`: the language the sentence is read in and the reply is written in. `client` is an id the page generates once; each client has at most one pending question, open 60 s. `text` is a sentence; it answers the pending question when it is a yes / no or names one choice, and otherwise drops it. `reply` answers by tap: `{"type": "choice", "pending", "choice": <index>}`, `{"type": "yes", "pending"}` or `{"type": "no", "pending"}`. With `simulate: true` nothing is sent to the house and the reply starts with `Simulation :` (`Simulation:` in English). `422` without `text` or `reply`, or for a `pending` id that is unknown or expired (`question expired`). |
-| `GET /api/v1/assist/turns?limit=…` | `{turns, kept}`: the recent turns, newest first (`limit` 50 by default, at most 200). `kept` is `true` when the history database keeps them (90 days); `false` means only the hub's memory, the last 100 turns, lost on restart. |
+| `GET /api/v1/assist/turns?limit=…&before=…` | `{turns, kept, more}`: the recent turns, newest first (`limit` 50 by default, at most 200). `before` is a turn id: only older turns; an unknown id gives an empty page, and an empty `before` counts as absent. `more` says whether older turns exist. `kept` is `true` when the history database keeps them (90 days); `false` means only the hub's memory, the last 100 turns, lost on restart. |
 | `POST /api/v1/assist/turns/{id}/wrong` | Marks a turn as wrongly understood (`204`); `404` for an unknown id. |
 
 ## Speech

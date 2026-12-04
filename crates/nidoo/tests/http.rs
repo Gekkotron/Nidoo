@@ -2821,6 +2821,95 @@ async fn assist_turns_lists() {
 }
 
 #[tokio::test]
+async fn assist_turns_page_with_before() {
+    let server = Server::start().await;
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let posted: Value = post_assist(
+            &server,
+            json!({ "client": "page-1", "text": "fais-moi un café" }),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+        ids.push(posted["id"].as_str().unwrap().to_owned());
+    }
+    let page: Value = server
+        .get("/api/v1/assist/turns?limit=2")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page["turns"].as_array().unwrap().len(), 2);
+    assert_eq!(page["more"], true);
+    let second = page["turns"][1]["id"].as_str().unwrap();
+    assert_eq!(second, ids[1]);
+    let older: Value = server
+        .get(&format!("/api/v1/assist/turns?limit=2&before={second}"))
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(older["turns"].as_array().unwrap().len(), 1);
+    assert_eq!(older["turns"][0]["id"], ids[0]);
+    assert_eq!(older["more"], false);
+    let resp = server.get("/api/v1/assist/turns?before=nope").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let gone: Value = resp.json().await.unwrap();
+    assert_eq!(gone["turns"], json!([]));
+    assert_eq!(gone["more"], false);
+    let empty: Value = server
+        .get("/api/v1/assist/turns?before=")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(empty["turns"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn alerts_and_flows_take_a_limit() {
+    let server = Server::start_with_flows().await;
+    for id in ["living", "second"] {
+        let mut flow = reference_flow();
+        flow["id"] = json!(id);
+        let put = server
+            .client
+            .put(server.url(&format!("/api/v1/flows/{id}")))
+            .json(&flow)
+            .send()
+            .await
+            .expect("PUT");
+        assert_eq!(put.status(), StatusCode::OK);
+    }
+    let all: Value = server.get("/api/v1/flows").await.json().await.unwrap();
+    assert!(all.as_array().unwrap().len() >= 2);
+    let one: Value = server
+        .get("/api/v1/flows?limit=1")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(one.as_array().unwrap().len(), 1);
+    assert_eq!(
+        server.get("/api/v1/flows?limit=abc").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        server.get("/api/v1/alerts?limit=abc").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let none: Value = server
+        .get("/api/v1/alerts?limit=0")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(none, json!([]));
+}
+
+#[tokio::test]
 async fn assist_wrong_unknown_is_404() {
     let server = Server::start().await;
     let resp = server

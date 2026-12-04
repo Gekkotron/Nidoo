@@ -313,7 +313,7 @@ async fn a_wake_word_turns_into_a_real_turn_and_a_reply() {
         json!({"id": SID, "players": [SID], "for_ms": HOLD_MS})
     );
     assert_eq!(h[1]["for_ms"], 0);
-    let turns = hub.assist_turns(10).await.turns;
+    let turns = hub.assist_turns(10, None).await.turns;
     assert_eq!(turns[0].client, format!("satellite:{SID}"));
     assert!(!turns[0].simulate);
     assert_eq!(turns[0].text, "allume la lumière du salon.");
@@ -335,7 +335,7 @@ async fn unsigned_wake_is_ignored() {
     board.send(to, wake, &wrong).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(holds(&log).is_empty());
-    assert!(hub.assist_turns(10).await.turns.is_empty());
+    assert!(hub.assist_turns(10, None).await.turns.is_empty());
 }
 
 #[tokio::test]
@@ -389,7 +389,7 @@ async fn a_refused_wake_is_stopped_at_once() {
         holds(&log).iter().all(|h| h["id"] == SID),
         "no exchange for the second"
     );
-    assert!(hub.assist_turns(10).await.turns.is_empty());
+    assert!(hub.assist_turns(10, None).await.turns.is_empty());
 }
 
 #[tokio::test]
@@ -566,7 +566,7 @@ async fn ask_aloud_hears_the_answer() {
     })
     .await;
     assert!(
-        hub.assist_turns(10).await.turns.is_empty(),
+        hub.assist_turns(10, None).await.turns.is_empty(),
         "the answer is not an assistant turn"
     );
 }

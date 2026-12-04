@@ -143,7 +143,7 @@ The **Simulation** switch under the field plans and replies but sends nothing to
 
 The panel next to the conversation, **How it understood**, shows the selected turn: the normalised words, the intent, the room and how it was found, the devices, the value and its arithmetic ("19 − 1 = 18 °C", or "mesure 18 > consigne 15,5 : 18 + 1 = 19 °C" when the reading was the start), the safety check, each action with its result, and the time taken. **Wrong** (« Faux » in French) marks a turn as wrongly understood, so it can be found in the log later; the turn then shows **Marked wrong**.
 
-With the history database, turns are kept 90 days. Without it, the hub keeps the last 100 turns in memory and the page says history is not kept.
+With the history database, turns are kept 90 days: **Load older turns**, at the top of the conversation, shows the previous ones, back to where you last cleared it. Without it, the hub keeps the last 100 turns in memory and the page says history is not kept.
 
 ## Voice
 
