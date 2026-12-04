@@ -411,9 +411,23 @@ mod put {
         s
     }
 
+    /// The sections the boot check tags a problem with, so a test cannot pass vacuously.
+    fn problem_sections(file: &HubFile, sections: &Sections) -> Vec<String> {
+        nidoo::setup::sections::assemble(file, sections)
+            .validate_all()
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.section)
+            .collect()
+    }
+
     #[tokio::test]
     async fn repair_save_fixing_its_section_restarts() {
         let Some(tdb) = fresh_db().await else { return };
+        let found = problem_sections(&located(), &broken());
+        assert!(found.contains(&"weather".to_owned()), "{found:?}");
+        assert!(found.contains(&"advanced".to_owned()), "{found:?}");
         let s = serve_in(Mode::Repair, located(), &tdb.url, broken()).await;
         let (code, body) = s
             .put("weather", json!({"enabled": true, "refresh_minutes": 60}))
@@ -466,8 +480,15 @@ mod put {
         let mut sections = sample();
         sections.weather.enabled = true;
         sections.weather.refresh_minutes = 5;
-        // No location: the weather check wants a city.
-        let s = serve_in(Mode::Repair, HubFile::default(), &tdb.url, sections).await;
+        // A location with an empty city: the weather check wants a city. (No location at all
+        // would make `merge` refuse the save before any repair rule.)
+        let mut file = located();
+        file.location.as_mut().unwrap().city = String::new();
+        assert!(
+            problem_sections(&file, &sections).contains(&"location".to_owned()),
+            "the served settings have a location problem"
+        );
+        let s = serve_in(Mode::Repair, file, &tdb.url, sections).await;
         let (code, body) = s
             .put("weather", json!({"enabled": true, "refresh_minutes": 60}))
             .await;
