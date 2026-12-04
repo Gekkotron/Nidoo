@@ -201,7 +201,14 @@ async fn fetch<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, HistoryAp
     })?;
     let status = response.status();
     if status >= 400 {
+        let guard = super::core::is_guard_503(&response);
         let body = response.text().await.unwrap_or_default();
+        if guard {
+            // The hub's busy reply: show its message, not "history unavailable".
+            return Err(HistoryApiError::Other(error_message(&body).unwrap_or_else(
+                || web_error_text(current_lang(), &WebError::Http(status)),
+            )));
+        }
         return Err(classify_status(status, &body));
     }
     response.json::<T>().await.map_err(|e| {
