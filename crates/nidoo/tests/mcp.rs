@@ -252,6 +252,8 @@ async fn lists_the_expected_tools() {
     assert!(instructions.contains("climate_status"), "{instructions}");
     assert!(instructions.contains("nidoo_alarm_house"), "{instructions}");
     assert!(instructions.contains("switch_flow_label"), "{instructions}");
+    assert!(instructions.contains("list_dashboards"), "{instructions}");
+    assert!(instructions.contains("list_assist_turns"), "{instructions}");
 
     let tools = client.list_all_tools().await.expect("list tools");
     let mut names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
@@ -1233,6 +1235,16 @@ async fn mcp_dashboards_set_get_list_reorder_delete() {
         .await,
     );
     assert_eq!(reordered, json!({ "order": ["office", "kitchen"] }));
+    let with_house = json_of(
+        "reorder_dashboards",
+        &call(
+            &client,
+            "reorder_dashboards",
+            json!({ "order": ["house", "office", "kitchen"] }),
+        )
+        .await,
+    );
+    assert_eq!(with_house, json!({ "order": ["office", "kitchen"] }));
     let list = json_of(
         "list_dashboards",
         &call(&client, "list_dashboards", json!({})).await,
@@ -1292,6 +1304,45 @@ async fn mcp_dashboard_refusals() {
     );
     let order = call(&client, "reorder_dashboards", json!({ "order": ["house"] })).await;
     assert_eq!(order.is_error, Some(true));
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_tools_doc_lists_every_tool() {
+    let server = Server::start().await;
+    let client = server.client().await;
+    let tools = client.list_all_tools().await.expect("list tools");
+    let mut live: Vec<String> = tools.iter().map(|t| t.name.to_string()).collect();
+    live.sort_unstable();
+
+    let doc = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/reference/mcp-tools.md"
+    ))
+    .expect("read mcp-tools.md");
+    let mut documented: Vec<String> = doc
+        .lines()
+        .filter_map(|line| {
+            let name = line.strip_prefix("| `")?;
+            let (name, rest) = name.split_once('`')?;
+            let valid = !name.is_empty()
+                && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                && rest.trim_start().starts_with('|');
+            valid.then(|| name.to_string())
+        })
+        .collect();
+    documented.sort_unstable();
+
+    let missing: Vec<&String> = live.iter().filter(|n| !documented.contains(n)).collect();
+    let extra: Vec<&String> = documented.iter().filter(|n| !live.contains(n)).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "mcp-tools.md out of date: missing {missing:?}, extra {extra:?}"
+    );
+    assert_eq!(documented, live);
+    let count = format!("= {}.", live.len());
+    assert!(doc.contains(&count), "the Count paragraph lacks `{count}`");
 
     client.cancel().await.expect("close");
 }

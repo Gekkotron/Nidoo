@@ -187,6 +187,19 @@ The native alarm (optional, off by default). Its settings are a whole document a
 | `list_assist_turns` | The recent assistant turns, newest first. Args: optional `limit` (50 by default, 200 at most), optional `before` (a turn id: only older turns; empty means absent). Returns `{turns, kept, more}`. `more` says older turns exist: page back with `before` set to the oldest id shown. `kept: false` means only the hub's memory holds them. Read-only. |
 | `mark_assist_wrong` | Marks a turn as wrongly understood. Args: `id`. Returns `{id}`. Refused when the id is unknown. |
 
+## REST only on purpose
+
+Some routes have no tool, because they are admin routes, stream binary data or have a physical side effect.
+
+- Backup and restore: see [Backup](http-api.md#backup) and [Restore](http-api.md#restore).
+- Speech and speech input models, uploads, keys and audio files: see [Speech](http-api.md#speech) and [Speech input](http-api.md#speech-input).
+- Camera streams and stills, and media: see [Media](http-api.md#media).
+- Push status and alert actions: see [Alerts and push](http-api.md#alerts-and-push).
+- The alarm test chirp: see [Alarm](http-api.md#alarm).
+- The flow wake-up, area and labels shortcuts: `set_flow` covers them. See [Flows](http-api.md#flows).
+- Renaming a room: `set_areas` covers it. See [Areas](http-api.md#areas).
+- The system notify switch and the supervisor settings: read them with `system_status` and `supervisor_status`, and change them in the web UI. See [System health](http-api.md#system-health).
+
 ## Count
 
-Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs` two in `alarm_tools.rs` and three in `assist_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 + 3 = 66.
+Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs`, two in `alarm_tools.rs` and three in `assist_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 + 3 = 66.
