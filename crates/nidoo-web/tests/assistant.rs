@@ -2,7 +2,7 @@
 //! The Assistant page: the conversation, the answer chips, the trace panel and Faux, and where
 //! the floating button shows, over a stubbed hub.
 
-use leptos::prelude::Update;
+use leptos::prelude::{GetUntracked, Update};
 use serde_json::{Value, json};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
@@ -313,6 +313,8 @@ async fn load_older_puts_turns_above_and_hides_at_the_end() {
     let button = wait_for(&m.host, ".assist__older").await;
     assert_eq!(button.text_content().unwrap(), "Load older turns");
     assert_eq!(sentences(&m.host), ["said t2", "said t3"]);
+    // Pressed from the keyboard: focus must not fall to the page when the button goes.
+    button.focus().unwrap();
     button.click();
     wait_gets(&stub, OLDER, 1).await;
     settle().await;
@@ -327,6 +329,18 @@ async fn load_older_puts_turns_above_and_hides_at_the_end() {
         find(&m.host, ".assist__older").is_none(),
         "{}",
         text(&m.host)
+    );
+    let focused = web_sys::window()
+        .unwrap()
+        .document()
+        .unwrap()
+        .active_element()
+        .unwrap();
+    assert!(
+        focused.class_list().contains("assist__turn")
+            && focused.text_content().unwrap().contains("said t1"),
+        "focus on {}",
+        focused.outer_html()
     );
 }
 
@@ -357,7 +371,14 @@ async fn a_pending_load_disables_the_button() {
     wait_gets(&stub, OLDER, 1).await;
     settle().await;
     let button = find(&m.host, ".assist__older").expect("still shown while loading");
-    assert!(button.has_attribute("disabled"), "{}", m.host.inner_html());
+    // Not `disabled`, which would drop the keyboard focus: the click does nothing instead.
+    assert_eq!(
+        button.get_attribute("aria-disabled").as_deref(),
+        Some("true"),
+        "{}",
+        m.host.inner_html()
+    );
+    assert!(!button.has_attribute("disabled"));
     button.click();
     settle().await;
     settle().await;
@@ -443,5 +464,78 @@ async fn leaving_during_an_older_load_does_not_panic() {
         find(&host, ".assist__turn").is_none(),
         "{}",
         host.inner_html()
+    );
+}
+
+#[wasm_bindgen_test]
+async fn a_memory_page_after_a_kept_one_is_a_failed_load() {
+    let stub = FetchStub::install();
+    let (t1, t2, t3) = (said("t1", 1_000), said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    // The database did not answer: the hub fell back to its memory, which ends early.
+    stub.reply(
+        "GET",
+        OLDER,
+        200,
+        &json!({ "turns": [t1], "kept": false, "more": false }).to_string(),
+    );
+    let m = mount();
+    wait_for(&m.host, ".assist__older").await.click();
+    wait_gets(&stub, OLDER, 1).await;
+    settle().await;
+    settle().await;
+    assert_eq!(sentences(&m.host), ["said t2", "said t3"]);
+    let button = find(&m.host, ".assist__older").expect("kept for another try");
+    assert_ne!(
+        button.get_attribute("aria-disabled").as_deref(),
+        Some("true")
+    );
+    let said: Vec<String> = m
+        .toasts
+        .0
+        .get_untracked()
+        .into_iter()
+        .map(|t| t.text)
+        .collect();
+    assert!(
+        said.iter()
+            .any(|t| t.starts_with("The hub did not answer.")),
+        "{said:?}"
+    );
+}
+
+/// Removes the clear mark when the test ends, passed or not.
+struct ForgetClear;
+
+impl Drop for ForgetClear {
+    fn drop(&mut self) {
+        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = s.remove_item("nidoo.assist.cleared");
+        }
+    }
+}
+
+#[wasm_bindgen_test]
+async fn a_clear_inside_the_newest_page_hides_the_button() {
+    let stub = FetchStub::install();
+    let (t2, t3) = (said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    let _forget = ForgetClear;
+    web_sys::window()
+        .unwrap()
+        .local_storage()
+        .unwrap()
+        .unwrap()
+        .set_item("nidoo.assist.cleared", r#"{"id":"t2","at":2000}"#)
+        .unwrap();
+    let m = mount();
+    wait_for(&m.host, ".assist__said").await;
+    settle().await;
+    // Everything older than t3 was cleared in this browser: nothing older to offer.
+    assert_eq!(sentences(&m.host), ["said t3"]);
+    assert!(
+        find(&m.host, ".assist__older").is_none(),
+        "{}",
+        text(&m.host)
     );
 }

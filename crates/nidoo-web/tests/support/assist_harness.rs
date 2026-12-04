@@ -24,6 +24,8 @@ pub struct Mounted {
     pub host: web_sys::Element,
     /// The page's house: bumping its `assist_rev` is what a hub `AssistTurnAdded` does.
     pub house: House,
+    /// The page's toasts, to read what it told the user.
+    pub toasts: Toasts,
 }
 
 /// The page in English.
@@ -43,9 +45,10 @@ pub fn mount_in(lang: Lang) -> Mounted {
         .replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some("/assistant"))
         .unwrap();
     let house = House::new();
+    let toasts = Toasts::new();
     let app = leptos::mount::mount_to(host.clone().unchecked_into(), move || {
         provide_context(house);
-        provide_context(Toasts::new());
+        provide_context(toasts);
         provide_context(RwSignal::new(lang));
         nidoo_web::nav::install_nav();
         view! {
@@ -60,6 +63,7 @@ pub fn mount_in(lang: Lang) -> Mounted {
         _app: Box::new(app),
         host,
         house,
+        toasts,
     }
 }
 
@@ -163,9 +167,10 @@ pub fn mount_shell(url: &str) -> Mounted {
         .replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(url))
         .unwrap();
     let house = House::new();
+    let toasts = Toasts::new();
     let app = leptos::mount::mount_to(host.clone().unchecked_into(), move || {
         provide_context(house);
-        provide_context(Toasts::new());
+        provide_context(toasts);
         provide_context(RwSignal::new(Theme::Auto));
         provide_context(RwSignal::new(Lang::En));
         provide_context(nidoo_web::commands::Pending::new());
@@ -192,5 +197,6 @@ pub fn mount_shell(url: &str) -> Mounted {
         _app: Box::new(app),
         host,
         house,
+        toasts,
     }
 }

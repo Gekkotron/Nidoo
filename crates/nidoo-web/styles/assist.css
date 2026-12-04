@@ -84,14 +84,21 @@
   cursor: pointer;
 }
 
-.assist__older:hover:not(:disabled) {
+.assist__older:hover:not([aria-disabled="true"]) {
   color: var(--ink);
   text-decoration: underline;
 }
 
-.assist__older:disabled {
+.assist__older[aria-disabled="true"] {
   opacity: 0.5;
   cursor: progress;
+}
+
+/* The older-turns button and the turns, one column; the panel makes it scroll. */
+.assist__scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .assist__turns {
@@ -354,7 +361,7 @@
   font-size: 1rem;
 }
 
-.assist--panel .assist__turns {
+.assist--panel .assist__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
