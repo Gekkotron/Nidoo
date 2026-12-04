@@ -61,7 +61,7 @@ Only an unexpected restart or a task failure sends a push. A clean restart is re
 
 Nidoo checks its settings each time it starts. If some of them are not valid, for example a weather setting with no city, the hub does not exit. It starts in **repair mode**: only the web page runs, with no devices, flows, alarm, history or other services, so nothing acts on settings that are wrong. The log and the startup banner give the address to open.
 
-The page is called **repair**. It lists every problem, grouped by the part of the settings it belongs to: advanced, climate, weather, location or Solcast. Press **Fix** beside a group to open its form. The advanced settings have no form, so they open as text, and an error shows if the text is not valid, with nothing saved.
+The page opens with the heading **Some settings are not valid**, then lists every problem, grouped by the part of the settings it belongs to: Advanced, Climate, Weather, Location or Solar forecast. Press **Fix** beside a group to open its form. The advanced settings have no form, so they open as text, and an error shows if the text is not valid, with nothing saved.
 
 When you save, the hub restarts. It stays in repair mode while any problem is left and starts normally once none is. A save is accepted as soon as the group you edited is valid, even if another group still needs work. Nothing is changed for you: a value keeps what it holds until you change it.
 
