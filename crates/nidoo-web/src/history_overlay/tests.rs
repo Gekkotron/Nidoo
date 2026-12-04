@@ -310,3 +310,23 @@ fn value_text_numbers_and_words() {
     );
     assert_ne!(value_text(Lang::En, 1.0, &o), value_text(Lang::Fr, 1.0, &o));
 }
+
+#[test]
+fn y_frac_runs_from_the_top_down() {
+    let scale = YScale {
+        min: 10.0,
+        max: 20.0,
+    };
+    assert_eq!(y_frac(scale, 20.0), 0.0);
+    assert_eq!(y_frac(scale, 10.0), 1.0);
+    assert_eq!(y_frac(scale, 15.0), 0.5);
+}
+
+#[test]
+fn panel_geometry_exposes_its_scale() {
+    let a = pts(&[(0, 0.0), (10, 10.0)]);
+    let g = panel_geometry(Lang::En, false, &[(0, &a)], 0, 10, 400.0, 150.0);
+    assert!(g.scale.min <= 0.0 && g.scale.max >= 10.0);
+    let d = panel_geometry(Lang::En, true, &[(0, &a)], 0, 10, 400.0, 150.0);
+    assert_eq!((d.scale.min, d.scale.max), (0.0, 1.0));
+}

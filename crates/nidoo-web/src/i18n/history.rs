@@ -66,6 +66,10 @@ pub enum HistoryText {
     SameDays,
     PreviousPeriod,
     NextPeriod,
+    /// Title of the overlay panel holding lights, switches and binary sensors.
+    OnOffPanel,
+    /// Title of the overlay panel holding numbers without a unit.
+    NoUnitPanel,
 }
 
 pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
@@ -129,6 +133,8 @@ pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
         T::SameDays => ("same days", "mêmes jours"),
         T::PreviousPeriod => ("Previous period", "Période précédente"),
         T::NextPeriod => ("Next period", "Période suivante"),
+        T::OnOffPanel => ("On/off", "Marche/arrêt"),
+        T::NoUnitPanel => ("No unit", "Sans unité"),
     };
     match lang {
         Lang::En => en,
@@ -407,6 +413,8 @@ mod tests {
             HistoryText::SameDays,
             HistoryText::PreviousPeriod,
             HistoryText::NextPeriod,
+            HistoryText::OnOffPanel,
+            HistoryText::NoUnitPanel,
         ];
         crate::i18n::assert_table(
             ALL,

@@ -154,6 +154,14 @@ pub struct PanelGeometry {
     pub labels: Vec<(f64, String)>,
     /// Grid lines as fractions down from the top.
     pub grid: Vec<f64>,
+    /// The y extent the lines are drawn on; see [`y_frac`].
+    pub scale: YScale,
+}
+
+/// Where `v` sits on `scale`, as a fraction down from the top of the plot.
+pub fn y_frac(scale: YScale, v: f64) -> f64 {
+    let span = (scale.max - scale.min).max(f64::EPSILON);
+    1.0 - (v - scale.min) / span
 }
 
 /// One panel's lines on a shared y scale for the x domain `t_start..t_end` in a view of
@@ -190,6 +198,7 @@ pub fn panel_geometry(
                 (1.0, states::on_off(lang, false, false).to_owned()),
             ],
             grid: vec![0.0, 1.0],
+            scale,
         };
     }
     let all: Vec<Pt> = folded
@@ -223,6 +232,7 @@ pub fn panel_geometry(
             .map(|&v| (at(v), fmt::decimal_grouped(lang, v, decimals)))
             .collect(),
         grid: ticks.iter().map(|&v| at(v)).collect(),
+        scale,
     }
 }
 
