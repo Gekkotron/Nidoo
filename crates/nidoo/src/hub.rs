@@ -288,6 +288,10 @@ pub struct Hub {
     pub(crate) system_notify: std::sync::atomic::AtomicBool,
     /// Device commands published since boot (one per publish, group members each count).
     pub(crate) commands_sent: AtomicU64,
+    pub(crate) engine_lag_events: AtomicU64,
+    /// Unix seconds of the last engine lag, 0 when never.
+    pub(crate) engine_lag_at: AtomicU64,
+    pub(crate) flow_failures: AtomicU64,
     /// The broker's last retained-message report; `None` until the first one.
     pub(crate) system_retained: Mutex<Option<crate::system::RetainedReport>>,
     /// The system task's figures, service states and published sensors.
@@ -464,6 +468,9 @@ impl Hub {
             solar_notify_unreachable: cfg.solcast.notify_unreachable,
             system_notify: std::sync::atomic::AtomicBool::new(cfg.system.notify),
             commands_sent: AtomicU64::new(0),
+            engine_lag_events: AtomicU64::new(0),
+            engine_lag_at: AtomicU64::new(0),
+            flow_failures: AtomicU64::new(0),
             system_retained: Mutex::new(None),
             system: Mutex::new(crate::system::task::SystemState::new(
                 cfg.system.notify,

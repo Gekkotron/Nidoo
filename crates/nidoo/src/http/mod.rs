@@ -3,6 +3,7 @@
 
 mod api;
 mod backup;
+mod limits;
 mod sound;
 mod static_ui;
 mod stt;
@@ -24,6 +25,8 @@ use crate::mcp;
 use crate::setup::{SetupCtx, routes as setup_routes};
 use crate::weather::open_meteo::Endpoints;
 
+pub use limits::Limits;
+
 /// The API, the WebSocket, the MCP server and the web UI, with CORS open to any
 /// origin (no auth in v1). Unknown paths under `/api` answer a JSON 404; every other unknown
 /// path gets the web UI. The MCP service is nested, so it takes precedence over the fallback.
@@ -43,6 +46,27 @@ pub fn router_with_solcast(
     geocoding: Endpoints,
     solcast_base: &str,
 ) -> Router {
+    build(hub, ctx, geocoding, solcast_base, Limits::default())
+}
+
+/// [`router`] with its own API limits (tests shrink them).
+pub fn router_with_limits(hub: Arc<Hub>, ctx: Arc<SetupCtx>, limits: Limits) -> Router {
+    build(
+        hub,
+        ctx,
+        Endpoints::default(),
+        nidoo_solcast::BASE_URL,
+        limits,
+    )
+}
+
+fn build(
+    hub: Arc<Hub>,
+    ctx: Arc<SetupCtx>,
+    geocoding: Endpoints,
+    solcast_base: &str,
+    limits: Limits,
+) -> Router {
     Router::new()
         .merge(setup_routes::router_with_solcast(
             ctx,
@@ -50,7 +74,7 @@ pub fn router_with_solcast(
             solcast_base,
         ))
         .route("/health", get(api::health))
-        .nest("/api/v1", api::routes())
+        .nest("/api/v1", api::routes(limits))
         .route("/api/{*rest}", any(api::not_found))
         .route("/ws", get(ws::upgrade))
         .nest_service("/mcp", mcp::mcp_service(Arc::clone(&hub)))

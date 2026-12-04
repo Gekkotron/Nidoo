@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::flows;
 use nidoo::config::{Config, HistoryConfig};
 use nidoo::history::History;
 use nidoo::hub::Hub;
@@ -501,4 +502,40 @@ async fn database_tick_logs_the_start_and_reports_its_size() {
     assert_eq!(logged.len(), 1);
     assert_eq!(logged[0].stop, nidoo_api::StopKind::First);
     tdb.drop_db().await;
+}
+
+#[tokio::test]
+async fn system_view_without_history_has_no_drop_count() {
+    let (hub, _rx) = hub_with(false);
+    let view = hub.system_view();
+    assert_eq!(view.internals.history_dropped, None);
+    assert_eq!(view.internals.history_dropped_at, None);
+    assert_eq!(view.internals.engine_lag_events, 0);
+    assert_eq!(view.internals.flow_failures_today, 0);
+}
+
+#[tokio::test]
+async fn system_view_counts_flow_failures_today() {
+    let (hub, publisher, _engine) = flows::engine_hub();
+    let _log = flows::echo(publisher, Arc::clone(&hub));
+    let flow = flows::tweaked(|v| {
+        v["nodes"][1]["params"] = serde_json::json!({"op": "gt", "value": 1});
+    });
+    hub.ingest(flows::FLOW_TOPIC, flow.as_bytes());
+    flows::settle().await;
+    let mut events = hub.subscribe();
+    let now = nidoo::clock::now();
+    hub.tick_with(now, resources(None)).await;
+    assert_eq!(hub.system_view().internals.flow_failures_today, 0);
+
+    flows::motion(&hub, false);
+    flows::motion(&hub, true);
+    flows::next_run_event(&mut events, nidoo_api::RunStatus::Failed).await;
+    assert_eq!(hub.system_view().internals.flow_failures_today, 1);
+
+    // A tick two days later runs the day rollover. `system_view` reads the real clock, so this
+    // only checks the count never reads above what happened; the baseline itself is not
+    // observable here.
+    hub.tick_with(now + 2 * 86_400, resources(None)).await;
+    assert_eq!(hub.system_view().internals.flow_failures_today, 0);
 }

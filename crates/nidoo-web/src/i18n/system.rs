@@ -20,6 +20,11 @@ pub enum SystemText {
     Entities,
     Retained,
     CommandsToday,
+    HistoryDrops,
+    EngineLag,
+    FlowFailures,
+    NoneYet,
+    SinceStart,
     Broker,
     Zigbee,
     Database,
@@ -42,6 +47,8 @@ pub enum SystemText {
     DownFor,
     StopClean,
     StopUnexpected,
+    StopTaskFailed,
+    TaskSeparator,
     StopFirst,
     UnitSecond,
     SupervisorTitle,
@@ -84,6 +91,11 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
         Entities => ("entities", "entités"),
         Retained => ("Retained", "Retenus"),
         CommandsToday => ("Commands today", "Commandes du jour"),
+        HistoryDrops => ("History drops", "Pertes d'historique"),
+        EngineLag => ("Engine lag", "Retards du moteur"),
+        FlowFailures => ("Flow failures", "Échecs de flows"),
+        NoneYet => ("never", "jamais"),
+        SinceStart => ("since start", "depuis le démarrage"),
         Broker => ("Broker", "Broker MQTT"),
         Zigbee => ("Zigbee2MQTT", "Zigbee2MQTT"),
         Database => ("Database", "Base de données"),
@@ -112,6 +124,8 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
         DownFor => ("down", "arrêt de"),
         StopClean => ("Clean stop", "Arrêt propre"),
         StopUnexpected => ("Unexpected stop", "Arrêt inattendu"),
+        StopTaskFailed => ("Task failed", "Tâche en échec"),
+        TaskSeparator => (": ", " : "),
         StopFirst => ("First start", "Premier démarrage"),
         UnitSecond => ("s", "s"),
         SupervisorTitle => ("Sensor supervisor", "Surveillance des capteurs"),
@@ -146,6 +160,29 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
     if lang == Lang::Fr { fr } else { en }
 }
 
+/// A core task's display name for the restart list; an unknown id is shown as is.
+pub fn task_name(lang: Lang, id: &str) -> String {
+    let (en, fr) = match id {
+        "mqtt link" => ("MQTT link", "Liaison MQTT"),
+        "http server" => ("Web server", "Serveur web"),
+        "flow engine" => ("Flow engine", "Moteur de flows"),
+        "alarm" => ("Alarm", "Alarme"),
+        "push retry" => ("Push sender", "Envoi des alertes"),
+        "climate" => ("Climate controller", "Régulation du climat"),
+        "network" => ("Network monitor", "Surveillance du réseau"),
+        "weather" => ("Weather feed", "Flux météo"),
+        "solar" => ("Solar forecast", "Prévision solaire"),
+        "outage watch" => ("Outage watch", "Suivi des pannes"),
+        "system" => ("System monitor", "Suivi du système"),
+        "supervisor" => ("Sensor supervisor", "Surveillance des capteurs"),
+        "acl tail" => ("Broker log watch", "Suivi du journal du broker"),
+        "history writer" => ("History writer", "Écriture de l'historique"),
+        "history rollup" => ("History rollup", "Agrégation de l'historique"),
+        other => return other.to_owned(),
+    };
+    if lang == Lang::Fr { fr } else { en }.to_owned()
+}
+
 /// The supervisor card's learning line: "Learning: 3 sensors have less than 7 days of history".
 pub fn learning_line(lang: Lang, n: u32) -> String {
     match (lang, n) {
@@ -171,14 +208,16 @@ mod tests {
         use SystemText::*;
         match k {
             Up | Down | Unknown | Since | UpOver30Days | Restart | Restarts | Cpu | Ram | Disk
-            | Temperature | Devices | Entities | Retained | CommandsToday | Broker | Zigbee
-            | Database | Hub | DatabaseSize | NotifyMe | NotifyHint | Loading | CouldNotLoad
-            | UnitDay | UnitHour | UnitMinute | UnitGb | UnitMb | Back | Server | HubLine
-            | RestartsHeading | NoRestarts | DownFor | StopClean | StopUnexpected | StopFirst
-            | UnitSecond | SupervisorTitle | SupervisorHint | Supervise | SupervisorRecovered
-            | Sensitivity | SensitivityLow | SensitivityNormal | SensitivityHigh
-            | IgnoredSensors | AddSensor | Unignore | OpenProblems | NoProblems | Mute
-            | NeedsDatabase | CheckStuck | CheckSilent | CheckImpossible | For => true,
+            | Temperature | Devices | Entities | Retained | CommandsToday | HistoryDrops
+            | EngineLag | FlowFailures | NoneYet | SinceStart | Broker | Zigbee | Database
+            | Hub | DatabaseSize | NotifyMe | NotifyHint | Loading | CouldNotLoad | UnitDay
+            | UnitHour | UnitMinute | UnitGb | UnitMb | Back | Server | HubLine
+            | RestartsHeading | NoRestarts | DownFor | StopClean | StopUnexpected
+            | StopTaskFailed | TaskSeparator | StopFirst | UnitSecond | SupervisorTitle
+            | SupervisorHint | Supervise | SupervisorRecovered | Sensitivity | SensitivityLow
+            | SensitivityNormal | SensitivityHigh | IgnoredSensors | AddSensor | Unignore
+            | OpenProblems | NoProblems | Mute | NeedsDatabase | CheckStuck | CheckSilent
+            | CheckImpossible | For => true,
         }
     }
 
@@ -200,6 +239,11 @@ mod tests {
             Entities,
             Retained,
             CommandsToday,
+            HistoryDrops,
+            EngineLag,
+            FlowFailures,
+            NoneYet,
+            SinceStart,
             Broker,
             Zigbee,
             Database,
@@ -222,6 +266,8 @@ mod tests {
             DownFor,
             StopClean,
             StopUnexpected,
+            StopTaskFailed,
+            TaskSeparator,
             StopFirst,
             UnitSecond,
             SupervisorTitle,
@@ -245,6 +291,13 @@ mod tests {
             For,
         ]
     };
+
+    #[test]
+    fn task_names_are_translated_and_unknown_ids_pass_through() {
+        assert_eq!(task_name(Lang::En, "flow engine"), "Flow engine");
+        assert_eq!(task_name(Lang::Fr, "flow engine"), "Moteur de flows");
+        assert_eq!(task_name(Lang::Fr, "mystery"), "mystery");
+    }
 
     #[test]
     fn system_copy_has_both_languages() {

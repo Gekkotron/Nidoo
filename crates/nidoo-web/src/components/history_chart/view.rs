@@ -720,7 +720,7 @@ fn pointer_frac_width(plot: &NodeRef<html::Div>, ev: &web_sys::PointerEvent) -> 
 }
 
 /// The pointer's x across `plot`, as a fraction of its width.
-pub(super) fn pointer_frac(plot: &NodeRef<html::Div>, ev: &web_sys::PointerEvent) -> Option<f64> {
+pub(crate) fn pointer_frac(plot: &NodeRef<html::Div>, ev: &web_sys::PointerEvent) -> Option<f64> {
     pointer_frac_width(plot, ev).map(|(f, _)| f)
 }
 
@@ -729,7 +729,7 @@ pub(super) fn pointer_frac(plot: &NodeRef<html::Div>, ev: &web_sys::PointerEvent
 const HOVER_SLACK_PX: f64 = 1.5;
 
 /// A fraction as a CSS percentage.
-pub(super) fn pct(frac: f64) -> String {
+pub(crate) fn pct(frac: f64) -> String {
     format!("{:.2}%", frac * 100.0)
 }
 

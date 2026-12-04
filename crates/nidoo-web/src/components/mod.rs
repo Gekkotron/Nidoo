@@ -12,6 +12,7 @@ pub mod flow_switch;
 pub mod history_chart;
 pub mod hs_wheel;
 pub mod now;
+pub mod overlay_chart;
 pub mod period_bar;
 pub mod period_picker;
 pub mod popup;

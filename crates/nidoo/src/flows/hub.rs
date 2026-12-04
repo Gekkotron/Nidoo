@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::task::JoinHandle;
@@ -375,6 +376,9 @@ impl Hub {
 
     /// Finishes a run.
     pub fn end_run(&self, flow_id: &str, run_id: &str, status: RunStatus) {
+        if status == RunStatus::Failed {
+            self.flow_failures.fetch_add(1, Ordering::Relaxed);
+        }
         let run = self
             .flow_store()
             .end_run(flow_id, run_id, status, clock::now());

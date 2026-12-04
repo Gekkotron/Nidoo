@@ -24,6 +24,7 @@ pub mod group_sheet_v2;
 pub mod group_wizard;
 pub mod groups;
 pub mod history_detail;
+pub mod history_overlay;
 pub mod home;
 pub mod home_settings_panel;
 pub mod mobile_app;

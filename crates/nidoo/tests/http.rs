@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use nidoo::config::Config;
-use nidoo::http::router;
+use nidoo::http::{Limits, router_with_limits};
 use nidoo::hub::Hub;
 use nidoo_api::ConnectionStatus;
 use nidoo_core::command::Publish;
@@ -104,6 +104,11 @@ impl Server {
 
     /// Like [`Server::start`], with its own configuration.
     async fn start_with(cfg: Config) -> Server {
+        Server::start_with_limits(cfg, Limits::default()).await
+    }
+
+    /// Like [`Server::start_with`], with its own API limits.
+    async fn start_with_limits(cfg: Config, limits: Limits) -> Server {
         let (tx, publisher) = mpsc::channel(64);
         let hub = Hub::new(&cfg, tx);
         hub.ingest(SWITCH_TOPIC, &fixture(SWITCH_FIXTURE));
@@ -112,7 +117,7 @@ impl Server {
         tokio::spawn(
             axum::serve(
                 listener,
-                router(Arc::clone(&hub), nidoo::setup::SetupCtx::inert()),
+                router_with_limits(Arc::clone(&hub), nidoo::setup::SetupCtx::inert(), limits),
             )
             .into_future(),
         );
@@ -3095,4 +3100,82 @@ async fn flow_labels_edit_list_and_switch() {
     )
     .await;
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn long_routes_skip_the_cap() {
+    let fake = fake_frigate::Fake::start(false).await;
+    let limits = Limits {
+        time: Duration::from_secs(30),
+        concurrent: 0,
+    };
+    let server = Server::start_with_limits(live_config(&fake), limits).await;
+    let busy = "the hub is busy, try again";
+
+    let response = server.get("/api/v1/snapshot").await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value = response.json().await.expect("json");
+    assert_eq!(body["error"], busy);
+
+    let stream = server.get("/api/v1/cameras/front_door/stream").await;
+    assert_eq!(stream.status(), StatusCode::OK);
+    let download = server.get("/api/v1/backup/download").await;
+    let restored = server
+        .client
+        .post(server.url("/api/v1/backup/restored-z2m/download"))
+        .send()
+        .await
+        .expect("POST");
+    let upload = server
+        .client
+        .put(server.url("/api/v1/assist/tts/uploads/x/files/y"))
+        .send()
+        .await
+        .expect("PUT");
+    let ftp_test = server
+        .client
+        .post(server.url("/api/v1/backup/test"))
+        .send()
+        .await
+        .expect("POST");
+    let apply = server
+        .client
+        .post(server.url("/api/v1/ambiances/ghost/apply"))
+        .send()
+        .await
+        .expect("POST");
+    for (name, response) in [
+        ("backup download", download),
+        ("restored z2m download", restored),
+        ("tts upload", upload),
+        ("ftp test", ftp_test),
+        ("ambiance apply", apply),
+    ] {
+        let text = response.text().await.expect("body");
+        let error = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_owned));
+        assert_ne!(error.as_deref(), Some(busy), "{name}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn a_body_over_two_mib_is_413() {
+    let server = Server::start().await;
+    let big = json!({"pad": "a".repeat(2 * 1024 * 1024 + 1)});
+    // The server answers from the headers and may close while the body is still going out,
+    // so a send that fails is retried.
+    for _ in 0..5 {
+        if let Ok(resp) = server
+            .client
+            .put(server.url("/api/v1/areas"))
+            .json(&big)
+            .send()
+            .await
+        {
+            assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+            return;
+        }
+    }
+    panic!("the server never answered");
 }

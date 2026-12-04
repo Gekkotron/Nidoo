@@ -8,10 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, SecondsFormat};
+use chrono_tz::Tz;
 use nidoo_api::system::ids;
 use nidoo_api::{
-    ConnectionStatus, DiskView, RestartView, ServiceState, ServiceView, StopKind, SystemService,
-    SystemView,
+    ConnectionStatus, DiskView, InternalsView, RestartView, ServiceState, ServiceView, StopKind,
+    SystemService, SystemView,
 };
 use nidoo_core::command::Publish;
 use serde_json::{Value, json};
@@ -20,11 +21,13 @@ use tokio::time::{MissedTickBehavior, timeout};
 
 use super::CommandsToday;
 use super::discovery::{availability_topic, config, config_topic, state_topic};
+use super::drops::DropWatch;
 use super::heartbeat;
 use super::restarts::{KEEP_SECS, WINDOW_SECS, uptime_pct};
 use super::sample::{Resources, Sampler};
 use super::services::{ServiceStatus, bridge_state, broker_state};
 use crate::clock;
+use crate::history::DropBatch;
 use crate::history::db::Db;
 use crate::hub::Hub;
 use crate::outage::{Outage, Service};
@@ -96,6 +99,8 @@ pub struct SystemState {
     /// Built at the first tick, from the setup context's data directory.
     sampler: Option<Arc<Mutex<Sampler>>>,
     commands: CommandsToday,
+    /// Flow failures, counted per local day like the commands.
+    flow_failures: CommandsToday,
     broker: Watched,
     zigbee2mqtt: Watched,
     database: Watched,
@@ -116,6 +121,8 @@ pub struct SystemState {
     epoch: Option<u64>,
     /// The local day of the last retention purge attempt.
     purged_on: Option<NaiveDate>,
+    /// Groups history drops into episodes.
+    drops: DropWatch,
 }
 
 impl SystemState {
@@ -123,6 +130,7 @@ impl SystemState {
         Self {
             sampler: None,
             commands: CommandsToday::default(),
+            flow_failures: CommandsToday::default(),
             broker: Watched::new(Service::Broker, notify),
             zigbee2mqtt: Watched::new(Service::Zigbee2mqtt, notify),
             database: Watched::new(Service::Database, notify),
@@ -137,6 +145,7 @@ impl SystemState {
             published: BTreeMap::new(),
             epoch: None,
             purged_on: None,
+            drops: DropWatch::default(),
         }
     }
 
@@ -209,7 +218,7 @@ impl Hub {
 
     /// Reads what the previous run left in `dir` before this run writes its first heartbeat.
     fn system_boot(&self, dir: &Path, boot: u64) {
-        let (stop, down_secs) = heartbeat::classify(&heartbeat::read(dir), boot);
+        let (stop, down_secs, task) = heartbeat::classify(&heartbeat::read(dir), boot);
         {
             let mut state = self.system_state();
             state.started_at = boot;
@@ -217,11 +226,33 @@ impl Hub {
                 started_at: boot,
                 down_secs,
                 stop,
+                task: task.clone(),
             });
         }
-        tracing::info!(?stop, ?down_secs, "hub started");
-        if stop == StopKind::Unexpected && self.system_notify() {
-            self.raise_system(Some(restart_alert(boot, down_secs)));
+        tracing::info!(?stop, ?down_secs, ?task, "hub started");
+        if !self.system_notify() {
+            return;
+        }
+        match (stop, task.as_deref()) {
+            (StopKind::Unexpected, _) => {
+                self.raise_system(Some(restart_alert(boot, down_secs, None)));
+            }
+            (StopKind::TaskFailed, task) => {
+                // A task that fails at every boot restarts the hub in a loop: push once an
+                // hour per task. The restart log still records every restart.
+                let due = task.is_none_or(|t| {
+                    heartbeat::task_push_due(heartbeat::read_task_push(dir).as_ref(), t, boot)
+                });
+                if due {
+                    self.raise_system(Some(restart_alert(boot, down_secs, task)));
+                    if let Some(t) = task
+                        && let Err(e) = heartbeat::write_task_push(dir, t, boot)
+                    {
+                        tracing::warn!(error = %e, "could not record the task-failure push");
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -275,9 +306,20 @@ impl Hub {
             epoch,
             last_backup: self.last_backup().and_then(|r| r.last_ok_at),
         };
+        // Taken every tick, so batches never pile up while pushes are off.
+        let batch = self.history().and_then(|h| h.take_drops());
+        let zone = self.zone();
         let (alerts, configs) = {
             let mut state = self.system_state();
-            let alerts = state.absorb(now, resources, db, &readings);
+            state
+                .flow_failures
+                .count(self.flow_failures_total(), readings.today);
+            let mut alerts = state.absorb(now, resources, db, &readings);
+            if let Some(ep) = state.drops.tick(batch)
+                && readings.notify
+            {
+                alerts.push(drops_alert(&ep, zone));
+            }
             let values = state.values(&readings);
             let configs = self.publish_system(&mut state, readings.epoch, values);
             (alerts, configs)
@@ -298,6 +340,9 @@ impl Hub {
         let commands_total = self.commands_sent();
         let today = local_day(self.zone(), clock::now());
         let notify = self.system_notify();
+        let history = self.history();
+        let (engine_lag_events, engine_lag_at) = self.engine_lag();
+        let flow_failures_total = self.flow_failures_total();
         let mut state = self.system_state();
         let resources = state.resources.clone();
         SystemView {
@@ -325,6 +370,13 @@ impl Hub {
                 state.database.view(SystemService::Database),
             ],
             notify,
+            internals: InternalsView {
+                history_dropped: history.map(|h| h.dropped_total()),
+                history_dropped_at: history.and_then(|h| h.last_drop_at()),
+                engine_lag_events,
+                engine_lag_at,
+                flow_failures_today: state.flow_failures.count(flow_failures_total, today),
+            },
         }
     }
 
@@ -612,14 +664,52 @@ fn gigabytes(bytes: u64) -> String {
     format!("{:.2}", bytes as f64 / 1e9)
 }
 
+/// What a core task is called in the push text; an unknown id is used as is.
+fn task_label(task: &str) -> &str {
+    match task {
+        "mqtt link" => "MQTT link",
+        "http server" => "web server",
+        "flow engine" => "flow engine",
+        "alarm" => "alarm",
+        "push retry" => "push sender",
+        "climate" => "climate controller",
+        "network" => "network monitor",
+        "weather" => "weather feed",
+        "solar" => "solar forecast",
+        "outage watch" => "outage watch",
+        "system" => "system monitor",
+        "supervisor" => "sensor supervisor",
+        "acl tail" => "broker log watch",
+        "history writer" => "history writer",
+        "history rollup" => "history rollup",
+        other => other,
+    }
+}
+
 /// The push sent after an unexpected stop. The `loc` arguments are strings, as the push
 /// service requires; an unknown downtime leaves `minutes` out.
-fn restart_alert(boot: u64, down_secs: Option<u64>) -> Value {
+fn restart_alert(boot: u64, down_secs: Option<u64>, task: Option<&str>) -> Value {
     let minutes = down_secs.map(|secs| secs / 60);
     let down = minutes.map_or_else(|| "an unknown time".to_owned(), |m| format!("{m} min"));
-    let args = match minutes {
+    let mut args = match minutes {
         Some(m) => json!({"minutes": m.to_string()}),
         None => json!({}),
+    };
+    let (body, key) = match task {
+        Some(task) => {
+            args["task"] = json!(task);
+            (
+                format!(
+                    "The {} failed and the hub restarted (down {down}).",
+                    task_label(task)
+                ),
+                "hub.restarted_task_failed",
+            )
+        }
+        None => (
+            format!("The hub restarted after an unexpected stop (down {down})."),
+            "hub.restarted_unexpectedly",
+        ),
     };
     json!({
         "v": 1,
@@ -627,10 +717,44 @@ fn restart_alert(boot: u64, down_secs: Option<u64>) -> Value {
         "channel": "system",
         "severity": "warning",
         "title": "Hub restarted",
-        "body": format!("The hub restarted after an unexpected stop (down {down})."),
+        "body": body,
         "silent": false,
         "ttl": RESTART_TTL,
-        "loc": {"key": "hub.restarted_unexpectedly", "args": args},
+        "loc": {"key": key, "args": args},
+    })
+}
+
+/// The push sent once a history-drop episode has ended. Times are in the house zone; dates
+/// are added when the episode spans two local days.
+fn drops_alert(ep: &DropBatch, zone: Tz) -> Value {
+    let at = |secs: u64| {
+        i64::try_from(secs)
+            .ok()
+            .and_then(|s| DateTime::from_timestamp(s, 0))
+            .map(|t| t.with_timezone(&zone))
+    };
+    let (from, to) = match (at(ep.first_at), at(ep.last_at)) {
+        (Some(a), Some(b)) => {
+            let fmt = if a.date_naive() == b.date_naive() {
+                "%H:%M"
+            } else {
+                "%Y-%m-%d %H:%M"
+            };
+            (a.format(fmt).to_string(), b.format(fmt).to_string())
+        }
+        _ => (ep.first_at.to_string(), ep.last_at.to_string()),
+    };
+    let count = ep.count.to_string();
+    json!({
+        "v": 1,
+        "id": format!("history-drops-{}", ep.last_at),
+        "channel": "system",
+        "severity": "warning",
+        "title": "History lost states",
+        "body": format!("History lost {count} states between {from} and {to}."),
+        "silent": false,
+        "ttl": RESTART_TTL,
+        "loc": {"key": "history.states_dropped", "args": {"count": count, "from": from, "to": to}},
     })
 }
 
@@ -639,8 +763,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn drops_alert_texts() {
+        // 2026-12-01 14:02:00 and 14:09:00 Europe/Paris
+        let ep = DropBatch {
+            count: 1240,
+            first_at: 1_796_130_120,
+            last_at: 1_796_130_540,
+        };
+        let a = drops_alert(&ep, chrono_tz::Europe::Paris);
+        assert_eq!(a["title"], "History lost states");
+        assert_eq!(
+            a["body"],
+            "History lost 1240 states between 14:02 and 14:09."
+        );
+        assert_eq!(a["severity"], "warning");
+        assert_eq!(a["channel"], "system");
+        assert_eq!(a["loc"]["key"], "history.states_dropped");
+        assert_eq!(a["loc"]["args"]["count"], "1240");
+        assert_eq!(a["id"], "history-drops-1796130540");
+    }
+
+    #[test]
+    fn drops_alert_adds_dates_across_midnight() {
+        // 2026-12-01 23:58 -> 2026-12-02 00:03 Europe/Paris
+        let ep = DropBatch {
+            count: 7,
+            first_at: 1_796_165_880,
+            last_at: 1_796_166_180,
+        };
+        let a = drops_alert(&ep, chrono_tz::Europe::Paris);
+        assert_eq!(
+            a["body"],
+            "History lost 7 states between 2026-12-01 23:58 and 2026-12-02 00:03."
+        );
+    }
+
+    #[test]
+    fn drops_alert_passes_the_push_checks() {
+        let ep = DropBatch {
+            count: 3,
+            first_at: 1_796_130_120,
+            last_at: 1_796_130_540,
+        };
+        nidoo_push::normalize::normalize(
+            "system",
+            &drops_alert(&ep, chrono_tz::Europe::Paris),
+            1_796_130_540,
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn restart_alert_texts() {
-        let alert = restart_alert(1_000, Some(725));
+        let alert = restart_alert(1_000, Some(725), None);
         assert_eq!(alert["id"], "hub-restart-1000");
         assert_eq!(
             alert["body"],
@@ -648,7 +823,7 @@ mod tests {
         );
         assert_eq!(alert["loc"]["key"], "hub.restarted_unexpectedly");
         assert_eq!(alert["loc"]["args"]["minutes"], "12");
-        let unknown = restart_alert(1_000, None);
+        let unknown = restart_alert(1_000, None, None);
         assert_eq!(
             unknown["body"],
             "The hub restarted after an unexpected stop (down an unknown time)."
@@ -657,10 +832,46 @@ mod tests {
     }
 
     #[test]
+    fn restart_alert_names_the_failed_task() {
+        let alert = restart_alert(1_000, Some(65), Some("flow engine"));
+        assert_eq!(
+            alert["body"],
+            "The flow engine failed and the hub restarted (down 1 min)."
+        );
+        assert_eq!(alert["loc"]["key"], "hub.restarted_task_failed");
+        assert_eq!(
+            alert["loc"]["args"],
+            json!({"task": "flow engine", "minutes": "1"})
+        );
+    }
+
+    #[test]
+    fn restart_alert_uses_display_names() {
+        let body = |task| restart_alert(1, Some(0), Some(task))["body"].clone();
+        assert_eq!(
+            body("system"),
+            "The system monitor failed and the hub restarted (down 0 min)."
+        );
+        assert_eq!(
+            body("acl tail"),
+            "The broker log watch failed and the hub restarted (down 0 min)."
+        );
+        assert_eq!(
+            body("mystery"),
+            "The mystery failed and the hub restarted (down 0 min)."
+        );
+        let alert = restart_alert(1, Some(0), Some("acl tail"));
+        assert_eq!(alert["loc"]["args"]["task"], "acl tail");
+    }
+
+    #[test]
     fn restart_alert_passes_the_push_checks() {
-        let alert =
-            nidoo_push::normalize::normalize("system", &restart_alert(1_000, Some(600)), 1_000)
-                .expect("a valid alert");
+        let alert = nidoo_push::normalize::normalize(
+            "system",
+            &restart_alert(1_000, Some(600), None),
+            1_000,
+        )
+        .expect("a valid alert");
         assert!(alert.loc.is_some(), "the loc hint was dropped");
     }
 
@@ -697,6 +908,7 @@ mod tests {
             started_at: T0,
             down_secs: Some(600),
             stop: StopKind::Unexpected,
+            task: None,
         };
         let mut state = SystemState::new(false, T0);
         state.pending = Some(start.clone());

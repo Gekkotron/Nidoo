@@ -41,6 +41,7 @@ fn stop_str(s: StopKind) -> &'static str {
         StopKind::First => "first",
         StopKind::Clean => "clean",
         StopKind::Unexpected => "unexpected",
+        StopKind::TaskFailed => "task_failed",
     }
 }
 
@@ -48,6 +49,7 @@ fn stop_from(s: &str) -> StopKind {
     match s {
         "first" => StopKind::First,
         "clean" => StopKind::Clean,
+        "task_failed" => StopKind::TaskFailed,
         _ => StopKind::Unexpected,
     }
 }
@@ -60,13 +62,14 @@ impl Db {
     /// Records one start of the hub; a start already logged at that second is kept as is.
     pub async fn insert_restart(&self, r: &RestartView) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO hub_restart (started_at, down_secs, stop)
-             VALUES (to_timestamp($1::double precision), $2, $3)
+            "INSERT INTO hub_restart (started_at, down_secs, stop, task)
+             VALUES (to_timestamp($1::double precision), $2, $3, $4)
              ON CONFLICT (started_at) DO NOTHING",
         )
         .bind(secs(r.started_at))
         .bind(r.down_secs.map(secs))
         .bind(stop_str(r.stop))
+        .bind(r.task.as_deref())
         .execute(self.pool())
         .await?;
         Ok(())
@@ -75,7 +78,7 @@ impl Db {
     /// The starts at or after `since` (Unix seconds), newest first.
     pub async fn restarts_since(&self, since: u64) -> Result<Vec<RestartView>, sqlx::Error> {
         let rows = sqlx::query(
-            "SELECT extract(epoch FROM started_at)::bigint, down_secs, stop
+            "SELECT extract(epoch FROM started_at)::bigint, down_secs, stop, task
              FROM hub_restart
              WHERE started_at >= to_timestamp($1::double precision)
              ORDER BY started_at DESC",
@@ -89,6 +92,7 @@ impl Db {
                 started_at: u64::try_from(r.get::<i64, _>(0)).unwrap_or(0),
                 down_secs: r.get::<Option<i64>, _>(1).map(|v| v.max(0) as u64),
                 stop: stop_from(r.get::<&str, _>(2)),
+                task: r.get::<Option<String>, _>(3),
             })
             .collect())
     }
@@ -157,6 +161,19 @@ mod tests {
             started_at,
             down_secs: down,
             stop: StopKind::Unexpected,
+            task: None,
+        }
+    }
+
+    #[test]
+    fn stop_kind_round_trips() {
+        for kind in [
+            StopKind::First,
+            StopKind::Clean,
+            StopKind::Unexpected,
+            StopKind::TaskFailed,
+        ] {
+            assert_eq!(stop_from(stop_str(kind)), kind);
         }
     }
 

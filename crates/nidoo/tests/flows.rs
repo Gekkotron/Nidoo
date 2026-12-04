@@ -20,7 +20,7 @@ const MOTION_ID: &str = "0x00158d008b5a2d65_occupancy_zigbee2mqtt";
 const LED_STATE_TOPIC: &str = "zigbee2mqtt/rooms/living/led_ceiling";
 const MOTION_STATE_TOPIC: &str = "zigbee2mqtt/rooms/living/motion_north";
 const LED_COMMAND_TOPIC: &str = "zigbee2mqtt/rooms/living/led_ceiling/set";
-const FLOW_TOPIC: &str = "nidoo/automation/living";
+pub(crate) const FLOW_TOPIC: &str = "nidoo/automation/living";
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = PathBuf::from(concat!(
@@ -373,14 +373,14 @@ async fn nested_automation_topics_are_ignored() {
 // ---- the engine ----
 
 /// Lets the engine task drain what it has been sent (current-thread runtimes only).
-async fn settle() {
+pub(crate) async fn settle() {
     for _ in 0..8 {
         tokio::task::yield_now().await;
     }
 }
 
 /// A hub with the entities and a running engine.
-fn engine_hub() -> (
+pub(crate) fn engine_hub() -> (
     Arc<Hub>,
     mpsc::Receiver<Publish>,
     tokio::task::JoinHandle<()>,
@@ -392,7 +392,10 @@ fn engine_hub() -> (
 
 /// Plays the broker: records every command published to the LED and echoes the state it asks
 /// for, so `send_command` confirms.
-fn echo(mut publisher: mpsc::Receiver<Publish>, hub: Arc<Hub>) -> Arc<Mutex<Vec<String>>> {
+pub(crate) fn echo(
+    mut publisher: mpsc::Receiver<Publish>,
+    hub: Arc<Hub>,
+) -> Arc<Mutex<Vec<String>>> {
     let log = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&log);
     tokio::spawn(async move {
@@ -414,7 +417,7 @@ fn echo(mut publisher: mpsc::Receiver<Publish>, hub: Arc<Hub>) -> Arc<Mutex<Vec<
     log
 }
 
-fn motion(hub: &Hub, on: bool) {
+pub(crate) fn motion(hub: &Hub, on: bool) {
     let payload = format!(r#"{{"occupancy":{on},"battery":97}}"#);
     hub.ingest(MOTION_STATE_TOPIC, payload.as_bytes());
 }
@@ -437,7 +440,7 @@ async fn next_run(
     .expect("the expected run event within 2 s")
 }
 
-async fn next_run_event(
+pub(crate) async fn next_run_event(
     rx: &mut tokio::sync::broadcast::Receiver<WsEvent>,
     status: RunStatus,
 ) -> RunView {
@@ -459,7 +462,7 @@ async fn no_run_event(rx: &mut tokio::sync::broadcast::Receiver<WsEvent>) {
 
 /// The reference flow with `edit` applied to its JSON (nodes: 0 motion, 1 moving, 2 on, 3 wait,
 /// 4 off).
-fn tweaked(edit: impl FnOnce(&mut serde_json::Value)) -> String {
+pub(crate) fn tweaked(edit: impl FnOnce(&mut serde_json::Value)) -> String {
     let mut value: serde_json::Value = serde_json::from_str(&reference_json()).expect("json");
     edit(&mut value);
     value.to_string()
@@ -900,6 +903,36 @@ async fn gt_on_a_bool_fails_the_run() {
     assert_eq!(last.node, "moving");
     assert_eq!(last.outcome, StepOutcome::Failed);
     assert_eq!(last.detail, "both sides must be numbers");
+}
+
+#[tokio::test]
+async fn failed_run_counts_a_flow_failure() {
+    let (hub, publisher, _engine) = engine_hub();
+    let _log = echo(publisher, Arc::clone(&hub));
+    let flow = tweaked(|v| v["nodes"][1]["params"] = serde_json::json!({"op": "gt", "value": 1}));
+    hub.ingest(FLOW_TOPIC, flow.as_bytes());
+    settle().await;
+    let mut events = hub.subscribe();
+    assert_eq!(hub.flow_failures_total(), 0);
+
+    motion(&hub, false);
+    motion(&hub, true);
+    next_run_event(&mut events, RunStatus::Failed).await;
+    assert_eq!(hub.flow_failures_total(), 1);
+}
+
+#[tokio::test]
+async fn successful_run_leaves_the_flow_failure_count() {
+    let (hub, publisher, _engine) = engine_hub();
+    let _log = echo(publisher, Arc::clone(&hub));
+    hub.ingest(FLOW_TOPIC, reference_json().as_bytes());
+    settle().await;
+    let mut events = hub.subscribe();
+
+    motion(&hub, false);
+    motion(&hub, true);
+    next_run_event(&mut events, RunStatus::Done).await;
+    assert_eq!(hub.flow_failures_total(), 0);
 }
 
 #[tokio::test]
