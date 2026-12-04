@@ -1542,3 +1542,52 @@ async fn commands_are_refused_until_the_engine_has_started() {
     assert_eq!(reply.reason.as_deref(), Some("alarm starting"));
     assert_eq!(hub.alarm_view().state, "disarmed");
 }
+
+/// The front door delayed, `phone_a` a presence tracker that reads away; armed away.
+async fn entry_delay_rig() -> Rig {
+    use nidoo_core::model::AlarmMode;
+    let mut rig = Rig::with(|hub, settings| {
+        settings.sensors[0].entry = Entry::Delayed;
+        settings.presence.trackers = vec![entity_id(hub, "phone_a")];
+        settings.presence.arm = false;
+    })
+    .await;
+    rig.hub.ingest_message("fx/phone_a", b"not_home", false);
+    rig.pump().await;
+    rig.command(arm(AlarmMode::Away)).await;
+    rig.advance(61).await;
+    assert_eq!(rig.state(), "armed_away");
+    rig.clear();
+    rig
+}
+
+#[tokio::test(start_paused = true)]
+async fn entry_delay_presence_refresh_is_no_alert() {
+    let mut rig = entry_delay_rig().await;
+    let before = rig.alarm_alerts().len();
+    rig.hub.ingest_message("fx/front_door", b"open", false);
+    rig.pump().await;
+    assert_eq!(rig.state(), "pending");
+    assert_eq!(
+        rig.alarm_alerts().len(),
+        before,
+        "the silent refresh is not an alert"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn phone_answering_home_during_the_entry_delay_disarms() {
+    let mut rig = entry_delay_rig().await;
+    rig.hub.ingest_message("fx/front_door", b"open", false);
+    rig.pump().await;
+    assert_eq!(rig.state(), "pending");
+    rig.advance(15).await;
+    // What the phone republishes after the refresh, its fix inside the home radius.
+    rig.hub.ingest_message("fx/phone_a", b"home", false);
+    rig.pump().await;
+    assert_eq!(rig.state(), "disarmed");
+    assert_eq!(rig.alarm_alerts()[0].body, "Disarmed (someone came home)");
+    rig.advance(30).await;
+    assert_eq!(rig.state(), "disarmed");
+    assert!(rig.trigger_alerts().is_empty());
+}

@@ -14,7 +14,7 @@ use crate::dashboards::create_dashboard;
 use crate::house::House;
 use crate::i18n::{AssistantText, Key, Lang, assistant_text, unseen_alerts, use_text};
 use crate::icons::{
-    ALARM_CLOCK, BELL, BOLT, FLOW_NODES, GEAR, HOUSE, LAYERS, PLUS, SHIELD, SPARKLE, SPEECH,
+    ALARM_CLOCK, BELL, BOLT, CHART, FLOW_NODES, GEAR, HOUSE, LAYERS, PLUS, SHIELD, SPARKLE, SPEECH,
     THERMOMETER,
 };
 use crate::nav::BackStack;
@@ -253,6 +253,12 @@ pub fn Sidebar(
                                 inner_html=BOLT
                             ></span>
                             <span class="nav__label">{move || t(Key::Energy)}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a class="sidebar__link" href="/history" aria-current=current(Section::History)>
+                            <span class="nav__glyph" inner_html=CHART></span>
+                            <span class="nav__label">{move || t(Key::History)}</span>
                         </a>
                     </li>
                     <li>

@@ -15,7 +15,7 @@ use nidoo::assist::tts::tone::{RecordingLoader, ToneLoader};
 use nidoo::assist::tts::voices::{VOICE_CATALOG_REPO, VOICE_CATALOG_REV};
 use nidoo::assist::tts::{Tts, TtsConfig};
 use nidoo::config::Config;
-use nidoo::http::router;
+use nidoo::http::{Limits, router_with_limits};
 use nidoo::hub::Hub;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -195,6 +195,15 @@ async fn rig_full(
     prepare: impl FnOnce(&std::path::Path),
     loader: Arc<dyn SpeakerLoader>,
 ) -> Rig {
+    rig_limited(with_tts, prepare, loader, Limits::default()).await
+}
+
+async fn rig_limited(
+    with_tts: bool,
+    prepare: impl FnOnce(&std::path::Path),
+    loader: Arc<dyn SpeakerLoader>,
+    limits: Limits,
+) -> Rig {
     let (base, _log) = serve(vec![repo(), repo_bilingual(), voice_catalog()]).await;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("tts");
@@ -208,7 +217,13 @@ async fn rig_full(
     }
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    tokio::spawn(axum::serve(listener, router(hub, nidoo::setup::SetupCtx::inert())).into_future());
+    tokio::spawn(
+        axum::serve(
+            listener,
+            router_with_limits(hub, nidoo::setup::SetupCtx::inert(), limits),
+        )
+        .into_future(),
+    );
     Rig {
         dir,
         addr,
@@ -948,4 +963,30 @@ async fn a_named_catalog_voice_speaks_on_its_first_use() {
         .await
         .unwrap();
     assert_eq!(*voices.lock().unwrap(), [Some("Noemie".to_string())]);
+}
+
+#[tokio::test]
+async fn a_slow_upload_outlives_the_time_limit() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let limits = Limits {
+        time: Duration::from_millis(200),
+        concurrent: 64,
+    };
+    let r = rig_limited(true, |_| {}, Arc::new(ToneLoader), limits).await;
+    let (_, v) = open_upload(&r).await;
+    let id = v["id"].as_str().unwrap().to_owned();
+    let body = b"{\"a\":1,\"b\":22}";
+    let (first, second) = body.split_at(body.len() / 2);
+    let mut sock = tokio::net::TcpStream::connect(r.addr).await.unwrap();
+    let head = format!(
+        "PUT /api/v1/assist/tts/uploads/{id}/files/tokenizer.json HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    sock.write_all(head.as_bytes()).await.unwrap();
+    sock.write_all(first).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sock.write_all(second).await.unwrap();
+    let mut reply = String::new();
+    sock.read_to_string(&mut reply).await.unwrap();
+    assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
 }

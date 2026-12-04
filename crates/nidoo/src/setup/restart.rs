@@ -106,6 +106,7 @@ mod tests {
         let Previous::Found(Heartbeat {
             heartbeat,
             clean_stop,
+            ..
         }) = heartbeat::read(dir.path())
         else {
             panic!("no heartbeat file");

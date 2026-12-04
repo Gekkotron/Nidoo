@@ -233,6 +233,7 @@ const UPDATE: &str = svg!(r#"<path d="M12 4v11m-4-4 4 4 4-4"/><path d="M5 20h14"
 pub const ALARM_CLOCK: &str = svg!(
     r#"<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 3 2 6"/><path d="m19 3 3 3"/>"#
 );
+pub const CHART: &str = svg!(r#"<path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/>"#);
 pub const SHIELD: &str = CHANNEL_SECURITY;
 pub const THERMOMETER: &str = CHANNEL_CLIMATE;
 pub const BOLT: &str = CHANNEL_ENERGY;

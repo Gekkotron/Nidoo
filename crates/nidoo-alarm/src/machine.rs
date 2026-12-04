@@ -193,6 +193,12 @@ pub enum Effect {
     Disarmed {
         source: Source,
     },
+    /// Ask the phones, silently, to report where they are within `within_s` seconds (the entry
+    /// delay). A phone that is home but whose tracker still reads away then flips it to home,
+    /// and the presence rule disarms. It adds no disarm path of its own.
+    PresenceRefresh {
+        within_s: u32,
+    },
 }
 
 /// The action a remote's signal is mapped to.
@@ -354,10 +360,23 @@ fn opening(
                 None,
                 now,
             );
-            vec![]
+            if presence_refresh_useful(rt, s) {
+                vec![Effect::PresenceRefresh {
+                    within_s: s.entry_delay_s,
+                }]
+            } else {
+                vec![]
+            }
         }
         _ => vec![],
     }
+}
+
+/// Whether asking the phones where they are could still disarm before the entry delay ends: the
+/// presence rule disarms, some tracker's last definite state is away (only those can come home),
+/// and the delay leaves a phone time to answer.
+fn presence_refresh_useful(rt: &Runtime, s: &AlarmSettings) -> bool {
+    s.presence.disarm && !rt.was_away.is_empty() && s.entry_delay_s > 0
 }
 
 fn sensor(rt: &mut Runtime, s: &AlarmSettings, entity: &str, on: bool, now: u64) -> Vec<Effect> {

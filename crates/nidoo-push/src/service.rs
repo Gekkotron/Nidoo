@@ -16,8 +16,11 @@ use tokio::time::MissedTickBehavior;
 use crate::fcm::{FcmTransport, SendResult, send_data};
 use crate::history::History;
 use crate::limit::{RateLimit, Verdict};
-use crate::normalize::{Alert, Rejected, android_priority, normalize, to_fcm_data, ttl_seconds};
+use crate::normalize::{
+    Alert, Priority, Rejected, android_priority, normalize, to_fcm_data, ttl_seconds,
+};
 use crate::queue::{Pending, RetryQueue};
+use crate::silent::{SilentCommand, SilentSend};
 use crate::tokens::{TokenStatus, Tokens};
 
 /// Time given to the retained token burst after the subscription is acknowledged.
@@ -319,6 +322,58 @@ impl PushService {
         })
     }
 
+    /// Sends a silent command to every registered phone now, at high priority, valid for `ttl`
+    /// seconds. It skips the alert FIFO (it has a deadline and no order against alerts), never
+    /// enters the history and is never retried: a retry would come too late. Dead tokens are
+    /// cleared as for an alert.
+    pub fn send_silent(self: &Arc<Self>, cmd: SilentCommand, ttl: u32) -> SilentSend {
+        let Some(transport) = self.transport.clone() else {
+            tracing::debug!(
+                cmd = cmd.cmd(),
+                "push sending is off; silent command not sent"
+            );
+            return SilentSend::Off;
+        };
+        let tokens = {
+            let st = self.lock();
+            if !st.synced {
+                tracing::info!(
+                    cmd = cmd.cmd(),
+                    "push token map not synced; silent command not sent"
+                );
+                return SilentSend::Syncing;
+            }
+            st.tokens.tokens()
+        };
+        if tokens.is_empty() {
+            tracing::info!(
+                cmd = cmd.cmd(),
+                "no registered tokens; silent command not sent"
+            );
+            return SilentSend::NoTokens;
+        }
+        let count = tokens.len();
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            let data = cmd.data();
+            let result = send_data(&*transport, &data, &tokens, Priority::High, ttl).await;
+            let mut st = me.lock();
+            me.clear_invalid(&mut st, &result.invalid);
+            if result.message_errors > 0 {
+                tracing::error!(cmd = cmd.cmd(), error = %result.last_message_error, "FCM rejected silent command");
+            }
+            if !result.transient.is_empty() {
+                tracing::warn!(
+                    cmd = cmd.cmd(),
+                    failed = result.transient.len(),
+                    "silent command not delivered to every phone; not retried"
+                );
+            }
+            tracing::info!(cmd = cmd.cmd(), sent = result.sent, "silent command sent");
+        });
+        SilentSend::Sending(count)
+    }
+
     pub fn on_connected(&self) {
         let mut st = self.lock();
         st.synced = false;
@@ -461,17 +516,7 @@ impl PushService {
         } = job;
         let now = (self.clock)();
         let mut st = self.lock();
-        for token in &result.invalid {
-            for topic in st.tokens.topics_for_token(token) {
-                self.publish(Publish {
-                    topic: topic.clone(),
-                    payload: String::new(),
-                    retain: true,
-                });
-                st.tokens.remove(&topic);
-                tracing::warn!(%topic, "cleared invalid token");
-            }
-        }
+        self.clear_invalid(&mut st, &result.invalid);
         if result.message_errors > 0 {
             tracing::error!(id = %pending.id, error = %result.last_message_error, "FCM rejected alert");
         }
@@ -481,6 +526,21 @@ impl PushService {
                 st.queue.put_back(pending, now);
             } else {
                 st.queue.add(pending);
+            }
+        }
+    }
+
+    /// Dead tokens are cleared on the broker (empty retained payload) and in the map.
+    fn clear_invalid(&self, st: &mut State, invalid: &[String]) {
+        for token in invalid {
+            for topic in st.tokens.topics_for_token(token) {
+                self.publish(Publish {
+                    topic: topic.clone(),
+                    payload: String::new(),
+                    retain: true,
+                });
+                st.tokens.remove(&topic);
+                tracing::warn!(%topic, "cleared invalid token");
             }
         }
     }

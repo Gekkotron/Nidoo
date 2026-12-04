@@ -13,6 +13,7 @@ use nidoo::hub::Hub;
 use nidoo::setup::boot::{Boot, resolve, spawn_location_lookup};
 use nidoo::setup::bundled::{self, InitOutcome};
 use nidoo::setup::{HubFile, SetupCtx, banner};
+use nidoo::system::core::{CoreTask, wait_core};
 use nidoo::system::heartbeat;
 use nidoo::weather::open_meteo::Endpoints;
 use nidoo::{clock, http, logging, mcp, mqtt};
@@ -24,6 +25,8 @@ const PUBLISH_QUEUE: usize = 64;
 const ACL_LINES: usize = 256;
 /// How long the Disconnect packet gets to reach the wire before the task is dropped.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// The core task that carries the MQTT link; the shutdown disconnects it first.
+const MQTT_LINK: &str = "mqtt link";
 
 /// Feeds the ACL watchdog from the Mosquitto log file when that is its source: the tail task and
 /// the task that hands its lines to the hub.
@@ -177,6 +180,7 @@ async fn run() -> anyhow::Result<ExitCode> {
             ));
             let stt = nidoo::assist::stt::Stt::start(data_dir.join("assist").join("stt"));
             hub.set_stt(Arc::clone(&stt));
+            // Not core: speech input may turn itself off.
             {
                 let hub = Arc::clone(&hub);
                 tokio::spawn(async move {
@@ -186,10 +190,13 @@ async fn run() -> anyhow::Result<ExitCode> {
                 });
             }
             hub.set_setup(Arc::clone(&setup_ctx));
+            let mut history_tasks = Vec::new();
             if cfg.history.enabled() {
                 match History::start(&cfg.history, hub.zone()) {
                     Ok(history) => {
+                        history_tasks = history.take_tasks();
                         hub.set_history(history);
+                        // Not core: a one-shot pass at boot.
                         tokio::spawn(nidoo::history::restore::run(Arc::clone(&hub)));
                     }
                     Err(e) => tracing::warn!(
@@ -204,7 +211,7 @@ async fn run() -> anyhow::Result<ExitCode> {
             let network = hub.start_network();
             let push_retry = hub.push().spawn_retry_worker();
             let acl_tail = spawn_acl_tail(&cfg, &hub);
-            let (link, mut link_task) = mqtt::start(
+            let (link, link_task) = mqtt::start(
                 cfg.mqtt.clone(),
                 cfg.topics.clone(),
                 Arc::clone(&hub),
@@ -215,6 +222,7 @@ async fn run() -> anyhow::Result<ExitCode> {
             let outage_watch = hub.start_outage_watch();
             let system = hub.start_system();
             let supervisor = hub.start_supervisor();
+            // Not core: one-shot migrations.
             tokio::spawn(nidoo::groups::migrate::spawn(Arc::clone(&hub)));
             tokio::spawn(nidoo::shutter_mark::spawn(Arc::clone(&hub)));
             let finished = setup_ctx.file.lock().await.finished;
@@ -222,48 +230,88 @@ async fn run() -> anyhow::Result<ExitCode> {
                 http::serve(&cfg.http, http::router(Arc::clone(&hub), setup_ctx)).await?;
             banner::log_banner(&cfg.http.bind, finished);
 
-            stop.wait().await;
+            let mut core = vec![
+                CoreTask {
+                    name: MQTT_LINK,
+                    handle: link_task,
+                },
+                CoreTask {
+                    name: "http server",
+                    handle: http_task,
+                },
+                CoreTask {
+                    name: "flow engine",
+                    handle: engine,
+                },
+                CoreTask {
+                    name: "alarm",
+                    handle: alarm,
+                },
+                CoreTask {
+                    name: "push retry",
+                    handle: push_retry,
+                },
+            ];
+            let optional = [
+                ("climate", climate),
+                ("network", network),
+                ("weather", weather),
+                ("solar", solar),
+                ("outage watch", outage_watch),
+                ("system", system),
+                ("supervisor", supervisor),
+            ];
+            for (name, handle) in optional {
+                if let Some(handle) = handle {
+                    core.push(CoreTask { name, handle });
+                }
+            }
+            for handle in acl_tail {
+                core.push(CoreTask {
+                    name: "acl tail",
+                    handle,
+                });
+            }
+            core.extend(history_tasks);
+
+            if let Some(failure) = wait_core(stop.wait(), &mut core).await {
+                tracing::error!(
+                    task = failure.task,
+                    reason = %failure.reason,
+                    "a core task ended; exiting so the hub restarts"
+                );
+                if let Err(e) = heartbeat::write_task_failure(
+                    &data_dir,
+                    clock::now(),
+                    failure.task,
+                    &failure.reason,
+                ) {
+                    tracing::warn!(error = %e, "could not record the task failure");
+                }
+                for task in &core {
+                    task.handle.abort();
+                }
+                return Ok(ExitCode::FAILURE);
+            }
             tracing::info!("shutting down");
             hub.mark_clean_stop();
-            if link.disconnect() {
-                if tokio::time::timeout(SHUTDOWN_GRACE, &mut link_task)
-                    .await
-                    .is_err()
-                {
-                    tracing::warn!("the broker did not take the disconnect in time");
+            if let Some(link_task) = core.iter_mut().find(|t| t.name == MQTT_LINK) {
+                let link_task = &mut link_task.handle;
+                if link.disconnect() {
+                    if tokio::time::timeout(SHUTDOWN_GRACE, &mut *link_task)
+                        .await
+                        .is_err()
+                    {
+                        tracing::warn!("the broker did not take the disconnect in time");
+                        link_task.abort();
+                    }
+                } else {
                     link_task.abort();
                 }
-            } else {
-                link_task.abort();
             }
-            engine.abort();
-            if let Some(task) = &climate {
-                task.abort();
+            for task in &core {
+                task.handle.abort();
             }
-            alarm.abort();
-            if let Some(task) = &network {
-                task.abort();
-            }
-            if let Some(task) = &weather {
-                task.abort();
-            }
-            if let Some(task) = &solar {
-                task.abort();
-            }
-            if let Some(task) = &supervisor {
-                task.abort();
-            }
-            if let Some(task) = &outage_watch {
-                task.abort();
-            }
-            if let Some(task) = &system {
-                task.abort();
-            }
-            push_retry.abort();
-            for task in &acl_tail {
-                task.abort();
-            }
-            http_task.abort();
             tracing::info!("stopped");
             Ok(ExitCode::SUCCESS)
         }

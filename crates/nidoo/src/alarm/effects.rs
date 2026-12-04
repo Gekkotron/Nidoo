@@ -1,6 +1,6 @@
 //! What the machine asks the hub to do: ring and silence the sirens, chirp, raise and resolve
-//! the push alerts, tell the phones it armed or disarmed, and warn about a watched sensor that
-//! went offline.
+//! the push alerts, tell the phones it armed or disarmed, ask them silently where they are during
+//! the entry delay, and warn about a watched sensor that went offline.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -11,6 +11,7 @@ use nidoo_alarm::doc::{ArmMode, MqttSiren, SensorKind, Siren};
 use nidoo_alarm::machine::{Effect, Source};
 use nidoo_core::command::Publish;
 use nidoo_core::model::Command;
+use nidoo_push::SilentCommand;
 use serde_json::{Value, json};
 
 use super::{ALARM_ENTITY_ID, lock};
@@ -98,6 +99,7 @@ impl Hub {
                 Effect::Disarmed { source } => {
                     self.alarm_state_push("disarmed", &disarmed_body(source));
                 }
+                Effect::PresenceRefresh { within_s } => self.alarm_presence_refresh(within_s),
             }
         }
     }
@@ -351,6 +353,22 @@ impl Hub {
         if let Err(rejected) = self.notify(SOURCE, &payload) {
             tracing::warn!(reason = %rejected.reason, "alarm {kind} push refused");
         }
+    }
+
+    /// The entry delay started: every phone is asked, silently, to report where it is within
+    /// `within_s` seconds. A phone that is home flips its tracker to home and presence disarms.
+    fn alarm_presence_refresh(&self, within_s: u32) {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return;
+        }
+        let sent = self
+            .push()
+            .send_silent(SilentCommand::PresenceRefresh, within_s);
+        tracing::info!(
+            ?sent,
+            within_s,
+            "alarm entry delay: asked the phones where they are"
+        );
     }
 
     /// A watched sensor went offline: one warning per outage, while the alarm is on.
