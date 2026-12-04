@@ -29,24 +29,70 @@ fn prefix_for(rel: &str) -> Option<&'static str> {
     }
 }
 
+/// Paths mounted with `nest_service` or `route_service` on purpose; they are not documented as
+/// HTTP routes (`/mcp` is the MCP endpoint, described in `mcp-tools.md`).
+const ALLOWED_SERVICE_MOUNTS: &[&str] = &["/mcp"];
+
+/// The source without its test module: cut where a line that is exactly `#[cfg(test)]` is
+/// followed by a line starting a `mod`. A `#[cfg(test)]` helper or a comment naming it does not cut.
+fn production(source: &str) -> &str {
+    let mut offset = 0;
+    let mut lines = source.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
+        if line.trim() == "#[cfg(test)]"
+            && let Some(next) = lines.peek()
+        {
+            let next = next.trim_start();
+            if next.starts_with("mod ") || next.starts_with("pub mod ") {
+                return &source[..offset];
+            }
+        }
+        offset += line.len();
+    }
+    source
+}
+
+/// The string literal that opens `args` (after whitespace), if any.
+fn leading_literal(args: &str) -> Option<&str> {
+    let args = args.trim_start().strip_prefix('"')?;
+    Some(&args[..args.find('"')?])
+}
+
 /// Every `(METHOD, path)` registered by the `.route(` calls in `source`, with `prefix` on the path.
-fn scan_source(source: &str, prefix: &str) -> Routes {
-    let source = source.split("#[cfg(test)]").next().unwrap_or(source);
+/// `strict` is for files that register axum routes (`file` names it in the panics): a route with
+/// no method, a path that is not a literal, or a `nest_service` / `route_service` mount outside
+/// `ALLOWED_SERVICE_MOUNTS` panics instead of being dropped. Other files skip `.route(` calls
+/// that do not start with a path literal (the MQTT registry's `reg.route(topic, ..)`).
+fn scan_source(source: &str, prefix: &str, file: &str, strict: bool) -> Routes {
+    let source = production(source);
+    if strict {
+        for call in [".nest_service(", ".route_service("] {
+            for (at, _) in source.match_indices(call) {
+                let args = &source[at + call.len()..];
+                match leading_literal(args) {
+                    Some(path) if ALLOWED_SERVICE_MOUNTS.contains(&path) => {}
+                    Some(path) => panic!(
+                        "{file}: `{call}` mounts {path}, which is not in ALLOWED_SERVICE_MOUNTS"
+                    ),
+                    None => panic!("{file}: `{call}` has a path that is not a string literal"),
+                }
+            }
+        }
+    }
     let mut routes = Routes::new();
     let mut rest = source;
     while let Some(at) = rest.find(".route(") {
         let args_start = at + ".route(".len();
         let args = &rest[args_start..];
-        // An axum route starts with a path literal; other `.route(` calls (the MQTT registry's
-        // `reg.route(topic, ..)`) do not.
-        if !args.trim_start().starts_with('"') {
+        let Some(path) = leading_literal(args) else {
+            if strict {
+                panic!("{file}: a `.route(` whose path is not a string literal");
+            }
             rest = args;
             continue;
-        }
-        let Some(open) = args.find('"') else { break };
-        let after = &args[open + 1..];
-        let Some(close) = after.find('"') else { break };
-        let path = &after[..close];
+        };
+        let open = args.find('"').expect("literal opens with a quote");
+        let close = path.len();
         // The arguments run to the matching closing parenthesis.
         let mut depth = 1usize;
         let mut end = args.len();
@@ -63,7 +109,8 @@ fn scan_source(source: &str, prefix: &str) -> Routes {
                 _ => {}
             }
         }
-        let body = &args[open + 1 + close + 1..end];
+        let body = &args[(open + 1 + close + 1).min(end)..end];
+        let mut found = false;
         for (name, method) in [
             ("get", "GET"),
             ("put", "PUT"),
@@ -75,11 +122,16 @@ fn scan_source(source: &str, prefix: &str) -> Routes {
             let needle = format!("{name}(");
             for (i, _) in body.match_indices(&needle) {
                 let before = body[..i].chars().next_back();
-                if matches!(before, Some('(' | '.' | ' ' | '\n' | '\t' | ',')) {
+                if matches!(before, Some('(' | '.' | ' ' | '\n' | '\t' | ',' | ':')) {
                     routes.insert((method.to_string(), format!("{prefix}{path}")));
+                    found = true;
                 }
             }
         }
+        assert!(
+            found,
+            "{file}: route {path} has no method the scanner recognises"
+        );
         rest = &args[end.min(args.len())..];
     }
     routes
@@ -113,13 +165,13 @@ fn code_routes() -> Routes {
             .expect("under src")
             .to_string_lossy()
             .replace('\\', "/");
-        let production = source.split("#[cfg(test)]").next().unwrap_or(&source);
-        if scan_source(production, "").is_empty() {
-            continue;
+        match prefix_for(&rel) {
+            Some(prefix) => routes.extend(scan_source(&source, prefix, &rel, true)),
+            None => assert!(
+                scan_source(&source, "", &rel, false).is_empty(),
+                "{rel} registers routes but has no prefix in prefix_for"
+            ),
         }
-        let prefix = prefix_for(&rel)
-            .unwrap_or_else(|| panic!("{rel} registers routes but has no prefix in prefix_for"));
-        routes.extend(scan_source(&source, prefix));
     }
     routes
 }
@@ -168,7 +220,7 @@ fn show(routes: &[&(String, String)]) -> String {
 #[test]
 fn scanner_reads_methods_and_multiline_routes() {
     let source = "Router::new()\n    .route(\"/a\", get(x).put(y).delete(z))\n    .route(\n    \"/b\",\n    post(w),\n)";
-    let found = scan_source(source, "");
+    let found = scan_source(source, "", "inline.rs", true);
     let want: Routes = [
         ("GET", "/a"),
         ("PUT", "/a"),
@@ -179,6 +231,45 @@ fn scanner_reads_methods_and_multiline_routes() {
     .map(|(m, p)| (m.to_string(), p.to_string()))
     .collect();
     assert_eq!(found, want);
+}
+
+fn pair(m: &str, p: &str) -> (String, String) {
+    (m.to_string(), p.to_string())
+}
+
+#[test]
+fn scanner_keeps_routes_after_an_early_cfg_test_helper() {
+    let source = "// see #[cfg(test)] below\n#[cfg(test)]\nfn helper() {}\n\nfn r() { Router::new().route(\"/a\", axum::routing::get(x)) }\n\n#[cfg(test)]\nmod tests {\n    fn t() { Router::new().route(\"/hidden\", get(x)); }\n}\n";
+    let found = scan_source(source, "/p", "inline.rs", true);
+    assert_eq!(found, Routes::from([pair("GET", "/p/a")]));
+}
+
+#[test]
+#[should_panic(expected = "no method")]
+fn scanner_panics_on_a_literal_route_without_a_method() {
+    scan_source(".route(\"/x\", handler)", "", "inline.rs", true);
+}
+
+#[test]
+#[should_panic(expected = "not a string literal")]
+fn scanner_panics_on_a_computed_path_in_a_listed_file() {
+    scan_source(".route(path, get(x))", "", "inline.rs", true);
+}
+
+#[test]
+fn scanner_skips_a_computed_path_in_an_unlisted_file() {
+    assert!(scan_source("reg.route(topic, handler)", "", "hub.rs", false).is_empty());
+}
+
+#[test]
+fn scanner_allows_only_known_service_mounts() {
+    assert!(scan_source(".nest_service(\"/mcp\", svc)", "", "inline.rs", true).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "ALLOWED_SERVICE_MOUNTS")]
+fn scanner_panics_on_an_unknown_service_mount() {
+    scan_source(".route_service(\"/other\", svc)", "", "inline.rs", true);
 }
 
 #[test]

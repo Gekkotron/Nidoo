@@ -9,6 +9,7 @@ use rmcp::{tool, tool_router};
 use super::params::{AssistTurnsParams, MarkedWrong, PreviewScheduleParams, TurnIdParams};
 use super::tools::{ToolResult, log_write};
 use super::{NidooMcp, ToolError};
+use crate::assist::assist_turn_limit;
 
 #[tool_router(router = assist_tool_router, vis = "pub(super)")]
 impl NidooMcp {
@@ -23,7 +24,7 @@ impl NidooMcp {
         let before = params.before.as_deref().filter(|id| !id.is_empty());
         Json(
             self.hub
-                .assist_turns(params.limit.unwrap_or(50).min(200), before)
+                .assist_turns(assist_turn_limit(params.limit), before)
                 .await,
         )
     }

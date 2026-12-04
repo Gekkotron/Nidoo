@@ -35,6 +35,7 @@ use crate::history::{HistoryError, query as history_query};
 use crate::hub::{Hub, HubError};
 use crate::media::{CameraFile, MediaError, Upstream, is_camera_id};
 
+use crate::assist::assist_turn_limit;
 use nidoo_assist::view::{AssistRequest, AssistTurn, AssistTurns};
 
 type HubState = State<Arc<Hub>>;
@@ -1204,9 +1205,9 @@ async fn assist_turns(
     RawQuery(q): RawQuery,
 ) -> Result<Json<AssistTurns>, HttpError> {
     let params = parse_query(q.as_deref());
-    let limit = optional_limit(&params)?.unwrap_or(50);
+    let limit = assist_turn_limit(optional_limit(&params)?);
     let before = get_one(&params, "before").filter(|id| !id.is_empty());
-    Ok(Json(hub.assist_turns(limit.min(200), before).await))
+    Ok(Json(hub.assist_turns(limit, before).await))
 }
 
 /// `POST /assist/turns/{id}/wrong` — marks the turn as wrongly understood (`204`); `404` for

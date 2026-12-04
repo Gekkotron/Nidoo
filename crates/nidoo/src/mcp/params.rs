@@ -607,7 +607,8 @@ pub struct AmbianceList {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetDashboardParams {
-    /// The whole dashboard: `id`, `name`, `order` and `widgets`. `house` is reserved.
+    /// The whole dashboard: `id`, `name`, `order`, `widgets` and the optional `show_header`
+    /// (false by default). `house` is reserved.
     pub dashboard: nidoo_core::dashboard::Dashboard,
 }
 

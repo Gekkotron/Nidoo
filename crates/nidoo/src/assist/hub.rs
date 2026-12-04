@@ -798,11 +798,29 @@ impl Hub {
     }
 }
 
+/// Default number of assistant turns a read returns.
+const TURNS_DEFAULT: usize = 50;
+/// Most assistant turns a read returns.
+const TURNS_MAX: usize = 200;
+
+/// The turns a read asks for: 50 when `limit` is absent, 200 at most. REST and MCP both use it.
+pub fn assist_turn_limit(limit: Option<usize>) -> usize {
+    limit.unwrap_or(TURNS_DEFAULT).min(TURNS_MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use nidoo_assist::Request;
     use nidoo_assist::intent::Intent;
+
+    #[test]
+    fn assist_turn_limit_defaults_and_caps() {
+        assert_eq!(assist_turn_limit(None), 50);
+        assert_eq!(assist_turn_limit(Some(500)), 200);
+        assert_eq!(assist_turn_limit(Some(0)), 0);
+        assert_eq!(assist_turn_limit(Some(7)), 7);
+    }
 
     fn confirm() -> Pending {
         Pending::Confirm(Request::new(Intent::ReadTemp {

@@ -1256,6 +1256,11 @@ async fn mcp_dashboards_set_get_list_reorder_delete() {
         &call(&client, "get_dashboard", json!({ "id": "office" })).await,
     );
     assert_eq!(got["dashboard"]["id"], "office");
+    let house = json_of(
+        "get_dashboard",
+        &call(&client, "get_dashboard", json!({ "id": "house" })).await,
+    );
+    assert_eq!(house["dashboard"]["id"], "house");
 
     let deleted = json_of(
         "delete_dashboard",
@@ -1321,13 +1326,26 @@ async fn mcp_tools_doc_lists_every_tool() {
         "/../../docs/reference/mcp-tools.md"
     ))
     .expect("read mcp-tools.md");
+    // Only rows of tables whose header row starts with `Tool` count as tools.
+    let mut in_tools = false;
     let mut documented: Vec<String> = doc
         .lines()
         .filter_map(|line| {
+            if !line.starts_with('|') {
+                in_tools = false;
+                return None;
+            }
+            if line.starts_with("| Tool |") {
+                in_tools = true;
+                return None;
+            }
             let name = line.strip_prefix("| `")?;
             let (name, rest) = name.split_once('`')?;
-            let valid = !name.is_empty()
-                && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            let valid = in_tools
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
                 && rest.trim_start().starts_with('|');
             valid.then(|| name.to_string())
         })

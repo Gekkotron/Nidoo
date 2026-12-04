@@ -167,7 +167,7 @@ The dashboards are the same as the REST routes under `/api/v1/dashboards`. `hous
 | --- | --- |
 | `list_dashboards` | The dashboards in display order, each with its `dashboard` and a `synthesized` flag. Read-only. |
 | `get_dashboard` | One dashboard with its widgets. Args: `id`. Fails when the id is unknown. Read-only. |
-| `set_dashboard` | Creates or replaces a dashboard and returns it. Args: `dashboard` (the whole document: `id`, `name`, `order` and `widgets`). `house` is refused. |
+| `set_dashboard` | Creates or replaces a dashboard and returns it. Args: `dashboard` (the whole document: `id`, `name`, `order`, `widgets` and the optional `show_header`, false by default). `house` is refused. |
 | `delete_dashboard` | Removes a dashboard. Args: `id`. `house` is refused. |
 | `reorder_dashboards` | Sets the display order. Args: `order` (every dashboard id you created, once each, first to last; `house` is ignored and stays first). Returns `{order}`. |
 
@@ -198,6 +198,10 @@ Some routes have no tool, because they are admin routes, stream binary data or h
 - The alarm test chirp: see [Alarm](http-api.md#alarm).
 - The flow wake-up, area and labels shortcuts: `set_flow` covers them. See [Flows](http-api.md#flows).
 - Renaming a room: `set_areas` covers it. See [Areas](http-api.md#areas).
+- The setup wizard and its connection tests: it only runs while the hub is being set up. See [Setup and settings](http-api.md#setup-and-settings).
+- Talking to the assistant: it is a live conversation from a page, so it has no tool. See [Assist](http-api.md#assist).
+- Removing a satellite: it publishes a command to the sound service, so it stays in the web UI. See [Sound](http-api.md#sound).
+- Entity pictures: they are binary data. See [Entities](http-api.md#entities).
 - The system notify switch and the supervisor settings: read them with `system_status` and `supervisor_status`, and change them in the web UI. See [System health](http-api.md#system-health).
 
 ## Count

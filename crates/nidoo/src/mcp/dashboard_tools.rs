@@ -38,8 +38,8 @@ impl NidooMcp {
         Ok(Json(view))
     }
 
-    /// Creates or replaces a dashboard. It takes the whole document (`id`, `name`, `order` and
-    /// `widgets`); the widget kinds are described in `docs/users/web-ui.md`. `house` is
+    /// Creates or replaces a dashboard. It takes the whole document (`id`, `name`, `order`,
+    /// `widgets` and the optional `show_header`, false by default); the widget kinds are described in `docs/users/web-ui.md`. `house` is
     /// reserved and refused. Returns the saved dashboard.
     #[tool(name = "set_dashboard", annotations(idempotent_hint = true))]
     async fn set_dashboard(
