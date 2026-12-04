@@ -68,6 +68,7 @@ fn not_running(mode: Mode) -> Option<&'static str> {
         Mode::Run => None,
         Mode::Restore => Some("finish the restore first"),
         Mode::Setup => Some("finish MQTT and database setup first"),
+        Mode::Repair => None,
     }
 }
 

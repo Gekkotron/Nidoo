@@ -222,6 +222,7 @@ async fn status(State(s): State<RouteState>) -> Json<SetupStatus> {
         mode: match s.ctx.mode {
             Mode::Setup => "setup",
             Mode::Restore => "restore",
+            Mode::Repair => "repair",
             Mode::Run => "running",
         }
         .into(),
@@ -598,6 +599,7 @@ async fn put_restore(State(s): State<RouteState>, Json(body): Json<RestoreBody>)
     }
     match (s.ctx.mode, body.pending) {
         (Mode::Run, _) => error(StatusCode::CONFLICT, "the hub is already running"),
+        (Mode::Repair, _) => error(StatusCode::CONFLICT, "fix the settings listed first"),
         (Mode::Restore, true) => error(StatusCode::CONFLICT, "a restore is already pending"),
         (Mode::Setup, true) => {
             finish_write(&s, false, |f| f.restore = Some(RestoreState::default())).await

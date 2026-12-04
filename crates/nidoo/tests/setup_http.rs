@@ -152,6 +152,17 @@ async fn health_and_unknown_api_in_setup_mode() {
 }
 
 #[tokio::test]
+async fn health_in_repair_mode() {
+    let s = serve(Mode::Repair, HubFile::default(), None, false).await;
+    let r = reqwest::get(format!("http://{}/health", s.addr))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({"status": "repair"}));
+}
+
+#[tokio::test]
 async fn bundled_prefills_views_without_leaking() {
     let s = setup_server().await;
     write_bundled(s.dir.path());

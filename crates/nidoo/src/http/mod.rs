@@ -22,7 +22,7 @@ use tower_http::cors::CorsLayer;
 use crate::config::HttpConfig;
 use crate::hub::Hub;
 use crate::mcp;
-use crate::setup::{SetupCtx, routes as setup_routes};
+use crate::setup::{Mode, SetupCtx, routes as setup_routes};
 use crate::weather::open_meteo::Endpoints;
 
 pub use limits::Limits;
@@ -99,10 +99,15 @@ pub fn setup_router_with_solcast(
     geocoding: Endpoints,
     solcast_base: &str,
 ) -> Router {
+    let status = if ctx.mode == Mode::Repair {
+        "repair"
+    } else {
+        "setup"
+    };
     Router::new()
         .route(
             "/health",
-            get(|| async { axum::Json(serde_json::json!({"status": "setup"})) }),
+            get(move || async move { axum::Json(serde_json::json!({"status": status})) }),
         )
         .merge(setup_routes::router_with_solcast(
             ctx,
