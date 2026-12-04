@@ -69,6 +69,11 @@ const EXPECTED_TOOLS: &[&str] = &[
     "set_ambiance",
     "delete_ambiance",
     "apply_ambiance",
+    "list_dashboards",
+    "get_dashboard",
+    "set_dashboard",
+    "delete_dashboard",
+    "reorder_dashboards",
     "get_history",
     "get_grid_day",
     "send_notification",
@@ -1175,6 +1180,103 @@ async fn mcp_set_then_list_ambiance() {
         &call(&client, "delete_ambiance", json!({ "id": "night" })).await,
     );
     assert_eq!(deleted, json!({ "id": "night" }));
+
+    client.cancel().await.expect("close");
+}
+
+fn dashboard_spec(id: &str, order: u32) -> Value {
+    json!({ "id": id, "name": id, "order": order, "widgets": [] })
+}
+
+fn dashboard_ids(list: &Value) -> Vec<String> {
+    list["dashboards"]
+        .as_array()
+        .expect("dashboards array")
+        .iter()
+        .map(|v| v["dashboard"]["id"].as_str().expect("id").to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn mcp_dashboards_set_get_list_reorder_delete() {
+    let server = Server::start_with_flows().await;
+    let client = server.client().await;
+
+    for (id, order) in [("kitchen", 1), ("office", 2)] {
+        let set = json_of(
+            "set_dashboard",
+            &call(
+                &client,
+                "set_dashboard",
+                json!({ "dashboard": dashboard_spec(id, order) }),
+            )
+            .await,
+        );
+        assert_eq!(set["id"], id);
+    }
+    let list = json_of(
+        "list_dashboards",
+        &call(&client, "list_dashboards", json!({})).await,
+    );
+    assert_eq!(dashboard_ids(&list), ["house", "kitchen", "office"]);
+
+    let reordered = json_of(
+        "reorder_dashboards",
+        &call(
+            &client,
+            "reorder_dashboards",
+            json!({ "order": ["office", "kitchen"] }),
+        )
+        .await,
+    );
+    assert_eq!(reordered, json!({ "order": ["office", "kitchen"] }));
+    let list = json_of(
+        "list_dashboards",
+        &call(&client, "list_dashboards", json!({})).await,
+    );
+    assert_eq!(dashboard_ids(&list), ["house", "office", "kitchen"]);
+
+    let got = json_of(
+        "get_dashboard",
+        &call(&client, "get_dashboard", json!({ "id": "office" })).await,
+    );
+    assert_eq!(got["dashboard"]["id"], "office");
+
+    let deleted = json_of(
+        "delete_dashboard",
+        &call(&client, "delete_dashboard", json!({ "id": "kitchen" })).await,
+    );
+    assert_eq!(deleted, json!({ "id": "kitchen" }));
+    let list = json_of(
+        "list_dashboards",
+        &call(&client, "list_dashboards", json!({})).await,
+    );
+    assert_eq!(dashboard_ids(&list), ["house", "office"]);
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_dashboard_refusals() {
+    let server = Server::start_with_flows().await;
+    let client = server.client().await;
+
+    let set = call(
+        &client,
+        "set_dashboard",
+        json!({ "dashboard": dashboard_spec("house", 0) }),
+    )
+    .await;
+    assert_eq!(set.is_error, Some(true));
+    assert!(text_of(&set).contains("reserved"), "{}", text_of(&set));
+
+    let del = call(&client, "delete_dashboard", json!({ "id": "house" })).await;
+    assert_eq!(del.is_error, Some(true));
+    assert!(text_of(&del).contains("reserved"), "{}", text_of(&del));
+
+    let got = call(&client, "get_dashboard", json!({ "id": "nope" })).await;
+    assert_eq!(got.is_error, Some(true));
+    assert!(text_of(&got).contains("nope"), "{}", text_of(&got));
 
     client.cancel().await.expect("close");
 }

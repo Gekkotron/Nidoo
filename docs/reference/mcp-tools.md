@@ -158,6 +158,18 @@ See [Ambiances](../users/ambiances.md) for the action types, the category rules 
 | `delete_ambiance` | Removes an ambiance, valid or not. Args: `id`. |
 | `apply_ambiance` | Runs the actions once, in order, and returns one report line per action (`ok`, `failed` or `skipped`, with the entities and reasons). Args: `id`. Refused while the same ambiance is already running. |
 
+## Dashboards
+
+The dashboards are the same as the REST routes under `/api/v1/dashboards`. `house` is the generated dashboard: it can be read but not set or deleted. See [Web UI](../users/web-ui.md) for the widget kinds.
+
+| Tool | What it does |
+| --- | --- |
+| `list_dashboards` | The dashboards in display order, each with its `dashboard` and a `synthesized` flag. Read-only. |
+| `get_dashboard` | One dashboard with its widgets. Args: `id`. Fails when the id is unknown. Read-only. |
+| `set_dashboard` | Creates or replaces a dashboard and returns it. Args: `dashboard` (the whole document: `id`, `name`, `order` and `widgets`). `house` is refused. |
+| `delete_dashboard` | Removes a dashboard. Args: `id`. `house` is refused. |
+| `reorder_dashboards` | Sets the display order. Args: `order` (every dashboard id you created, once each, first to last; `house` is ignored and stays first). Returns `{order}`. |
+
 ## Alarm
 
 The native alarm (optional, off by default). Its settings are a whole document and are off until `enabled` is true. Arming and disarming are not tools: they are `send_command` on the alarm entity `nidoo_alarm_house`, with `{"type":"arm","mode":"away"}` (or `home`, `night`) and `{"type":"disarm"}`. See [Alarm](../users/alarm.md).
@@ -169,4 +181,4 @@ The native alarm (optional, off by default). Its settings are a whole document a
 
 ## Count
 
-Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs` and two in `alarm_tools.rs`: 32 + 9 + 11 + 4 + 2 = 58.
+Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs` and two in `alarm_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 = 63.

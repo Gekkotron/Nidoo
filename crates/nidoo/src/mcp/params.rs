@@ -604,6 +604,39 @@ pub struct AmbianceList {
     pub ambiances: Vec<AmbianceView>,
 }
 
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetDashboardParams {
+    /// The whole dashboard: `id`, `name`, `order` and `widgets`. `house` is reserved.
+    pub dashboard: nidoo_core::dashboard::Dashboard,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardIdParams {
+    /// The dashboard id.
+    pub id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReorderDashboardsParams {
+    /// The dashboard ids in the order to show them.
+    pub order: Vec<String>,
+}
+
+/// The dashboards, `house` first.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardList {
+    pub dashboards: Vec<nidoo_api::DashboardView>,
+}
+
+/// The order `reorder_dashboards` applied.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Reordered {
+    pub order: Vec<String>,
+}
+
 /// Which history slice to return.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

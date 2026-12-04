@@ -1,4 +1,4 @@
-//! The MCP server: forty-five tools and the `nidoo://snapshot` resource over the hub, served at
+//! The MCP server: tools (listed in `docs/reference/mcp-tools.md`) and the `nidoo://snapshot` resource over the hub, served at
 //! `/mcp` over streamable HTTP with stateful sessions, and the stdio proxy in front of it.
 //!
 //! A failed tool call is answered in-band (`isError: true` with the reason as text) rather
@@ -7,6 +7,7 @@
 mod alarm_tools;
 mod ambiance_tools;
 mod climate_tools;
+mod dashboard_tools;
 mod flow_tools;
 mod params;
 mod stdio_proxy;
@@ -55,6 +56,7 @@ impl NidooMcp {
             tool_router: Self::tool_router()
                 + Self::flow_tool_router()
                 + Self::ambiance_tool_router()
+                + Self::dashboard_tool_router()
                 + Self::climate_tool_router()
                 + Self::alarm_tool_router(),
         }
