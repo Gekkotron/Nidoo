@@ -243,6 +243,10 @@ fn top_turn(list: &web_sys::Element) -> Option<(web_sys::Element, f64)> {
 /// was: the nearest scrolling ancestor (the panel's list, or the page) moves by what it moved.
 fn keep_in_place((turn, top): (web_sys::Element, f64)) {
     request_animation_frame(move || {
+        // Closed in the meantime: a detached turn would scroll the page by a bogus amount.
+        if !turn.is_connected() {
+            return;
+        }
         let moved = turn.get_bounding_client_rect().top() - top;
         if moved == 0.0 {
             return;
@@ -689,9 +693,18 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
         };
         loading_older.set(true);
         spawn_local(async move {
-            match get_turns(LIMIT, Some(&oldest)).await {
+            let answer = get_turns(LIMIT, Some(&oldest)).await;
+            // The chat may have closed (page left, panel shut) while the hub answered: nothing
+            // to show or say then. Every read below stays `try_` all the same.
+            if loading_older.try_get_untracked().is_none() {
+                return;
+            }
+            match answer {
                 Ok(page) => {
-                    let anchor = list_ref.get_untracked().and_then(|ol| top_turn(&ol));
+                    let anchor = list_ref
+                        .try_get_untracked()
+                        .flatten()
+                        .and_then(|ol| top_turn(&ol));
                     let mark = stored_clear_mark();
                     let mut cut = false;
                     let _ =

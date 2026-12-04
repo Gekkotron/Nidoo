@@ -4,6 +4,7 @@
 
 use leptos::prelude::Update;
 use serde_json::{Value, json};
+use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
 
@@ -400,5 +401,47 @@ async fn a_new_turn_keeps_the_older_turns() {
         find(&m.host, ".assist__older").is_none(),
         "{}",
         text(&m.host)
+    );
+}
+
+#[wasm_bindgen_test]
+async fn leaving_during_an_older_load_does_not_panic() {
+    let stub = FetchStub::install();
+    let (t1, t2, t3) = (said("t1", 1_000), said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    // Answers once the chat is gone.
+    stub.reply_after("GET", OLDER, 200, &page(&[t1], false), 200);
+    // A panic in the page's task never reaches the test: it surfaces as an uncaught error.
+    let errors = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let seen = errors.clone();
+    let on_error = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+        move |ev: web_sys::Event| {
+            let message = js_sys::Reflect::get(&ev, &"message".into())
+                .ok()
+                .and_then(|m| m.as_string())
+                .unwrap_or_default();
+            seen.borrow_mut().push(message);
+        },
+    );
+    let window = web_sys::window().unwrap();
+    window
+        .add_event_listener_with_callback("error", on_error.as_ref().unchecked_ref())
+        .unwrap();
+    let m = mount();
+    wait_for(&m.host, ".assist__older").await.click();
+    wait_gets(&stub, OLDER, 1).await;
+    let host = m.host.clone();
+    drop(m);
+    gloo_timers::future::TimeoutFuture::new(300).await;
+    settle().await;
+    settle().await;
+    window
+        .remove_event_listener_with_callback("error", on_error.as_ref().unchecked_ref())
+        .unwrap();
+    assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+    assert!(
+        find(&host, ".assist__turn").is_none(),
+        "{}",
+        host.inner_html()
     );
 }
