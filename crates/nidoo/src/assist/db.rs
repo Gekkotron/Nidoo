@@ -38,20 +38,31 @@ impl Db {
         Ok(())
     }
 
-    /// Up to `limit` turns, newest first.
-    pub async fn assist_turns(&self, limit: i64) -> Result<Vec<AssistTurn>, sqlx::Error> {
+    /// Up to `limit` turns strictly older than the turn `before` (all of them without it),
+    /// newest first, and whether older ones exist. An unknown `before` gives an empty last page.
+    pub async fn assist_turns(
+        &self,
+        limit: i64,
+        before: Option<&str>,
+    ) -> Result<(Vec<AssistTurn>, bool), sqlx::Error> {
+        let limit = limit.max(0);
         let rows = sqlx::query(
             "SELECT id, extract(epoch FROM at)::bigint, client, text, simulate, outcome, reply,
                     question, trace, wrong
              FROM assist_turn
+             WHERE $2::text IS NULL
+                OR (at, seq) < (SELECT at, seq FROM assist_turn WHERE id = $2)
              ORDER BY at DESC, seq DESC
              LIMIT $1",
         )
-        .bind(limit.max(0))
+        .bind(limit.saturating_add(1))
+        .bind(before)
         .fetch_all(self.pool())
         .await?;
-        Ok(rows
+        let more = rows.len() as i64 > limit;
+        let turns = rows
             .iter()
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .map(|r| AssistTurn {
                 id: r.get(0),
                 at: u64::try_from(r.get::<i64, _>(1)).unwrap_or(0),
@@ -66,7 +77,8 @@ impl Db {
                 trace: serde_json::from_value(r.get(8)).unwrap_or_default(),
                 wrong: r.get(9),
             })
-            .collect())
+            .collect();
+        Ok((turns, more))
     }
 
     /// Flags a turn as wrongly understood; false when no turn has that id.

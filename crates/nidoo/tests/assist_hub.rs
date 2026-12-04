@@ -524,11 +524,30 @@ async fn empty_request_is_rejected() {
 }
 
 #[tokio::test]
+async fn turns_page_back_by_before() {
+    fn ids(turns: &[AssistTurn]) -> Vec<&str> {
+        turns.iter().map(|t| t.id.as_str()).collect()
+    }
+    let (hub, _rx) = house().await;
+    let a = say(&hub, "fais-moi un café").await;
+    let b = say(&hub, "il fait combien dehors ?").await;
+    let c = say(&hub, "fais-moi un café").await;
+    let first = hub.assist_turns(2, None).await;
+    assert_eq!(ids(&first.turns), [c.id.as_str(), b.id.as_str()]);
+    assert!(first.more);
+    let next = hub.assist_turns(2, Some(&b.id)).await;
+    assert_eq!(ids(&next.turns), [a.id.as_str()]);
+    assert!(!next.more);
+    let gone = hub.assist_turns(2, Some("nope")).await;
+    assert!(gone.turns.is_empty() && !gone.more);
+}
+
+#[tokio::test]
 async fn mark_wrong_flags_turn() {
     let (hub, _rx) = house().await;
     let turn = say(&hub, "il fait combien dans le bureau ?").await;
     hub.assist_mark_wrong(&turn.id).await.expect("mark");
-    let turns = hub.assist_turns(10).await;
+    let turns = hub.assist_turns(10, None).await;
     assert!(!turns.kept);
     assert_eq!(turns.turns[0].id, turn.id);
     assert!(turns.turns[0].wrong);
@@ -543,12 +562,12 @@ async fn turns_are_newest_first() {
     let (hub, _rx) = house().await;
     let a = say(&hub, "fais-moi un café").await;
     let b = say(&hub, "il fait combien dehors ?").await;
-    let turns = hub.assist_turns(10).await.turns;
+    let turns = hub.assist_turns(10, None).await.turns;
     assert_eq!(
         turns.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
         [b.id.as_str(), a.id.as_str()]
     );
-    assert_eq!(hub.assist_turns(1).await.turns.len(), 1);
+    assert_eq!(hub.assist_turns(1, None).await.turns.len(), 1);
 }
 
 #[tokio::test]
@@ -587,7 +606,7 @@ async fn without_db_history_is_memory_only() {
     for _ in 0..100 {
         say(&hub, "il fait combien dehors ?").await;
     }
-    let turns = hub.assist_turns(200).await;
+    let turns = hub.assist_turns(200, None).await;
     assert!(!turns.kept);
     assert_eq!(turns.turns.len(), 100);
     assert!(turns.turns.iter().all(|t| t.id != first.id));

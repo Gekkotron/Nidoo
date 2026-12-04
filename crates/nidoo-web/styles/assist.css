@@ -70,6 +70,37 @@
   font-size: 0.9em;
 }
 
+/* "Load older turns": a quiet link-like button centred above the conversation. */
+.assist__older {
+  flex: none;
+  align-self: center;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.assist__older:hover:not([aria-disabled="true"]) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.assist__older[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+/* The older-turns button and the turns, one column; the panel makes it scroll. */
+.assist__scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .assist__turns {
   display: flex;
   flex-direction: column;
@@ -330,7 +361,7 @@
   font-size: 1rem;
 }
 
-.assist--panel .assist__turns {
+.assist--panel .assist__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;

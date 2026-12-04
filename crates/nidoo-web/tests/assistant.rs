@@ -2,7 +2,9 @@
 //! The Assistant page: the conversation, the answer chips, the trace panel and Faux, and where
 //! the floating button shows, over a stubbed hub.
 
+use leptos::prelude::{GetUntracked, Update};
 use serde_json::{Value, json};
+use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
 
@@ -252,4 +254,288 @@ async fn fab_hidden_while_the_drawer_is_out() {
     find(&m.host, ".content-header__menu").unwrap().click();
     settle().await;
     assert!(find(&m.host, ".assist-fab").is_none());
+}
+
+// Older turns.
+
+/// The page asked for before `t2`, the oldest turn shown (gloo-net's trailing `&`, see `TURNS`).
+const OLDER: &str = "/api/v1/assist/turns?limit=50&before=t2&";
+
+/// A past turn whose sentence is `said <id>`, said at `at`.
+fn said(id: &str, at: u64) -> Value {
+    let mut t = turn(id, "acted", &format!("reply {id}"), Value::Null);
+    t["text"] = json!(format!("said {id}"));
+    t["at"] = json!(at);
+    t
+}
+
+/// A page of turns as the hub sends it (newest first).
+fn page(turns: &[Value], more: bool) -> String {
+    json!({ "turns": turns, "kept": true, "more": more }).to_string()
+}
+
+fn sentences(host: &web_sys::Element) -> Vec<String> {
+    all(host, ".assist__said")
+        .iter()
+        .map(|e| e.text_content().unwrap_or_default())
+        .collect()
+}
+
+fn gets(stub: &FetchStub, url: &str) -> usize {
+    stub.requests()
+        .iter()
+        .filter(|r| r.method == "GET" && r.url == url)
+        .count()
+}
+
+/// Waits up to 2 s for `url` to have been asked for `n` times.
+async fn wait_gets(stub: &FetchStub, url: &str, n: usize) {
+    for _ in 0..200 {
+        if gets(stub, url) >= n {
+            return;
+        }
+        gloo_timers::future::TimeoutFuture::new(10).await;
+    }
+    panic!(
+        "{url} asked {} times: {:?}",
+        gets(stub, url),
+        stub.requests()
+    );
+}
+
+#[wasm_bindgen_test]
+async fn load_older_puts_turns_above_and_hides_at_the_end() {
+    let stub = FetchStub::install();
+    let (t1, t2, t3) = (said("t1", 1_000), said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    stub.reply("GET", OLDER, 200, &page(&[t1], false));
+    let m = mount();
+    let button = wait_for(&m.host, ".assist__older").await;
+    assert_eq!(button.text_content().unwrap(), "Load older turns");
+    assert_eq!(sentences(&m.host), ["said t2", "said t3"]);
+    // Pressed from the keyboard: focus must not fall to the page when the button goes.
+    button.focus().unwrap();
+    button.click();
+    wait_gets(&stub, OLDER, 1).await;
+    settle().await;
+    settle().await;
+    assert_eq!(
+        sentences(&m.host),
+        ["said t1", "said t2", "said t3"],
+        "{:?}",
+        stub.requests()
+    );
+    assert!(
+        find(&m.host, ".assist__older").is_none(),
+        "{}",
+        text(&m.host)
+    );
+    let focused = web_sys::window()
+        .unwrap()
+        .document()
+        .unwrap()
+        .active_element()
+        .unwrap();
+    assert!(
+        focused.class_list().contains("assist__turn")
+            && focused.text_content().unwrap().contains("said t1"),
+        "focus on {}",
+        focused.outer_html()
+    );
+}
+
+#[wasm_bindgen_test]
+async fn no_button_without_more() {
+    let stub = FetchStub::install();
+    let (t2, t3) = (said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], false));
+    let m = mount();
+    wait_for(&m.host, ".assist__said").await;
+    settle().await;
+    assert!(
+        find(&m.host, ".assist__older").is_none(),
+        "{}",
+        text(&m.host)
+    );
+}
+
+#[wasm_bindgen_test]
+async fn a_pending_load_disables_the_button() {
+    let stub = FetchStub::install();
+    let (t2, t3) = (said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    stub.hang("GET", OLDER);
+    let m = mount();
+    let button = wait_for(&m.host, ".assist__older").await;
+    button.click();
+    wait_gets(&stub, OLDER, 1).await;
+    settle().await;
+    let button = find(&m.host, ".assist__older").expect("still shown while loading");
+    // Not `disabled`, which would drop the keyboard focus: the click does nothing instead.
+    assert_eq!(
+        button.get_attribute("aria-disabled").as_deref(),
+        Some("true"),
+        "{}",
+        m.host.inner_html()
+    );
+    assert!(!button.has_attribute("disabled"));
+    button.click();
+    settle().await;
+    settle().await;
+    assert_eq!(gets(&stub, OLDER), 1, "{:?}", stub.requests());
+}
+
+#[wasm_bindgen_test]
+async fn a_new_turn_keeps_the_older_turns() {
+    let stub = FetchStub::install();
+    let (t1, t2, t3, t4) = (
+        said("t1", 1_000),
+        said("t2", 2_000),
+        said("t3", 3_000),
+        said("t4", 4_000),
+    );
+    stub.reply("GET", TURNS, 200, &page(&[t3.clone(), t2.clone()], true));
+    stub.reply("GET", OLDER, 200, &page(&[t1], false));
+    let m = mount();
+    wait_for(&m.host, ".assist__older").await.click();
+    wait_gets(&stub, OLDER, 1).await;
+    settle().await;
+    settle().await;
+    assert_eq!(sentences(&m.host), ["said t1", "said t2", "said t3"]);
+    // A sentence is answered, and the hub's `AssistTurnAdded` makes the page reload the newest
+    // page, which now has more older turns behind it than it shows.
+    stub.reply("POST", "/api/v1/assist", 200, &t4.to_string());
+    stub.reply("GET", TURNS, 200, &page(&[t4, t3, t2], true));
+    send(&m.host, "said t4");
+    wait_for(&m.host, ".assist__turn:nth-child(4)").await;
+    m.house.assist_rev.update(|r| *r += 1);
+    wait_gets(&stub, TURNS, 2).await;
+    settle().await;
+    settle().await;
+    assert_eq!(
+        sentences(&m.host),
+        ["said t1", "said t2", "said t3", "said t4"],
+        "{:?}",
+        stub.requests()
+    );
+    assert!(
+        find(&m.host, ".assist__older").is_none(),
+        "{}",
+        text(&m.host)
+    );
+}
+
+#[wasm_bindgen_test]
+async fn leaving_during_an_older_load_does_not_panic() {
+    let stub = FetchStub::install();
+    let (t1, t2, t3) = (said("t1", 1_000), said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    // Answers once the chat is gone.
+    stub.reply_after("GET", OLDER, 200, &page(&[t1], false), 200);
+    // A panic in the page's task never reaches the test: it surfaces as an uncaught error.
+    let errors = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let seen = errors.clone();
+    let on_error = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+        move |ev: web_sys::Event| {
+            let message = js_sys::Reflect::get(&ev, &"message".into())
+                .ok()
+                .and_then(|m| m.as_string())
+                .unwrap_or_default();
+            seen.borrow_mut().push(message);
+        },
+    );
+    let window = web_sys::window().unwrap();
+    window
+        .add_event_listener_with_callback("error", on_error.as_ref().unchecked_ref())
+        .unwrap();
+    let m = mount();
+    wait_for(&m.host, ".assist__older").await.click();
+    wait_gets(&stub, OLDER, 1).await;
+    let host = m.host.clone();
+    drop(m);
+    gloo_timers::future::TimeoutFuture::new(300).await;
+    settle().await;
+    settle().await;
+    window
+        .remove_event_listener_with_callback("error", on_error.as_ref().unchecked_ref())
+        .unwrap();
+    assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+    assert!(
+        find(&host, ".assist__turn").is_none(),
+        "{}",
+        host.inner_html()
+    );
+}
+
+#[wasm_bindgen_test]
+async fn a_memory_page_after_a_kept_one_is_a_failed_load() {
+    let stub = FetchStub::install();
+    let (t1, t2, t3) = (said("t1", 1_000), said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    // The database did not answer: the hub fell back to its memory, which ends early.
+    stub.reply(
+        "GET",
+        OLDER,
+        200,
+        &json!({ "turns": [t1], "kept": false, "more": false }).to_string(),
+    );
+    let m = mount();
+    wait_for(&m.host, ".assist__older").await.click();
+    wait_gets(&stub, OLDER, 1).await;
+    settle().await;
+    settle().await;
+    assert_eq!(sentences(&m.host), ["said t2", "said t3"]);
+    let button = find(&m.host, ".assist__older").expect("kept for another try");
+    assert_ne!(
+        button.get_attribute("aria-disabled").as_deref(),
+        Some("true")
+    );
+    let said: Vec<String> = m
+        .toasts
+        .0
+        .get_untracked()
+        .into_iter()
+        .map(|t| t.text)
+        .collect();
+    assert!(
+        said.iter()
+            .any(|t| t.starts_with("The hub did not answer.")),
+        "{said:?}"
+    );
+}
+
+/// Removes the clear mark when the test ends, passed or not.
+struct ForgetClear;
+
+impl Drop for ForgetClear {
+    fn drop(&mut self) {
+        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = s.remove_item("nidoo.assist.cleared");
+        }
+    }
+}
+
+#[wasm_bindgen_test]
+async fn a_clear_inside_the_newest_page_hides_the_button() {
+    let stub = FetchStub::install();
+    let (t2, t3) = (said("t2", 2_000), said("t3", 3_000));
+    stub.reply("GET", TURNS, 200, &page(&[t3, t2], true));
+    let _forget = ForgetClear;
+    web_sys::window()
+        .unwrap()
+        .local_storage()
+        .unwrap()
+        .unwrap()
+        .set_item("nidoo.assist.cleared", r#"{"id":"t2","at":2000}"#)
+        .unwrap();
+    let m = mount();
+    wait_for(&m.host, ".assist__said").await;
+    settle().await;
+    // Everything older than t3 was cleared in this browser: nothing older to offer.
+    assert_eq!(sentences(&m.host), ["said t3"]);
+    assert!(
+        find(&m.host, ".assist__older").is_none(),
+        "{}",
+        text(&m.host)
+    );
 }

@@ -754,20 +754,29 @@ impl Hub {
         }
     }
 
-    /// Up to `limit` recent turns, newest first: from the database when it answers
-    /// (`kept`), else from the memory log.
-    pub async fn assist_turns(&self, limit: usize) -> AssistTurns {
+    /// Up to `limit` turns, newest first, older than turn `before` when given: from the
+    /// database when it answers (`kept`), else from the memory log. `more` says older turns
+    /// exist.
+    pub async fn assist_turns(&self, limit: usize, before: Option<&str>) -> AssistTurns {
         if let Some(db) = self.assist_db() {
             let wanted = i64::try_from(limit).unwrap_or(i64::MAX);
-            match timeout(DB_TIMEOUT, db.assist_turns(wanted)).await {
-                Ok(Ok(turns)) => return AssistTurns { turns, kept: true },
+            match timeout(DB_TIMEOUT, db.assist_turns(wanted, before)).await {
+                Ok(Ok((turns, more))) => {
+                    return AssistTurns {
+                        turns,
+                        kept: true,
+                        more,
+                    };
+                }
                 Ok(Err(error)) => tracing::warn!(%error, "could not read the assistant turns"),
                 Err(_) => tracing::warn!("reading the assistant turns timed out"),
             }
         }
+        let (turns, more) = self.assist.turns().page(limit, before);
         AssistTurns {
-            turns: self.assist.turns().newest(limit),
+            turns,
             kept: false,
+            more,
         }
     }
 

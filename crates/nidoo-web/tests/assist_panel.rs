@@ -127,12 +127,14 @@ async fn escape_closes_the_panel_and_focuses_the_button() {
     assert!(focused.class_list().contains("assist-fab"));
 }
 
-/// The turns list as the stylesheet makes it in the panel: a short box that scrolls.
+/// The conversation as the stylesheet makes it in the panel: a short box that scrolls, holding
+/// the older-turns button and the turns.
 fn scrolling_turns() -> web_sys::Element {
     let document = web_sys::window().unwrap().document().unwrap();
     let style = document.create_element("style").unwrap();
     style.set_text_content(Some(
-        ".assist-panel .assist__turns{display:block;height:120px;overflow-y:auto;margin:0;padding:0}\
+        ".assist-panel .assist__scroll{display:block;height:120px;overflow-y:auto}\
+         .assist-panel .assist__turns{display:block;margin:0;padding:0}\
          .assist-panel .assist__turn{display:block;height:60px}",
     ));
     document.head().unwrap().append_child(&style).unwrap();
@@ -154,7 +156,7 @@ async fn the_newest_turn_is_scrolled_into_view() {
     wait_for(&m.host, ".assist-fab").await.click();
     wait_for(&m.host, ".assist-panel .assist__turn").await;
     gloo_timers::future::TimeoutFuture::new(100).await;
-    let turns = find(&m.host, ".assist-panel .assist__turns").unwrap();
+    let turns = find(&m.host, ".assist-panel .assist__scroll").unwrap();
     // Opening shows the end of the conversation.
     assert!(turns.scroll_top() > 0, "on open: {}", turns.scroll_top());
 
@@ -184,4 +186,59 @@ async fn the_newest_turn_is_scrolled_into_view() {
     );
     style.remove();
     let _ = storage().remove_item("nidoo.assist.history");
+}
+
+#[wasm_bindgen_test]
+async fn older_turns_go_above_without_moving_the_view() {
+    let style = scrolling_turns();
+    let stub = FetchStub::install();
+    // Newest first, as the hub sends them: n6 is the newest, n1 the oldest shown.
+    let newest: Vec<Value> = (1..=6)
+        .rev()
+        .map(|i| turn(&format!("n{i}"), "acted", "C'est fait.", Value::Null))
+        .collect();
+    let older: Vec<Value> = (1..=3)
+        .rev()
+        .map(|i| turn(&format!("o{i}"), "acted", "C'est fait.", Value::Null))
+        .collect();
+    let list = serde_json::json!({ "turns": newest, "kept": true, "more": true });
+    stub.reply("GET", TURNS, 200, &list.to_string());
+    let page = serde_json::json!({ "turns": older, "kept": true, "more": false });
+    let url = "/api/v1/assist/turns?limit=50&before=n1&";
+    stub.reply("GET", url, 200, &page.to_string());
+    let m = mount_shell("/");
+    wait_for(&m.host, ".assist-fab").await.click();
+    let button = wait_for(&m.host, ".assist-panel .assist__older").await;
+    gloo_timers::future::TimeoutFuture::new(100).await;
+    // In the panel the button scrolls with the turns, at the top of the conversation.
+    let scroller = find(&m.host, ".assist-panel .assist__scroll").unwrap();
+    assert!(
+        button
+            .parent_element()
+            .is_some_and(|p| p.class_list().contains("assist__scroll")),
+        "{}",
+        scroller.outer_html()
+    );
+    assert!(
+        scroller.scroll_top() > 0,
+        "on open: {}",
+        scroller.scroll_top()
+    );
+    let last = all(&m.host, ".assist-panel .assist__turn").pop().unwrap();
+    let before = last.get_bounding_client_rect().top();
+    button.click();
+    for _ in 0..80 {
+        if all(&m.host, ".assist-panel .assist__turn").len() == 9 {
+            break;
+        }
+        gloo_timers::future::TimeoutFuture::new(25).await;
+    }
+    gloo_timers::future::TimeoutFuture::new(100).await;
+    assert_eq!(all(&m.host, ".assist-panel .assist__turn").len(), 9);
+    let after = last.get_bounding_client_rect().top();
+    assert!(
+        (after - before).abs() <= 1.0,
+        "the turn in view moved from {before} to {after}"
+    );
+    style.remove();
 }

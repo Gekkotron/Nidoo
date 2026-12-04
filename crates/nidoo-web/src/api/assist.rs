@@ -12,9 +12,13 @@ pub async fn post_assist(req: &AssistRequest) -> Result<AssistTurn, ApiError> {
     read_json(response).await
 }
 
-/// The recent turns, newest first, and whether the hub keeps them.
-pub async fn get_turns(limit: u32) -> Result<AssistTurns, ApiError> {
-    let url = format!("/api/v1/assist/turns?limit={limit}");
+/// The recent turns, newest first, and whether the hub keeps them. With `before`, the page of
+/// turns older than that turn id.
+pub async fn get_turns(limit: u32, before: Option<&str>) -> Result<AssistTurns, ApiError> {
+    let mut url = format!("/api/v1/assist/turns?limit={limit}");
+    if let Some(id) = before {
+        url.push_str(&format!("&before={}", encode_id(id)));
+    }
     let response = check(Request::get(&url).build(), None).await?;
     read_json(response).await
 }
