@@ -1,9 +1,10 @@
 //! `GET`/`PUT /api/v1/settings/{section}` and the Solcast and Frigate connection tests.
 //!
-//! A `PUT` is Run or Repair mode only (in repair only the edited section's problems block it). It builds the candidate sections, checks them the way the boot
-//! will (`assemble` then `validate_all`), saves them to the database, then to the cache, and
-//! restarts the hub so every service picks the change up. No body, log line or error from here
-//! carries a secret: reads show `{"set": bool}` and failures use fixed text.
+//! A `PUT` is Run or Repair mode only (in repair only the edited section's problems block it).
+//! It builds the candidate sections, checks them the way the boot will (`assemble` then
+//! `validate_all`), saves them to the database, then to the cache, and restarts the hub so every
+//! service picks the change up. No body, log line or error from here carries a secret: reads
+//! show `{"set": bool}` and failures use fixed text.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;

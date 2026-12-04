@@ -32,10 +32,11 @@ use crate::weather::open_meteo::{self, Endpoints};
 
 pub(crate) const RESTART_DELAY: Duration = Duration::from_millis(500);
 const GEOCODE_LIMIT: u8 = 5;
-/// Where the compose file's own broker and database listen (host networking).
-/// The section tag of the setup writes (only checked in Run mode, where the tag is unused).
+/// The `409` message of a setup write in repair mode.
 pub(super) const REPAIR_REFUSAL: &str = "fix the settings listed first";
+/// The section tag of the setup writes (only checked in Run mode, where the tag is unused).
 const SETUP: &str = "setup";
+/// Where the compose file's own broker and database listen (host networking).
 const BUNDLED_HOST: &str = "localhost";
 const BUNDLED_MQTT_PORT: u16 = 1883;
 const BUNDLED_DB_PORT: u16 = 5432;
