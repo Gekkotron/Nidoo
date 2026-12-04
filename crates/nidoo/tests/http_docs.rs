@@ -151,7 +151,9 @@ fn is_section_row(code: &Routes, (method, path): &(String, String)) -> bool {
     let Some(name) = path.strip_prefix("/api/v1/settings/") else {
         return false;
     };
-    !name.contains('/')
+    // The names the generic handler accepts (`setup::sections::SECTION_KEYS`, see
+    // `setup/settings.rs`), so a removed section's row fails the test.
+    nidoo::setup::sections::SECTION_KEYS.contains(&name)
         && code.contains(&(method.clone(), "/api/v1/settings/{section}".to_string()))
 }
 
