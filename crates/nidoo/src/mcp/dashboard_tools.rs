@@ -70,8 +70,11 @@ impl NidooMcp {
     ) -> ToolResult<Reordered> {
         log_write("reorder_dashboards", &params);
         self.hub.reorder_dashboards(&params.order).await?;
-        Ok(Json(Reordered {
-            order: params.order,
-        }))
+        let order = params
+            .order
+            .into_iter()
+            .filter(|id| id != nidoo_api::HOUSE_ID)
+            .collect();
+        Ok(Json(Reordered { order }))
     }
 }

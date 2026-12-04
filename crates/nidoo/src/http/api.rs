@@ -25,7 +25,7 @@ use nidoo_api::{
 };
 use nidoo_climate::doc::{HouseSettings, Rules, ZoneSettings};
 use nidoo_climate::view::{ClimateView, DecisionLog, LearnStatus, OverrideRequest, RoomEcoRequest};
-use nidoo_core::flow::{Flow, Schedule};
+use nidoo_core::flow::Flow;
 use nidoo_core::model::{AreasDocument, Command};
 use serde::Serialize;
 
@@ -877,24 +877,17 @@ async fn schedule_preview(
     State(hub): HubState,
     Query(query): Query<ScheduleQuery>,
 ) -> Result<Json<SchedulePreview>, HttpError> {
-    let schedule = Schedule::parse(&query.cron).map_err(|err| HttpError {
+    let preview = crate::flows::schedule::preview_schedule(
+        hub.zone(),
+        &query.cron,
+        query.count,
+        chrono::Utc::now(),
+    )
+    .map_err(|err| HttpError {
         status: StatusCode::UNPROCESSABLE_ENTITY,
         error: err.to_string(),
     })?;
-    let zone = hub.zone();
-    let mut at = chrono::Utc::now().with_timezone(&zone);
-    let mut next = Vec::new();
-    for _ in 0..query.count.unwrap_or(3).clamp(1, 10) {
-        let Some(tick) = schedule.next_after(&at) else {
-            break;
-        };
-        next.push(tick.to_rfc3339());
-        at = tick;
-    }
-    Ok(Json(SchedulePreview {
-        timezone: zone.name().to_owned(),
-        next,
-    }))
+    Ok(Json(preview))
 }
 
 /// The stored groups (`200`); `503` while `[groups] enabled` is false.

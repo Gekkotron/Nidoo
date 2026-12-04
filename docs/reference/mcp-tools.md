@@ -58,6 +58,7 @@ See [Flow nodes](flow-nodes.md) for the document format.
 | `delete_flow` | Removes a flow, valid or not. Args: `id`. |
 | `set_flow_enabled` | Turns a flow on or off without touching its definition. Args: `id`, `enabled`. |
 | `run_flow` | Starts a manual run and returns the run as it starts. Refused when the flow is disabled, invalid or already running, except that a card press (`node`) on a `restart` flow replaces the active run instead. Args: `id`, optional `node` (the id of a `trigger.manual` card to start from; the run carries its value, and a card that is not a manual trigger of the flow is refused). |
+| `preview_schedule` | The next ticks of a 5-field cron expression read in the house time zone, for checking a `trigger.schedule` card while writing a flow. Args: `cron`, optional `count` (3 by default, 1 to 10). Returns `{timezone, next}`, the ticks as RFC 3339. A bad expression is answered as `bad_request: <reason>`. Read-only. |
 | `list_flow_labels` | The label catalog (`labels` with `id`, `name`, `color`, `choice`; `choices` with `id`, `name`, `current`) and `counts`, how many flows carry each label. Read-only. |
 | `edit_flow_labels` | One catalog edit, `op` plus its fields: `create_label` (`name`, optional `choice`), `create_choice` (`name`), `rename_label`, `recolor_label`, `move_label`, `rename_choice`, `delete_label` (removed from every flow carrying it) or `delete_choice` (its labels stay). No edit switches flows. Returns the catalog as `list_flow_labels` does. A flow's labels are set with `set_flow` (its `labels` field). |
 | `switch_flow_label` | Switches a label. Args: `label`, `action` (`pick` for a label in a choice of at least two labels: its flows on, the choice's other labels' flows off, and it becomes the current label; `on` / `off`: every flow carrying it). Returns `{label, action, enabled, disabled, skipped}`: the flows turned on and off and the ones it could not switch. |
@@ -179,6 +180,13 @@ The native alarm (optional, off by default). Its settings are a whole document a
 | `alarm_status` | The settings (`enabled`, delays, sensors, sirens, remotes, presence), the panel state (`disarmed`, `arming`, `armed_away`, `armed_home`, `armed_night`, `pending`, `triggered`), its mode and source, `deadline`, `cause`, `open_at_arm`, any refused settings and the run-time warnings. |
 | `set_alarm_settings` | Replaces the settings document. Read them with `alarm_status` first and send the whole document back. A refusal names the reason and the previous document is kept. Args: `settings`. |
 
+## Assistant
+
+| Tool | What it does |
+| --- | --- |
+| `list_assist_turns` | The recent assistant turns, newest first. Args: optional `limit` (50 by default, 200 at most), optional `before` (a turn id: only older turns; empty means absent). Returns `{turns, kept, more}`. `more` says older turns exist: page back with `before` set to the oldest id shown. `kept: false` means only the hub's memory holds them. Read-only. |
+| `mark_assist_wrong` | Marks a turn as wrongly understood. Args: `id`. Returns `{id}`. Refused when the id is unknown. |
+
 ## Count
 
-Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs` and two in `alarm_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 = 63.
+Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs` two in `alarm_tools.rs` and three in `assist_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 + 3 = 66.

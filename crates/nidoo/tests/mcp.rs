@@ -74,6 +74,9 @@ const EXPECTED_TOOLS: &[&str] = &[
     "set_dashboard",
     "delete_dashboard",
     "reorder_dashboards",
+    "list_assist_turns",
+    "mark_assist_wrong",
+    "preview_schedule",
     "get_history",
     "get_grid_day",
     "send_notification",
@@ -1277,6 +1280,96 @@ async fn mcp_dashboard_refusals() {
     let got = call(&client, "get_dashboard", json!({ "id": "nope" })).await;
     assert_eq!(got.is_error, Some(true));
     assert!(text_of(&got).contains("nope"), "{}", text_of(&got));
+
+    json_of(
+        "set_dashboard",
+        &call(
+            &client,
+            "set_dashboard",
+            json!({ "dashboard": dashboard_spec("kitchen", 1) }),
+        )
+        .await,
+    );
+    let order = call(&client, "reorder_dashboards", json!({ "order": ["house"] })).await;
+    assert_eq!(order.is_error, Some(true));
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_preview_schedule() {
+    let server = Server::start().await;
+    let client = server.client().await;
+
+    let ok = json_of(
+        "preview_schedule",
+        &call(
+            &client,
+            "preview_schedule",
+            json!({ "cron": "*/15 * * * *", "count": 2 }),
+        )
+        .await,
+    );
+    assert_eq!(ok["next"].as_array().expect("next").len(), 2);
+    assert!(!ok["timezone"].as_str().expect("timezone").is_empty());
+
+    let bad = call(&client, "preview_schedule", json!({ "cron": "bad" })).await;
+    assert_eq!(bad.is_error, Some(true));
+    assert!(
+        text_of(&bad).starts_with("bad_request:"),
+        "{}",
+        text_of(&bad)
+    );
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn mcp_assist_turns() {
+    let server = Server::start().await;
+    let client = server.client().await;
+
+    let turn = server
+        .hub
+        .assist(nidoo_assist::view::AssistRequest {
+            client: "page-1".into(),
+            text: Some("allume la lumière du salon".into()),
+            reply: None,
+            simulate: false,
+            lang: None,
+        })
+        .await
+        .expect("assist");
+
+    let list = json_of(
+        "list_assist_turns",
+        &call(&client, "list_assist_turns", json!({})).await,
+    );
+    assert_eq!(list["turns"].as_array().expect("turns").len(), 1);
+    assert_eq!(list["turns"][0]["id"], turn.id.as_str());
+    assert_eq!(list["turns"][0]["wrong"], false);
+    assert_eq!(list["more"], false);
+
+    let empty_before = json_of(
+        "list_assist_turns",
+        &call(&client, "list_assist_turns", json!({ "before": "" })).await,
+    );
+    assert_eq!(empty_before["turns"].as_array().expect("turns").len(), 1);
+
+    let marked = json_of(
+        "mark_assist_wrong",
+        &call(&client, "mark_assist_wrong", json!({ "id": turn.id })).await,
+    );
+    assert_eq!(marked, json!({ "id": turn.id }));
+    let list = json_of(
+        "list_assist_turns",
+        &call(&client, "list_assist_turns", json!({})).await,
+    );
+    assert_eq!(list["turns"][0]["wrong"], true);
+
+    let unknown = call(&client, "mark_assist_wrong", json!({ "id": "nope" })).await;
+    assert_eq!(unknown.is_error, Some(true));
+    assert!(text_of(&unknown).contains("nope"), "{}", text_of(&unknown));
 
     client.cancel().await.expect("close");
 }

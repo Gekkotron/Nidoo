@@ -69,10 +69,54 @@ pub(crate) fn rearm(
     schedule.next_after(&previous.max(now))
 }
 
+/// The next ticks of `cron` read in `zone`, as RFC 3339: `count` of them (default 3, clamped
+/// to 1..=10). `now` is a parameter so the result is testable.
+pub fn preview_schedule(
+    zone: Tz,
+    cron: &str,
+    count: Option<usize>,
+    now: DateTime<Utc>,
+) -> Result<nidoo_api::SchedulePreview, nidoo_core::flow::ScheduleError> {
+    let schedule = Schedule::parse(cron)?;
+    let mut at = now.with_timezone(&zone);
+    let mut next = Vec::new();
+    for _ in 0..count.unwrap_or(3).clamp(1, 10) {
+        let Some(tick) = schedule.next_after(&at) else {
+            break;
+        };
+        next.push(tick.to_rfc3339());
+        at = tick;
+    }
+    Ok(nidoo_api::SchedulePreview {
+        timezone: zone.name().to_owned(),
+        next,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn preview_counts_default_and_clamp() {
+        let now = Utc.with_ymd_and_hms(2026, 1, 10, 12, 0, 0).unwrap();
+        let run = |count| {
+            preview_schedule(chrono_tz::Europe::Paris, "0 7 * * *", count, now).expect("preview")
+        };
+        assert_eq!(run(None).next.len(), 3);
+        assert_eq!(run(Some(0)).next.len(), 1);
+        let ten = run(Some(50));
+        assert_eq!(ten.next.len(), 10);
+        assert!(ten.next[0].ends_with("T07:00:00+01:00"), "{}", ten.next[0]);
+        assert_eq!(ten.timezone, "Europe/Paris");
+    }
+
+    #[test]
+    fn preview_rejects_bad_cron() {
+        let now = Utc.with_ymd_and_hms(2026, 1, 10, 12, 0, 0).unwrap();
+        assert!(preview_schedule(chrono_tz::Europe::Paris, "not a cron", None, now).is_err());
+    }
 
     fn paris(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Tz> {
         chrono_tz::Europe::Paris
