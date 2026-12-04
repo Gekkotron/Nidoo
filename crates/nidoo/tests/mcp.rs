@@ -30,7 +30,7 @@ const LINKQUALITY_FIXTURE: &str = "discovery/sensor__0x847127fffe24e322__linkqua
 const LINKQUALITY_ID: &str = "0x847127fffe24e322_linkquality_zigbee2mqtt";
 const LINKQUALITY_TOPIC: &str = "nidoo/sensor/0x847127fffe24e322/linkquality/config";
 
-const EXPECTED_TOOLS: &[&str] = &[
+pub(crate) const EXPECTED_TOOLS: &[&str] = &[
     "bridge_info",
     "system_status",
     "supervisor_status",
