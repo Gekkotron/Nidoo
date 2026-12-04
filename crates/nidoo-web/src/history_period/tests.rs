@@ -291,3 +291,31 @@ fn out_of_range_or_unpadded_dates_are_ignored() {
     let _ = span_of(Unit::Week, d(2000, 1, 1));
     let _ = span_of(Unit::Week, d(2100, 12, 31));
 }
+
+#[test]
+fn period_query_carries_only_the_period_keys() {
+    assert_eq!(period_query(&state(Unit::Hour6, None)), "period=6h");
+    assert_eq!(
+        period_query(&state(Unit::Day, Some(d(2026, 12, 4)))),
+        "period=day&at=2026-12-04"
+    );
+    let mut custom = state(Unit::Custom, None);
+    custom.custom = Some(sp(d(2026, 1, 2), d(2026, 1, 9)));
+    custom.vs = Some(1);
+    custom.show = Some("x".into());
+    assert_eq!(
+        period_query(&custom),
+        "period=custom&from=2026-01-02&to=2026-01-09"
+    );
+}
+
+#[test]
+fn state_path_keeps_its_shape_around_period_query() {
+    let mut s = state(Unit::Day, Some(d(2026, 12, 4)));
+    s.vs = Some(2);
+    s.show = Some("a b".into());
+    assert_eq!(
+        state_path("sensor 1", &s),
+        "/history/sensor%201?period=day&at=2026-12-04&vs=2&show=a%20b"
+    );
+}

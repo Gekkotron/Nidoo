@@ -11,6 +11,7 @@ pub enum Section {
     Groups,
     Ambiances,
     Energy,
+    History,
     Security,
     WakeUp,
     Climate,
@@ -74,11 +75,14 @@ fn percent_decode(segment: &str) -> String {
     String::from_utf8(bytes).unwrap_or_else(|_| segment.to_owned())
 }
 
+/// An entity's own page or its history: not the bare `/history` overlay page.
 fn is_detail_page(path: &str) -> bool {
-    matches!(
-        segments(path).first().map(String::as_str),
-        Some("entity" | "history")
-    )
+    let seg = segments(path);
+    match seg.first().map(String::as_str) {
+        Some("entity") => true,
+        Some("history") => seg.len() > 1,
+        _ => false,
+    }
 }
 
 /// The sidebar entry to highlight. Entity and history pages inherit the section of the page the
@@ -101,6 +105,7 @@ pub fn section_for(path: &str, back: &[String]) -> Section {
         ["search", ..] => Section::Overview,
         ["assistant", ..] => Section::Assistant,
         ["settings", ..] | ["devices", ..] => Section::Settings,
+        ["history"] => Section::History,
         ["entity", ..] | ["history", ..] => back
             .iter()
             .rev()
@@ -191,6 +196,7 @@ pub fn crumbs(path: &str, lang: Lang, name_of: impl Fn(Lookup) -> Option<String>
         }
         ["devices", ..] => push(t(Key::Devices), String::new()),
         ["entity", id, ..] => push(named(Lookup::Entity(id), id), String::new()),
+        ["history"] => push(t(Key::History), String::new()),
         ["history", id, ..] => {
             push(named(Lookup::Entity(id), id), format!("/entity/{id}"));
             push(t(Key::History), String::new());

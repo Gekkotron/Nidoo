@@ -34,6 +34,7 @@ use crate::screens::group_sheet_v2::GroupSheetV2Screen;
 use crate::screens::group_wizard::GroupWizardScreen;
 use crate::screens::groups::GroupsScreen;
 use crate::screens::history_detail::HistoryDetailScreen;
+use crate::screens::history_overlay::HistoryOverlayScreen;
 use crate::screens::room::RoomScreen;
 use crate::screens::search::SearchScreen;
 use crate::screens::security::SecurityScreen;
@@ -217,6 +218,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("/dashboards/:id") view=DashboardScreen />
                     <Route path=path!("/rooms/:id") view=RoomScreen />
                     <Route path=path!("/entity/:id") view=EntitySheetScreen />
+                    <Route path=path!("/history") view=HistoryOverlayScreen />
                     <Route path=path!("/history/:id") view=HistoryDetailScreen />
                     <Route path=path!("/group/:id") view=GroupSheetV2Screen />
                     <Route path=path!("/energy") view=EnergyScreen />

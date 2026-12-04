@@ -20,6 +20,18 @@ Every entity sheet has a **View history →** link to `/history/<id>`, a full-sc
 
 Under the range chips, a row of value chips lists everything the entity reports: a vacuum's Activité, Batterie and Vitesse d'aspiration, a light's brightness and colour temperature, a thermostat's target, fan mode and action. Tap a chip to show or hide that value on the one chart; the choice is kept in the URL as `?show=`. At most one number and one word are shown at a time, so a new pick of the same kind replaces the old one. A vacuum opens on Activité and Batterie. A number draws a line you can hover. A word draws shaded periods behind the line, one colour per value: the value held longest (a vacuum's "À la base") stays unshaded and the others (Nettoyage, Retour…) stand out, even a few seconds long. A legend under the chart names each value, and hovering shows the time, the number and the word in force. A word picked alone fills the chart with its periods. An entity with a single value shows no chips. The values read the states already recorded, so they cover the past too.
 
+### Compare several sensors
+
+**History** (`/history`) draws up to 8 entities on one time axis, so you can see how they move together. Open it from **History** in the sidebar, under Home after Energy, or from **Compare with other sensors** on an entity's history page. That opens it with the entity already picked and the same period.
+
+Pick the entities with the picker. Each one becomes a chip, and its ✕ removes it. The period bar is the one of the single page (1 h, 6 h, day, week, month, year, custom, ‹ and ›, **back to now**), without comparing with another year.
+
+The chart has one panel per unit, stacked on the same time axis: °C together, W together, % together, and so on. Lights, switches and binary sensors share one on/off panel, and numbers without a unit share one panel. Each entity has its own colour, shown in its panel's key. A climate entity is drawn by its current temperature. Energy counters (kWh) are not offered; pick their power sensor instead. Text-only entities are not offered either.
+
+Hover or touch any panel to get one line across all the panels, with a tooltip giving each value at that time.
+
+The address keeps the picked entities and the period, so you can bookmark or share it. For example, to see why the living room warms at night, pick the living-room thermometer, its air conditioner and the AC power meter, and set the period to the night.
+
 ## Retention
 
 Nothing is deleted by age, except the [system health](system-health.md) sensors (`system_*`) and the hub's restart log, which are kept 90 days. The rest of the history is kept as long as you keep the database.

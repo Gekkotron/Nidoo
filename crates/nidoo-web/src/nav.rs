@@ -253,6 +253,13 @@ mod tests {
     }
 
     #[test]
+    fn the_overlay_page_is_not_an_entity_child() {
+        assert_eq!(parent_of("/history?period=6h&id=a"), "/");
+        assert_eq!(parent_of("/history"), "/");
+        assert_eq!(parent_of("/history/lamp?period=6h"), "/entity/lamp");
+    }
+
+    #[test]
     fn a_page_opened_first_goes_to_its_parent() {
         assert_eq!(back_target(&walk(&["/history/lamp"])), "/entity/lamp");
         assert_eq!(back_target(&walk(&["/alerts/a1"])), "/alerts");

@@ -212,3 +212,30 @@ fn encoded_room_ids() {
     // A stray "%" that is no escape stays as typed.
     assert_eq!(section_for("/rooms/50%", &[]), Section::Room("50%".into()));
 }
+
+#[test]
+fn history_overlay_route() {
+    assert_eq!(section_for("/history", &[]), Section::History);
+    assert_eq!(
+        section_for("/history?period=6h&id=a", &[]),
+        Section::History
+    );
+    let back = vec!["/rooms/r1".to_string(), "/history/light.a".to_string()];
+    assert_eq!(
+        section_for("/history/light.a", &back),
+        Section::Room("r1".into())
+    );
+    assert!(is_detail_page("/entity/light.a"));
+    assert!(is_detail_page("/history/light.a"));
+    assert!(!is_detail_page("/history"));
+    assert!(!is_detail_page("/history?id=a"));
+    // The overlay page is a section, so a sheet opened from it inherits it.
+    let back = vec![
+        "/history?period=6h".to_string(),
+        "/entity/light.a".to_string(),
+    ];
+    assert_eq!(section_for("/entity/light.a", &back), Section::History);
+    let c = crumbs("/history", Lang::En, names);
+    assert_eq!(labels(&c), ["My home", "History"]);
+    assert_eq!(c[1].href, None);
+}
