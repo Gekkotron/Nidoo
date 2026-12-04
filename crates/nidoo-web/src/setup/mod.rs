@@ -229,6 +229,7 @@ mod tests {
             database: None,
             restarting: false,
             restore_pending: false,
+            problems: Vec::new(),
         }
     }
 

@@ -1,6 +1,6 @@
 //! `GET`/`PUT /api/v1/settings/{section}` and the Solcast and Frigate connection tests.
 //!
-//! A `PUT` is Run mode only. It builds the candidate sections, checks them the way the boot
+//! A `PUT` is Run or Repair mode only (in repair only the edited section's problems block it). It builds the candidate sections, checks them the way the boot
 //! will (`assemble` then `validate_all`), saves them to the database, then to the cache, and
 //! restarts the hub so every service picks the change up. No body, log line or error from here
 //! carries a secret: reads show `{"set": bool}` and failures use fixed text.
@@ -295,6 +295,38 @@ pub(super) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), Vec<
     assemble(file, sections).validate_all()
 }
 
+/// The problems a save of `edited` must fix. In `Run` that is all of them: the hub restarts
+/// into the saved settings, so any problem would keep it from booting. In `Repair` the hub boots
+/// back into repair mode anyway, so only the problems of the section being edited block.
+pub(super) fn blocking(mode: Mode, edited: &str, problems: &[ConfigProblem]) -> Vec<ConfigProblem> {
+    problems
+        .iter()
+        .filter(|p| mode != Mode::Repair || p.section == edited)
+        .cloned()
+        .collect()
+}
+
+/// Whether a save of the `edited` section may go ahead, given the `problems` the saved
+/// settings still have: see [`blocking`].
+pub(super) fn accepts(mode: Mode, edited: &str, problems: &[ConfigProblem]) -> bool {
+    blocking(mode, edited, problems).is_empty()
+}
+
+/// [`check_boot`] as a save of `edited` sees it: the blocking problems, or `Ok`.
+pub(super) fn check_save(
+    mode: Mode,
+    edited: &str,
+    file: &HubFile,
+    sections: &Sections,
+) -> Result<(), Vec<ConfigProblem>> {
+    match check_boot(file, sections) {
+        Err(problems) if !accepts(mode, edited, &problems) => {
+            Err(blocking(mode, edited, &problems))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Replaces the `section` with `body`: validates, saves its row to the database and the
 /// whole settings to the cache, then schedules the restart. Returns `{"restarting": true}`.
 pub async fn write_section(
@@ -330,7 +362,8 @@ pub async fn write_section(
     let file = ctx.file.lock().await.clone();
     let mut next = held.clone();
     merge(section, body, &mut next, &file)?;
-    check_boot(&file, &next).map_err(|problems| unprocessable(&joined(&problems)))?;
+    check_save(ctx.mode, section, &file, &next)
+        .map_err(|problems| unprocessable(&joined(&problems)))?;
     // Only the edited row: the others in memory may be defaults the hub fell back to while
     // the database was down, and must not overwrite the stored ones.
     if let Err(error) = save_section(db, section, &next).await {
@@ -462,6 +495,54 @@ mod tests {
         );
         assert_eq!(project_id("{not json"), None);
         assert_eq!(project_id(r#"{"project_id":3}"#), None);
+    }
+
+    fn problem(section: &str) -> ConfigProblem {
+        ConfigProblem {
+            section: section.into(),
+            message: format!("[{section}] broken"),
+        }
+    }
+
+    #[test]
+    fn accepts_follows_the_mode_and_the_edited_section() {
+        let advanced_and_weather = [problem("advanced"), problem("weather")];
+        let location = [problem("location")];
+        // (mode, edited section, problems, accepted)
+        let cases: [(Mode, &str, &[ConfigProblem], bool); 10] = [
+            // Run: any problem refuses, whichever section is edited.
+            (Mode::Run, "weather", &[], true),
+            (Mode::Run, "weather", &advanced_and_weather, false),
+            (Mode::Run, "advanced", &advanced_and_weather, false),
+            // repair_save_fixing_its_section_restarts
+            (Mode::Repair, "weather", &[problem("advanced")], true),
+            // repair_save_of_a_clean_section_restarts_back_into_repair
+            (Mode::Repair, "climate", &advanced_and_weather, true),
+            // repair_save_leaving_its_own_problem_is_refused
+            (Mode::Repair, "advanced", &advanced_and_weather, false),
+            (Mode::Repair, "weather", &advanced_and_weather, false),
+            // repair_weather_save_ignores_the_location_problem
+            (Mode::Repair, "weather", &location, true),
+            // repair_location_put_is_checked
+            (Mode::Repair, "location", &location, false),
+            (Mode::Repair, "location", &advanced_and_weather, true),
+        ];
+        for (mode, edited, problems, want) in cases {
+            assert_eq!(
+                accepts(mode, edited, problems),
+                want,
+                "{mode:?} {edited} {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn blocking_keeps_only_the_problems_the_save_must_fix() {
+        let all = [problem("advanced"), problem("weather"), problem("advanced")];
+        assert_eq!(blocking(Mode::Run, "weather", &all).len(), 3);
+        let repair = blocking(Mode::Repair, "advanced", &all);
+        assert_eq!(repair.len(), 2);
+        assert!(repair.iter().all(|p| p.section == "advanced"));
     }
 
     #[tokio::test]

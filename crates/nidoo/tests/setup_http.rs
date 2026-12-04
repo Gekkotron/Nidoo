@@ -1847,3 +1847,157 @@ async fn setup_writes_are_refused_while_a_restore_runs() {
     assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
 }
+
+// ---- repair mode ------------------------------------------------------------------------
+
+fn problem(section: &str, message: &str) -> nidoo_api::ConfigProblem {
+    nidoo_api::ConfigProblem {
+        section: section.into(),
+        message: message.into(),
+    }
+}
+
+/// The two problems the repair tests serve: an alarm prefix and a weather refresh rate.
+fn repair_problems() -> Vec<nidoo_api::ConfigProblem> {
+    vec![
+        problem(
+            "advanced",
+            "[alarm] prefix must not contain the MQTT wildcards + or #",
+        ),
+        problem(
+            "weather",
+            "[weather] refresh_minutes is 5: it must be at least 10",
+        ),
+    ]
+}
+
+/// A repair-mode server over `file` and `sections`, reporting `problems`.
+async fn serve_repair(
+    file: HubFile,
+    sections: Sections,
+    problems: Vec<nidoo_api::ConfigProblem>,
+) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let ctx = Arc::new(
+        SetupCtx::new(
+            dir.path().to_path_buf(),
+            Mode::Repair,
+            file,
+            None,
+            sections,
+            RestartHook::Record(Arc::clone(&restarts)),
+        )
+        .with_problems(problems),
+    );
+    let app = setup_router_with(Arc::clone(&ctx), Endpoints::default());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(axum::serve(listener, app).into_future());
+    Server {
+        addr,
+        dir,
+        ctx,
+        restarts,
+        client: reqwest::Client::new(),
+    }
+}
+
+#[tokio::test]
+async fn status_in_repair_mode_lists_the_problems() {
+    let s = serve_repair(located(), Sections::default(), repair_problems()).await;
+    let (code, body) = s.get("").await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(body["mode"], "repair");
+    assert_eq!(
+        body["problems"],
+        json!([
+            {"section": "advanced",
+             "message": "[alarm] prefix must not contain the MQTT wildcards + or #"},
+            {"section": "weather",
+             "message": "[weather] refresh_minutes is 5: it must be at least 10"},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn status_outside_repair_mode_has_no_problems() {
+    let s = setup_server().await;
+    let (_, body) = s.get("").await;
+    assert_eq!(body["problems"], json!([]));
+}
+
+fn paris_json() -> Value {
+    json!({"city":"Paris","country":"FR","latitude":48.85,"longitude":2.35,
+        "timezone":"Europe/Paris"})
+}
+
+#[tokio::test]
+async fn repair_location_put_is_checked() {
+    let broken = HubFile {
+        location: serde_json::from_value(json!({"city":"Paris","country":"FR",
+            "latitude":95.0,"longitude":2.35,"timezone":"Europe/Paris"}))
+        .unwrap(),
+        ..HubFile::default()
+    };
+    let location_problem = problem("location", "[flows] latitude 95 is outside -90..=90");
+    let s = serve_repair(
+        broken.clone(),
+        Sections::default(),
+        vec![location_problem.clone()],
+    )
+    .await;
+    let (code, body) = s.put("/location", paris_json()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+    let saved = s.ctx.file.lock().await.location.clone().unwrap();
+    assert_eq!(saved.latitude, 48.85);
+
+    // Another section's problem does not hold the location back: it is only checked against
+    // the section "location".
+    let mut sections = Sections::default();
+    sections.solcast.enabled = true;
+    let s = serve_repair(broken, sections, vec![location_problem]).await;
+    let (code, body) = s.put("/location", paris_json()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn repair_location_put_out_of_range_is_refused() {
+    let s = serve_repair(located(), Sections::default(), vec![]).await;
+    let mut body = paris_json();
+    body["latitude"] = json!(95.0);
+    let (code, _) = s.put("/location", body).await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn repair_refuses_the_setup_writes() {
+    let s = serve_repair(located(), Sections::default(), repair_problems()).await;
+    let before = s.ctx.file.lock().await.clone();
+    let mqtt = json!({"host":"192.0.2.1","port":1883,"user":"u","password":"pw"});
+    let database = json!({"host":"192.0.2.1","port":5432,"database":"nidoo","user":"u",
+        "password":"pw"});
+    let refused = json!({"error": "fix the settings listed first"});
+    for (method, path, body) in [
+        (reqwest::Method::POST, "/test/mqtt", mqtt.clone()),
+        (reqwest::Method::PUT, "/mqtt", mqtt),
+        (reqwest::Method::POST, "/test/database", database.clone()),
+        (reqwest::Method::PUT, "/database", database),
+        (reqwest::Method::PUT, "/step", json!({"step": "mqtt"})),
+        (reqwest::Method::POST, "/finish", json!({})),
+        (reqwest::Method::PUT, "/restore", json!({"pending": true})),
+    ] {
+        let (code, resp) = s.send(method.clone(), path, body).await;
+        assert_eq!(code, StatusCode::CONFLICT, "{method} {path}");
+        assert_eq!(resp, refused, "{method} {path}");
+    }
+    let (code, resp) = mobile_get(&s, "/api/v1/setup/mobile-code", None).await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert_eq!(resp, refused);
+    assert!(s.ctx.file.lock().await.location == before.location);
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
+    assert!(s.hub_json().is_none());
+}
