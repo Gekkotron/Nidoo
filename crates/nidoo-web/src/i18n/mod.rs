@@ -20,6 +20,7 @@ mod home;
 mod mobile;
 mod network;
 pub mod picker;
+pub mod repair;
 mod search;
 pub mod security;
 pub mod settings;
