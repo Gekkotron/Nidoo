@@ -137,21 +137,23 @@ pub fn parse_state(get: impl Fn(&str) -> Option<String>) -> PeriodState {
     }
 }
 
-/// The page's address for a period.
-pub fn state_path(id: &str, s: &PeriodState) -> String {
-    let mut path = format!(
-        "/history/{}?period={}",
-        crate::api::encode_id(id),
-        s.unit.slug()
-    );
+/// The period part of a history address: `period=…`, then `at` and `from`/`to` when they apply.
+pub fn period_query(s: &PeriodState) -> String {
+    let mut q = format!("period={}", s.unit.slug());
     if let Some(at) = s.at {
-        path.push_str(&format!("&at={}", fmt_date(at)));
+        q.push_str(&format!("&at={}", fmt_date(at)));
     }
     if s.unit == Unit::Custom
         && let Some(c) = s.custom
     {
-        path.push_str(&format!("&from={}&to={}", fmt_date(c.from), fmt_date(c.to)));
+        q.push_str(&format!("&from={}&to={}", fmt_date(c.from), fmt_date(c.to)));
     }
+    q
+}
+
+/// The page's address for a period.
+pub fn state_path(id: &str, s: &PeriodState) -> String {
+    let mut path = format!("/history/{}?{}", crate::api::encode_id(id), period_query(s));
     if let Some(vs) = s.vs {
         path.push_str(&format!("&vs={vs}"));
     }

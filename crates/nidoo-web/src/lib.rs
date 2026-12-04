@@ -31,6 +31,7 @@ pub mod flows;
 pub mod format;
 pub mod groups;
 pub mod history_compare;
+pub mod history_overlay;
 pub mod history_period;
 pub mod home_header;
 pub mod house;
