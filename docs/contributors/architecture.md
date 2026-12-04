@@ -22,6 +22,10 @@ Nidoo is one Cargo workspace (`crates/*`) with one binary, `nidoo`. The hub keep
 
 `nidoo-core` depends on no other crate. `nidoo-api`, `nidoo-push` and `nidoo-climate` depend on it; `nidoo-frigate` and `nidoo-watchdog` depend on no workspace crate. `nidoo-assist` depends on `nidoo-core`, `nidoo-api` and `nidoo-climate`. `nidoo` (native) depends on all of them, and `nidoo-web` (wasm) on `nidoo-core`, `nidoo-api`, `nidoo-climate` and `nidoo-assist`.
 
+## Boot modes
+
+`main` picks one of four modes from the settings it loads (`Mode` in `crates/nidoo/src/setup/mod.rs`, decided in `setup/boot.rs`). **Setup** (MQTT or the database not saved yet) and **restore** (a backup is waiting to be restored) serve only the setup routes, `/health` and the web UI. **Repair** (a settings section fails validation) does the same, with `problems` listed in `GET /api/v1/setup`; the settings routes stay open so each section can be fixed, and the routes that would finish setup answer `409`. **Running** starts everything. Only running starts MQTT, the engine, history and the services; in the three other modes the process is an HTTP server and nothing else. See [System health](../users/system-health.md#repair-mode).
+
 ## Data flow
 
 ```text

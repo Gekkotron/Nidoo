@@ -63,9 +63,9 @@ pub use home::{EnergyView, HomeSettings, OffPeakDevice, OffPeakEntry, OffPeakWin
 pub use mobile::{MobileCode, MobileInput, MobileView};
 pub use network::{NetworkWatchSpec, NetworkWatchView, WatchState, WatchStatus};
 pub use setup::{
-    DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace, Location, MqttInput,
-    MqttView, PushInput, PushView, Secret, SecretView, SetupStatus, SetupStep, SolcastInput,
-    SolcastView, TestResult,
+    ConfigProblem, DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace, Location,
+    MqttInput, MqttView, PushInput, PushView, Secret, SecretView, SetupStatus, SetupStep,
+    SolcastInput, SolcastView, TestResult,
 };
 pub use snapshot::{Snapshot, area_views, device_views, entity_views, snapshot};
 pub use solar::{

@@ -88,13 +88,35 @@ fn complete_file_and_db_down_uses_the_cache() {
     };
     file.save(tmp.path()).unwrap();
     let mut cached = Sections::default();
-    cached.weather.enabled = true;
+    cached.advanced.alarm.prefix = "cached".into();
     write_cache(tmp.path(), &cached).unwrap();
     let Boot::Run { cfg, ctx } = resolve_locked(tmp.path()).unwrap() else {
         panic!("expected normal mode")
     };
-    assert!(cfg.weather.enabled);
+    assert_eq!(cfg.alarm.prefix, "cached");
     assert_eq!(ctx.mode, Mode::Run);
+}
+
+#[test]
+fn invalid_settings_boot_into_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = HubFile {
+        mqtt: Some(crate::config::MqttConfig::default()),
+        database_url: Some(DOWN.into()),
+        finished: true,
+        ..HubFile::default()
+    };
+    file.save(tmp.path()).unwrap();
+    let mut cached = Sections::default();
+    cached.advanced.alarm.prefix = "#".into();
+    write_cache(tmp.path(), &cached).unwrap();
+    let Boot::Repair(ctx) = resolve_locked(tmp.path()).unwrap() else {
+        panic!("expected repair mode")
+    };
+    assert_eq!(ctx.mode, Mode::Repair);
+    assert_eq!(ctx.problems.len(), 1);
+    assert_eq!(ctx.problems[0].section, "advanced");
+    assert_eq!(ctx.sections.try_lock().unwrap().advanced.alarm.prefix, "#");
 }
 
 #[test]
