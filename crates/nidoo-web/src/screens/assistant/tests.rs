@@ -281,3 +281,30 @@ fn the_button_shows_after_an_uncut_newest_page() {
     assert!(!newest_shows_more(50, 50, false));
     assert!(!newest_shows_more(50, 12, true)); // the clear mark cut the newest page
 }
+
+#[test]
+fn an_empty_older_page_changes_nothing() {
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "b".into(),
+        at: 200,
+    };
+    assert!(!add_older(&mut list, vec![], None));
+    assert!(!add_older(&mut list, vec![], Some(&mark)));
+    assert_eq!(ids(&list), ["c"]);
+}
+
+#[test]
+fn a_mark_on_the_newest_turn_of_the_page_keeps_nothing() {
+    let mut list = vec![turn("c", 300)];
+    let mark = ClearMark {
+        id: "b".into(),
+        at: 200,
+    };
+    assert!(add_older(
+        &mut list,
+        vec![turn("b", 200), turn("a", 100)],
+        Some(&mark)
+    ));
+    assert_eq!(ids(&list), ["c"]);
+}

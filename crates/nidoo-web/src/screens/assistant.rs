@@ -189,21 +189,11 @@ pub fn add_older(
     older: Vec<AssistTurn>,
     mark: Option<&ClearMark>,
 ) -> bool {
-    let mut page: Vec<AssistTurn> = older.into_iter().rev().collect();
-    let mut cut = false;
-    if let Some(mark) = mark {
-        match page.iter().position(|t| t.id == mark.id) {
-            Some(at) => {
-                page = page.split_off(at + 1);
-                cut = true;
-            }
-            None => {
-                let kept = page.len();
-                page.retain(|t| t.at > mark.at);
-                cut = page.len() != kept;
-            }
-        }
-    }
+    let page: Vec<AssistTurn> = older.into_iter().rev().collect();
+    let received = page.len();
+    let mut page = after_clear(page, mark);
+    // Before the dedupe, so a turn already shown never counts as a cut.
+    let cut = mark.is_some() && page.len() != received;
     page.retain(|t| !list.iter().any(|s| s.id == t.id));
     list.splice(0..0, page);
     cut
