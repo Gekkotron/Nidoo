@@ -156,4 +156,7 @@ pub struct AssistTurns {
     pub turns: Vec<AssistTurn>,
     /// The history database keeps turns; false = only the hub's memory (lost on restart).
     pub kept: bool,
+    /// Older turns exist beyond this page.
+    #[serde(default)]
+    pub more: bool,
 }

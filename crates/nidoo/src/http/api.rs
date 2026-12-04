@@ -429,8 +429,17 @@ async fn push_status(State(hub): HubState) -> Json<nidoo_push::PushStatus> {
     Json(hub.push().status())
 }
 
-async fn alerts(State(hub): HubState) -> Json<Vec<AlertView>> {
-    Json(hub.alerts())
+/// `GET /alerts?limit=` — today's alerts; an optional `limit` keeps the first ones.
+async fn alerts(
+    State(hub): HubState,
+    RawQuery(q): RawQuery,
+) -> Result<Json<Vec<AlertView>>, HttpError> {
+    let limit = optional_limit(&parse_query(q.as_deref()))?;
+    let mut list = hub.alerts();
+    if let Some(n) = limit {
+        list.truncate(n);
+    }
+    Ok(Json(list))
 }
 
 #[derive(serde::Deserialize)]
@@ -592,9 +601,17 @@ async fn alert_action(
     Ok(StatusCode::ACCEPTED)
 }
 
-/// Every flow with its engine state.
-async fn flows(State(hub): HubState) -> Json<Vec<FlowView>> {
-    Json(hub.flows())
+/// Every flow with its engine state; an optional `?limit=` keeps the first ones.
+async fn flows(
+    State(hub): HubState,
+    RawQuery(q): RawQuery,
+) -> Result<Json<Vec<FlowView>>, HttpError> {
+    let limit = optional_limit(&parse_query(q.as_deref()))?;
+    let mut list = hub.flows();
+    if let Some(n) = limit {
+        list.truncate(n);
+    }
+    Ok(Json(list))
 }
 
 /// One flow; `404` for an unknown id.
@@ -1166,18 +1183,23 @@ async fn assist(
     Ok(Json(hub.assist(req).await?))
 }
 
-/// `GET /assist/turns?limit=` — the recent turns, newest first; `limit` is 50 by default and
-/// 200 at most.
+/// An optional `limit` query value; `400` when it is not a number.
+fn optional_limit(params: &[(String, String)]) -> Result<Option<usize>, HttpError> {
+    get_one(params, "limit")
+        .map(|text| text.parse::<usize>().map_err(|_| bad_request()))
+        .transpose()
+}
+
+/// `GET /assist/turns?limit=&before=` — the recent turns, newest first; `limit` is 50 by
+/// default and 200 at most. `before` is a turn id: only older turns (empty = absent).
 async fn assist_turns(
     State(hub): HubState,
     RawQuery(q): RawQuery,
 ) -> Result<Json<AssistTurns>, HttpError> {
     let params = parse_query(q.as_deref());
-    let limit = match get_one(&params, "limit") {
-        Some(text) => text.parse::<usize>().map_err(|_| bad_request())?,
-        None => 50,
-    };
-    Ok(Json(hub.assist_turns(limit.min(200)).await))
+    let limit = optional_limit(&params)?.unwrap_or(50);
+    let before = get_one(&params, "before").filter(|id| !id.is_empty());
+    Ok(Json(hub.assist_turns(limit.min(200), before).await))
 }
 
 /// `POST /assist/turns/{id}/wrong` — marks the turn as wrongly understood (`204`); `404` for
