@@ -1,0 +1,525 @@
+use nidoo_ha::protocol::HaState;
+use nidoo_ha::registry::Registries;
+use nidoo_ha::translate::{
+    self, Discovery, available, bridge_availability_topic, config_topic, discovery, object_id,
+    state_topic, states,
+};
+use serde_json::{Value, json};
+
+fn st(entity_id: &str, state: &str, attributes: Value) -> HaState {
+    HaState::from_value(&json!({"entity_id": entity_id, "state": state, "attributes": attributes}))
+        .unwrap()
+}
+
+/// A registry with one device "Kitchen lamp" (area kitchen) holding `entity_id`.
+fn reg_with(entity_id: &str, entity: Value) -> Registries {
+    let mut row = json!({"entity_id": entity_id, "device_id": "d1", "platform": "hue"});
+    for (k, v) in entity.as_object().unwrap() {
+        row[k] = v.clone();
+    }
+    Registries::from_lists(
+        &json!([row]),
+        &json!([{"id": "d1", "name": "Kitchen lamp", "area_id": "kitchen",
+                 "manufacturer": "Signify", "model": "LCT015", "sw_version": "1.2"}]),
+        &json!([{"area_id": "kitchen", "name": "Kitchen"}, {"area_id": "hall", "name": "Hall"}]),
+    )
+}
+
+fn disc(state: &HaState, reg: &Registries) -> Discovery {
+    discovery("nidoo", state, reg).expect("bridged domain")
+}
+
+fn suffixes(state: &HaState) -> Vec<(String, String)> {
+    states(state)
+        .into_iter()
+        .map(|(s, p)| (s.to_owned(), p))
+        .collect()
+}
+
+fn pair(s: &str, p: &str) -> (String, String) {
+    (s.to_owned(), p.to_owned())
+}
+
+#[test]
+fn topics_and_object_ids() {
+    assert_eq!(object_id("light.kitchen"), "ha_light_kitchen");
+    assert_eq!(
+        config_topic("nidoo", "light", "ha_light_kitchen"),
+        "nidoo/light/ha/ha_light_kitchen/config"
+    );
+    assert_eq!(
+        state_topic("nidoo", "ha_light_kitchen", "state"),
+        "nidoo/ha/ha_light_kitchen/state"
+    );
+    assert_eq!(
+        bridge_availability_topic("nidoo"),
+        "nidoo/ha/bridge/availability"
+    );
+    assert_eq!(
+        translate::command_topic("nidoo", "ha_cover_x", Some("position")),
+        "nidoo/ha/ha_cover_x/position/set"
+    );
+    assert_eq!(
+        translate::command_topic("nidoo", "ha_cover_x", None),
+        "nidoo/ha/ha_cover_x/set"
+    );
+}
+
+#[test]
+fn every_config_has_ids_availability_and_device() {
+    let s = st(
+        "switch.plug",
+        "on",
+        json!({"friendly_name": "Kitchen lamp Plug"}),
+    );
+    let d = disc(&s, &reg_with("switch.plug", json!({})));
+    assert_eq!(d.component, "switch");
+    assert_eq!(d.object_id, "ha_switch_plug");
+    let c = &d.config;
+    assert_eq!(c["unique_id"], "ha_switch_plug");
+    assert_eq!(c["object_id"], "ha_switch_plug");
+    assert_eq!(
+        c["availability"],
+        json!([{"topic": "nidoo/ha/bridge/availability"},
+               {"topic": "nidoo/ha/ha_switch_plug/availability"}])
+    );
+    assert_eq!(c["availability_mode"], "all");
+    assert_eq!(
+        c["device"],
+        json!({"identifiers": ["ha_d1"], "name": "Kitchen lamp", "manufacturer": "Signify",
+               "model": "LCT015", "sw_version": "1.2", "suggested_area": "Kitchen"})
+    );
+    assert_eq!(c["state_topic"], "nidoo/ha/ha_switch_plug/state");
+    assert_eq!(c["command_topic"], "nidoo/ha/ha_switch_plug/set");
+}
+
+#[test]
+fn name_strips_the_device_prefix() {
+    let s = st(
+        "switch.plug",
+        "on",
+        json!({"friendly_name": "Kitchen lamp Plug"}),
+    );
+    assert_eq!(
+        disc(&s, &reg_with("switch.plug", json!({})))["name"],
+        "Plug"
+    );
+    // The registry's own names win over the friendly name.
+    let named = reg_with("switch.plug", json!({"original_name": "Socket"}));
+    assert_eq!(disc(&s, &named)["name"], "Socket");
+    let renamed = reg_with(
+        "switch.plug",
+        json!({"name": "Coffee", "original_name": "Socket"}),
+    );
+    assert_eq!(disc(&s, &renamed)["name"], "Coffee");
+}
+
+#[test]
+fn label_equal_to_device_is_null() {
+    let s = st("light.k", "on", json!({"friendly_name": "Kitchen lamp"}));
+    assert_eq!(
+        disc(&s, &reg_with("light.k", json!({})))["name"],
+        Value::Null
+    );
+}
+
+#[test]
+fn room_from_entity_area_then_device_area() {
+    let s = st("light.k", "on", json!({}));
+    let own = reg_with("light.k", json!({"area_id": "hall"}));
+    assert_eq!(disc(&s, &own)["device"]["suggested_area"], "Hall");
+    let device = reg_with("light.k", json!({}));
+    assert_eq!(disc(&s, &device)["device"]["suggested_area"], "Kitchen");
+}
+
+#[test]
+fn no_registry_row_uses_friendly_name_then_object_part() {
+    let empty = Registries::default();
+    let s = st("light.porch_lamp", "on", json!({"friendly_name": "Porch"}));
+    let c = disc(&s, &empty).config;
+    // Its own device, named after the entity, which is the device itself.
+    assert_eq!(c["name"], Value::Null);
+    assert_eq!(
+        c["device"],
+        json!({"identifiers": ["ha_light_porch_lamp"], "name": "Porch"})
+    );
+    let bare = st("light.porch_lamp", "on", json!({}));
+    assert_eq!(disc(&bare, &empty)["device"]["name"], "porch lamp");
+}
+
+#[test]
+fn other_domains_and_bad_ids_are_not_translated() {
+    let empty = Registries::default();
+    assert!(discovery("nidoo", &st("vacuum.robot", "docked", json!({})), &empty).is_none());
+    assert!(discovery("nidoo", &st("automation.x", "on", json!({})), &empty).is_none());
+}
+
+#[test]
+fn unavailable_is_not_available() {
+    assert!(!available(&st("switch.p", "unavailable", json!({}))));
+    assert!(available(&st("switch.p", "unknown", json!({}))));
+    assert!(available(&st("switch.p", "off", json!({}))));
+    // An unavailable entity publishes no state.
+    assert!(states(&st("switch.p", "unavailable", json!({}))).is_empty());
+    assert!(states(&st("sensor.t", "unavailable", json!({}))).is_empty());
+}
+
+#[test]
+fn unknown_publishes_nothing_except_sensor_none() {
+    for id in [
+        "switch.p",
+        "input_boolean.p",
+        "binary_sensor.p",
+        "light.p",
+        "cover.p",
+        "lock.p",
+        "fan.p",
+    ] {
+        assert!(states(&st(id, "unknown", json!({}))).is_empty(), "{id}");
+    }
+    assert_eq!(
+        suffixes(&st("sensor.t", "unknown", json!({}))),
+        [pair("state", "None")]
+    );
+}
+
+#[test]
+fn mdi_icons_are_dropped() {
+    let s = st("switch.p", "on", json!({"icon": "mdi:power"}));
+    assert!(
+        disc(&s, &Registries::default())
+            .config
+            .get("icon")
+            .is_none()
+    );
+}
+
+#[test]
+fn entity_category_from_the_registry() {
+    let s = st("sensor.rssi", "-60", json!({}));
+    let reg = reg_with("sensor.rssi", json!({"entity_category": "diagnostic"}));
+    assert_eq!(disc(&s, &reg)["entity_category"], "diagnostic");
+}
+
+#[test]
+fn switch_and_input_boolean() {
+    for id in ["switch.p", "input_boolean.p"] {
+        let d = disc(&st(id, "on", json!({})), &Registries::default());
+        assert_eq!(d.component, "switch");
+        assert_eq!(suffixes(&st(id, "on", json!({}))), [pair("state", "ON")]);
+        assert_eq!(suffixes(&st(id, "off", json!({}))), [pair("state", "OFF")]);
+    }
+}
+
+#[test]
+fn light_config_and_state() {
+    let attrs = json!({
+        "supported_color_modes": ["color_temp", "xy"],
+        "min_color_temp_kelvin": 2000,
+        "max_color_temp_kelvin": 6500,
+        "effect_list": ["none", "candle"],
+        "brightness": 120,
+        "color_mode": "xy",
+        "hs_color": [30.5, 80.0],
+        "color_temp_kelvin": null,
+        "effect": "candle"
+    });
+    let s = st("light.k", "on", attrs);
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(c["schema"], "json");
+    assert_eq!(c["brightness"], true);
+    assert_eq!(c["brightness_scale"], 255);
+    assert_eq!(c["supported_color_modes"], json!(["color_temp", "hs"]));
+    assert_eq!(c["min_mireds"], 153);
+    assert_eq!(c["max_mireds"], 500);
+    assert_eq!(c["effect"], true);
+    assert_eq!(c["effect_list"], json!(["none", "candle"]));
+    let out = suffixes(&s);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].0, "state");
+    let payload: Value = serde_json::from_str(&out[0].1).unwrap();
+    assert_eq!(
+        payload,
+        json!({"state": "ON", "brightness": 120, "color_mode": "hs",
+               "color": {"h": 30.5, "s": 80.0}, "effect": "candle"})
+    );
+}
+
+#[test]
+fn light_color_temp_and_off() {
+    let s = st(
+        "light.k",
+        "on",
+        json!({"supported_color_modes": ["color_temp"], "color_mode": "color_temp",
+               "brightness": 255, "color_temp_kelvin": 2700}),
+    );
+    let payload: Value = serde_json::from_str(&suffixes(&s)[0].1).unwrap();
+    assert_eq!(
+        payload,
+        json!({"state": "ON", "brightness": 255, "color_mode": "color_temp", "color_temp": 370})
+    );
+    let off = st(
+        "light.k",
+        "off",
+        json!({"supported_color_modes": ["onoff"]}),
+    );
+    let c = disc(&off, &Registries::default()).config;
+    assert_eq!(c["brightness"], false);
+    assert!(c.get("supported_color_modes").is_none());
+    let payload: Value = serde_json::from_str(&suffixes(&off)[0].1).unwrap();
+    assert_eq!(payload, json!({"state": "OFF"}));
+}
+
+#[test]
+fn cover_config_and_state() {
+    // OPEN 1 | CLOSE 2 | SET_POSITION 4 | STOP 8
+    let s = st(
+        "cover.shutter",
+        "open",
+        json!({"supported_features": 15, "current_position": 70, "device_class": "shutter"}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(c["device_class"], "shutter");
+    assert_eq!(c["position_topic"], "nidoo/ha/ha_cover_shutter/position");
+    assert_eq!(
+        c["set_position_topic"],
+        "nidoo/ha/ha_cover_shutter/position/set"
+    );
+    assert!(c.get("payload_stop").is_none());
+    assert_eq!(
+        suffixes(&s),
+        [pair("state", "open"), pair("position", "70")]
+    );
+    assert_eq!(
+        suffixes(&st("cover.g", "closing", json!({}))),
+        [pair("state", "closing")]
+    );
+}
+
+#[test]
+fn cover_without_set_position_has_no_set_position_topic() {
+    let s = st("cover.g", "closed", json!({"supported_features": 3}));
+    let c = disc(&s, &Registries::default()).config;
+    assert!(c.get("set_position_topic").is_none());
+    assert!(c.get("position_topic").is_none());
+    // No STOP: the stop payload is null so the hub offers no stop.
+    assert_eq!(c["payload_stop"], Value::Null);
+}
+
+#[test]
+fn climate_config_and_state() {
+    let s = st(
+        "climate.living",
+        "heat",
+        json!({"hvac_modes": ["off", "heat", "auto"], "min_temp": 7, "max_temp": 30,
+               "target_temp_step": 0.5, "temperature": 20.5, "current_temperature": 19.2,
+               "hvac_action": "heating"}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(c["modes"], json!(["off", "heat", "auto"]));
+    assert_eq!(c["mode_state_topic"], "nidoo/ha/ha_climate_living/mode");
+    assert_eq!(
+        c["mode_command_topic"],
+        "nidoo/ha/ha_climate_living/mode/set"
+    );
+    assert_eq!(
+        c["temperature_state_topic"],
+        "nidoo/ha/ha_climate_living/temperature"
+    );
+    assert_eq!(
+        c["temperature_command_topic"],
+        "nidoo/ha/ha_climate_living/temperature/set"
+    );
+    assert_eq!(
+        c["current_temperature_topic"],
+        "nidoo/ha/ha_climate_living/current_temperature"
+    );
+    assert_eq!(c["action_topic"], "nidoo/ha/ha_climate_living/action");
+    assert_eq!(c["min_temp"], 7.0);
+    assert_eq!(c["max_temp"], 30.0);
+    assert_eq!(c["temp_step"], 0.5);
+    assert_eq!(
+        suffixes(&s),
+        [
+            pair("mode", "heat"),
+            pair("temperature", "20.5"),
+            pair("current_temperature", "19.2"),
+            pair("action", "heating"),
+        ]
+    );
+}
+
+#[test]
+fn sensor_and_binary_sensor() {
+    let s = st(
+        "sensor.t",
+        "21.4",
+        json!({"unit_of_measurement": "°C", "device_class": "temperature",
+               "state_class": "measurement"}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(c["unit_of_measurement"], "°C");
+    assert_eq!(c["device_class"], "temperature");
+    assert_eq!(c["state_class"], "measurement");
+    assert!(c.get("command_topic").is_none());
+    assert_eq!(suffixes(&s), [pair("state", "21.4")]);
+    let b = st("binary_sensor.door", "on", json!({"device_class": "door"}));
+    assert_eq!(disc(&b, &Registries::default())["device_class"], "door");
+    assert_eq!(suffixes(&b), [pair("state", "ON")]);
+}
+
+#[test]
+fn lock_config_and_state() {
+    let s = st("lock.front", "locked", json!({"supported_features": 1}));
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(c["payload_open"], "OPEN");
+    assert_eq!(suffixes(&s), [pair("state", "LOCKED")]);
+    assert_eq!(
+        suffixes(&st("lock.front", "jammed", json!({}))),
+        [pair("state", "JAMMED")]
+    );
+    let plain = disc(
+        &st("lock.back", "unlocked", json!({})),
+        &Registries::default(),
+    );
+    assert!(plain.config.get("payload_open").is_none());
+}
+
+#[test]
+fn fan_config_and_state() {
+    // SET_SPEED 1 | PRESET_MODE 8
+    let s = st(
+        "fan.ceiling",
+        "on",
+        json!({"supported_features": 9, "percentage": 66, "preset_mode": "sleep",
+               "preset_modes": ["sleep", "auto"]}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(
+        c["percentage_state_topic"],
+        "nidoo/ha/ha_fan_ceiling/percentage"
+    );
+    assert_eq!(
+        c["percentage_command_topic"],
+        "nidoo/ha/ha_fan_ceiling/percentage/set"
+    );
+    assert_eq!(
+        c["preset_mode_state_topic"],
+        "nidoo/ha/ha_fan_ceiling/preset"
+    );
+    assert_eq!(
+        c["preset_mode_command_topic"],
+        "nidoo/ha/ha_fan_ceiling/preset/set"
+    );
+    assert_eq!(c["preset_modes"], json!(["sleep", "auto"]));
+    assert_eq!(
+        suffixes(&s),
+        [
+            pair("state", "ON"),
+            pair("percentage", "66"),
+            pair("preset", "sleep")
+        ]
+    );
+    let plain = disc(&st("fan.desk", "off", json!({})), &Registries::default());
+    assert!(plain.config.get("percentage_command_topic").is_none());
+    assert!(plain.config.get("preset_modes").is_none());
+}
+
+#[test]
+fn media_player_config_and_state() {
+    // PAUSE 1 | PREVIOUS 16 | NEXT 32 | PLAY 16384
+    let s = st(
+        "media_player.sonos",
+        "playing",
+        json!({"supported_features": 16433, "media_title": "Song", "media_artist": "Band",
+               "media_album_name": "Album", "media_duration": 200, "media_position": 12.5,
+               "media_position_updated_at": "2026-12-06T10:00:00+00:00",
+               "source": "Radio", "source_list": ["Radio", "TV"],
+               "entity_picture": "/api/media_player_proxy/media_player.sonos?token=abc"}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(
+        c["supported_features"],
+        json!(["play", "pause", "next", "previous"])
+    );
+    let payload: Value = serde_json::from_str(&suffixes(&s)[0].1).unwrap();
+    assert_eq!(
+        payload,
+        json!({"state": "playing", "title": "Song", "artist": "Band", "album": "Album",
+               "duration_s": 200.0, "position_s": 12.5,
+               "position_at": "2026-12-06T10:00:00+00:00", "source": "Radio",
+               "source_list": [{"id": "Radio", "name": "Radio"}, {"id": "TV", "name": "TV"}]})
+    );
+}
+
+#[test]
+fn media_relative_picture_is_dropped_and_absolute_kept() {
+    let s = st(
+        "media_player.sonos",
+        "paused",
+        json!({"entity_picture": "https://img.example/a.jpg"}),
+    );
+    let payload: Value = serde_json::from_str(&suffixes(&s)[0].1).unwrap();
+    assert_eq!(payload["image_url"], "https://img.example/a.jpg");
+    assert_eq!(payload["state"], "paused");
+}
+
+#[test]
+fn media_other_states_are_idle() {
+    for word in ["off", "standby", "on", "idle"] {
+        let s = st(
+            "media_player.tv",
+            word,
+            json!({"source": "HDMI", "media_title": "x"}),
+        );
+        let payload: Value = serde_json::from_str(&suffixes(&s)[0].1).unwrap();
+        assert_eq!(
+            payload,
+            json!({"state": "idle", "source": "HDMI"}),
+            "{word}"
+        );
+    }
+    let buffering = st("media_player.tv", "buffering", json!({}));
+    let payload: Value = serde_json::from_str(&suffixes(&buffering)[0].1).unwrap();
+    assert_eq!(payload["state"], "playing");
+}
+
+#[test]
+fn scene_and_button() {
+    let scene = disc(
+        &st("scene.movie", "2026-12-06T10:00:00+00:00", json!({})),
+        &Registries::default(),
+    );
+    assert_eq!(scene.component, "scene");
+    assert_eq!(scene.config["command_topic"], "nidoo/ha/ha_scene_movie/set");
+    assert_eq!(scene.config["payload_on"], "ON");
+    assert!(scene.config.get("state_topic").is_none());
+    assert!(states(&st("scene.movie", "2026-12-06T10:00:00+00:00", json!({}))).is_empty());
+    let button = disc(
+        &st("button.restart", "unknown", json!({})),
+        &Registries::default(),
+    );
+    assert_eq!(button.component, "button");
+    assert_eq!(button.config["payload_press"], "PRESS");
+    assert!(
+        states(&st(
+            "button.restart",
+            "2026-12-06T10:00:00+00:00",
+            json!({})
+        ))
+        .is_empty()
+    );
+}
+
+#[test]
+fn the_device_prefix_is_only_stripped_at_a_word_boundary() {
+    let s = st(
+        "light.shade",
+        "on",
+        json!({"friendly_name": "Kitchen lampshade"}),
+    );
+    assert_eq!(
+        disc(&s, &reg_with("light.shade", json!({})))["name"],
+        "Kitchen lampshade"
+    );
+}
