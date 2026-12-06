@@ -2,8 +2,8 @@
 
 use gloo_net::http::{Request, Response};
 use nidoo_api::{
-    ApiError, BackupSummary, FtpSource, GeoPlace, Location, MobileCode, MobileView, RemoteBackup,
-    RestoreFromFtp, RestoreProgress, SetupStatus, SetupStep, TestResult,
+    ApiError, BackupSummary, BrokerView, FtpSource, GeoPlace, Location, MobileCode, MobileView,
+    RemoteBackup, RestoreFromFtp, RestoreProgress, SetupStatus, SetupStep, TestResult,
 };
 use serde_json::{Value, json};
 
@@ -245,6 +245,24 @@ pub async fn put_mobile(input: &Value) -> Result<MobileView, SaveError> {
 /// The text the setup QR code encodes (it holds the passwords: never log it).
 pub async fn get_mobile_code() -> Result<MobileCode, ApiError> {
     let response = check(Request::get("/api/v1/setup/mobile-code").build(), None).await?;
+    read_json(response).await
+}
+
+/// Which clients still use the hub's broker login, and the state of a password change.
+pub async fn get_broker() -> Result<BrokerView, ApiError> {
+    let response = check(Request::get("/api/v1/setup/broker").build(), None).await?;
+    read_json(response).await
+}
+
+/// Starts a change of the hub's broker password.
+pub async fn rotate_broker() -> Result<BrokerView, ApiError> {
+    let response = check(Request::post("/api/v1/setup/broker/rotate").build(), None).await?;
+    read_json(response).await
+}
+
+/// Cancels a waiting change of the hub's broker password.
+pub async fn cancel_rotation() -> Result<BrokerView, ApiError> {
+    let response = check(Request::delete("/api/v1/setup/broker/rotate").build(), None).await?;
     read_json(response).await
 }
 
