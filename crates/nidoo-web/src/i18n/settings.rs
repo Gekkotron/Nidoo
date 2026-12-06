@@ -84,6 +84,13 @@ pub enum SettingsText {
     Product,
     ProductName,
     HubOrigin,
+    LatestRelease,
+    Updates,
+    CheckUpdates,
+    CheckUpdatesHint,
+    UpdateHow,
+    ReleaseNotes,
+    UpdateAvailableShort,
     Favorites,
     NothingHere,
     Press,
@@ -170,6 +177,13 @@ impl SettingsText {
         SettingsText::Product,
         SettingsText::ProductName,
         SettingsText::HubOrigin,
+        SettingsText::LatestRelease,
+        SettingsText::Updates,
+        SettingsText::CheckUpdates,
+        SettingsText::CheckUpdatesHint,
+        SettingsText::UpdateHow,
+        SettingsText::ReleaseNotes,
+        SettingsText::UpdateAvailableShort,
         SettingsText::Favorites,
         SettingsText::NothingHere,
         SettingsText::Press,
@@ -343,6 +357,19 @@ pub fn settings_text(lang: Lang, k: SettingsText) -> &'static str {
             "Hub: this page's origin",
             "Hub\u{A0}: origine de cette page",
         ),
+        T::LatestRelease => ("Latest release", "Dernière version"),
+        T::Updates => ("Updates", "Mises à jour"),
+        T::CheckUpdates => ("Check for updates", "Rechercher les mises à jour"),
+        T::CheckUpdatesHint => (
+            "Asks GitHub every 6 hours for the latest release. Nothing about your home is sent.",
+            "Demande à GitHub la dernière version toutes les 6 heures. Rien sur votre maison n'est envoyé.",
+        ),
+        T::UpdateHow => (
+            "On the machine that runs the hub, in the Nidoo folder:",
+            "Sur la machine du hub, dans le dossier de Nidoo\u{A0}:",
+        ),
+        T::ReleaseNotes => ("Release notes", "Notes de version"),
+        T::UpdateAvailableShort => ("update available", "mise à jour disponible"),
         T::Favorites => ("Favorites", "Favoris"),
         T::NothingHere => ("Nothing here yet.", "Rien ici pour l'instant."),
         T::Press => ("Press", "Appuyer"),
@@ -361,6 +388,14 @@ pub fn updates_waiting(lang: Lang, n: usize) -> String {
         ("update", "mise à jour"),
         ("updates", "mises à jour"),
     )
+}
+
+/// "v0.1.30 is available" / "La v0.1.30 est disponible": the About page's update note.
+pub fn update_available(lang: Lang, version: &str) -> String {
+    match lang {
+        Lang::Fr => format!("La v{version} est disponible"),
+        Lang::En => format!("v{version} is available"),
+    }
 }
 
 /// "Select low" / "Choisir low": a select option as a command. The option is the device's own.
@@ -388,6 +423,9 @@ pub const RULE_OVERLAP: &str = "overlap";
 pub const RULE_BETWEEN: &str = "must be between";
 pub const RULE_LOWER_THAN: &str = "must be lower than";
 pub const RULE_NOT_A: &str = " is not a";
+
+/// The update command, run from the Nidoo checkout on the hub's host.
+pub const UPDATE_COMMAND: &str = "tools/update.sh";
 
 /// What the origin row reads off the browser, where there is no page.
 pub const NO_ORIGIN: &str = "unavailable outside the browser";
@@ -433,7 +471,16 @@ mod tests {
     #[test]
     fn all_lists_every_variant() {
         // The match in `settings_text` is exhaustive, so a new variant only needs listing here.
-        assert_eq!(SettingsText::ALL.len(), 81);
+        assert_eq!(SettingsText::ALL.len(), 88);
+    }
+
+    #[test]
+    fn update_available_names_the_release() {
+        assert_eq!(update_available(Lang::En, "0.1.30"), "v0.1.30 is available");
+        assert_eq!(
+            update_available(Lang::Fr, "0.1.30"),
+            "La v0.1.30 est disponible"
+        );
     }
 
     #[test]

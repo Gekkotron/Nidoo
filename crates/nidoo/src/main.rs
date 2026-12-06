@@ -226,6 +226,9 @@ async fn run() -> anyhow::Result<ExitCode> {
             // Not core: one-shot migrations.
             tokio::spawn(nidoo::groups::migrate::spawn(Arc::clone(&hub)));
             tokio::spawn(nidoo::shutter_mark::spawn(Arc::clone(&hub)));
+            // Not core either: it idles while the switch is off and a failure only hides the
+            // "update available" note.
+            hub.start_update_check();
             let finished = setup_ctx.file.lock().await.finished;
             let http_task =
                 http::serve(&cfg.http, http::router(Arc::clone(&hub), setup_ctx)).await?;

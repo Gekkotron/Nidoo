@@ -296,7 +296,7 @@ Settings (`/settings`): a short list, one row per page, with a status on the rig
 - **System** (`/settings/system`), with the hint "Uptime, load, storage and services": the hub's uptime, its restarts, and the server's and the hub's CPU, memory, disk and temperature as tiles with a trend. Tap a tile for its full chart, the uptime card for the restart list. A **Notify me** switch, off by default, sends the pushes for an unexpected restart and for a service that stays down. See [System health](system-health.md).
 - **Broker** (`/settings/broker`), status Online, Connecting… or Offline: the MQTT connection, with the reason when it is down.
 - **AI assistants (MCP)** (`/settings/mcp`): the endpoint with its transport, and copy-ready connection snippets for Claude Code, Codex and Claude Desktop, built from the page's origin, so they always carry the hub's real address. The snippets are also in [Talking to the house (MCP)](assistants-mcp.md).
-- **About** (`/settings/about`), status the version: the product, its version and the hub's address.
+- **About** (`/settings/about`), status the version, followed by "update available" when a newer release is out: the product, its version, the latest release and the hub's address, and the **Check for updates** switch. See [About](#about).
 
 The **Home** page (**Maison** in French, `/settings/home`) holds the settings of the home header and the off-peak hours, with one Save button for the whole panel. Its fields:
 
@@ -313,6 +313,12 @@ The **Home** page (**Maison** in French, `/settings/home`) holds the settings of
   | none | set | the hours |
   | set | none | the device; no reading counts as peak |
   | set | set | the device; no reading falls back to the hours |
+
+### About
+
+The **About** page shows the version the hub runs and the latest release on GitHub. When the latest release is newer, a note says so ("v0.1.30 is available"), with the command to run in the Nidoo folder on the hub's machine (`tools/update.sh`, with a copy button) and a link to the release notes. See [Upgrade](install-on-linux.md#upgrade).
+
+The **Check for updates** switch is on by default. While it is on, the hub asks GitHub for the latest release one minute after it starts, then every 6 hours, and right away when you turn the switch back on. The request carries nothing about your home. Turn it off and nothing leaves your network for it; the note then stays hidden. The switch is saved at once, without restarting the hub.
 
 ## Picking an entity
 

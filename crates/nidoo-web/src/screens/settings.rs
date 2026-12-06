@@ -5,20 +5,20 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
-use nidoo_api::{ConnectionStatus, DeviceView, SetupStatus, UpdateView};
+use nidoo_api::{ConnectionStatus, DeviceView, ReleaseView, SetupStatus, UpdateView};
 use nidoo_core::model::Availability;
 
 use crate::energy_view::{EnergyView, energy_view, set_energy_view};
 use crate::house::House;
 use crate::i18n::devices::availability_text;
 use crate::i18n::settings::{
-    CLAUDE_CODE_SNIPPET, CLAUDE_DESKTOP_SNIPPET, CODEX_SNIPPET, SettingsText as T, settings_text,
-    updates_waiting,
+    CLAUDE_CODE_SNIPPET, CLAUDE_DESKTOP_SNIPPET, CODEX_SNIPPET, SettingsText as T, UPDATE_COMMAND,
+    settings_text, update_available, updates_waiting,
 };
 use crate::i18n::setup::{SetupText, setup_text};
 use crate::i18n::{Key, Lang, MobileText, mobile_text, text, use_lang};
 use crate::nav::BackLink;
-use crate::screens::alarm_settings::{AlarmSettingsPage, settings_status};
+use crate::screens::alarm_settings::{AlarmSettingsPage, SwitchRow, settings_status};
 use crate::screens::assist_settings::AssistVoicePage;
 use crate::screens::assist_shortcuts::AssistShortcutsPage;
 use crate::screens::assist_status;
@@ -535,6 +535,19 @@ fn connection_word(lang: Lang, status: &ConnectionStatus) -> String {
     .to_owned()
 }
 
+/// The About row on the Settings list: the version, and "update available" when one is.
+fn about_status(release: Option<&ReleaseView>, lang: Lang) -> String {
+    match release {
+        Some(r) if r.available => {
+            format!(
+                "{VERSION} · {}",
+                settings_text(lang, T::UpdateAvailableShort)
+            )
+        }
+        _ => VERSION.to_owned(),
+    }
+}
+
 /// The devices with a firmware update waiting, with that update.
 fn pending_updates(devices: &[DeviceView]) -> Vec<(DeviceView, UpdateView)> {
     devices
@@ -596,6 +609,14 @@ pub fn SettingsScreen() -> impl IntoView {
         spawn_local(async move {
             if let Ok(v) = crate::api::get_system().await {
                 system.try_set(Some(v));
+            }
+        });
+    });
+    let release = RwSignal::new(None::<ReleaseView>);
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(v) = crate::api::get_system_update().await {
+                release.try_set(Some(v));
             }
         });
     });
@@ -662,7 +683,7 @@ pub fn SettingsScreen() -> impl IntoView {
         | SettingsPage::HomeAssistant
         | SettingsPage::Database
         | SettingsPage::Mcp => String::new(),
-        SettingsPage::About => VERSION.to_owned(),
+        SettingsPage::About => release.with(|r| about_status(r.as_ref(), lang())),
     };
 
     let item = move |page: SettingsPage| {
@@ -1145,15 +1166,107 @@ fn McpPage() -> impl IntoView {
     }
 }
 
+/// Settings → About: the hub, the newest release and the release-check switch.
 #[component]
-fn AboutPage() -> impl IntoView {
+pub fn AboutPage() -> impl IntoView {
+    let lang = use_lang();
+    let release = RwSignal::new(None::<ReleaseView>);
+    let saving = RwSignal::new(false);
+    let save_error = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(v) = crate::api::get_system_update().await
+                && !saving.get_untracked()
+            {
+                release.try_set(Some(v));
+            }
+        });
+    });
+    let enabled = Signal::derive(move || release.with(|r| r.as_ref().is_some_and(|r| r.enabled)));
+    let toggle = Callback::new(move |on: bool| {
+        if saving.get_untracked() {
+            return;
+        }
+        let before = release.get_untracked();
+        release.update(|r| {
+            if let Some(r) = r {
+                r.enabled = on;
+                r.available &= on;
+            }
+        });
+        saving.set(true);
+        save_error.set(None);
+        spawn_local(async move {
+            match crate::api::set_update_check(on).await {
+                Ok(saved) => {
+                    release.try_set(Some(saved));
+                }
+                Err(e) => {
+                    release.try_set(before);
+                    save_error.try_set(Some(e.error));
+                }
+            }
+            saving.try_set(false);
+        });
+    });
+    let latest = move || {
+        release
+            .with(|r| r.as_ref().and_then(|r| r.latest.clone()))
+            .map_or_else(|| DASH.to_owned(), |v| format!("v{v}"))
+    };
     view! {
         <Panel title=T::Hub>
             <dl class="sheet__rows">
                 <Row label=T::Product value=settings_text(Lang::En, T::ProductName) />
                 <Row label=T::Version value=VERSION />
+                <Row label=T::LatestRelease value=Signal::derive(latest) />
                 <Row label=T::HubOrigin value=origin() />
             </dl>
+            {move || {
+                release
+                    .get()
+                    .filter(|r| r.available)
+                    .map(|r| {
+                        let version = r.latest.clone().unwrap_or_default();
+                        view! {
+                            <div class="about__update">
+                                <p class="about__update-title">
+                                    {move || update_available(lang(), &version)}
+                                </p>
+                                <p class="about__update-how">
+                                    {move || settings_text(lang(), T::UpdateHow)}
+                                </p>
+                                <Snippet text=UPDATE_COMMAND.to_owned() />
+                                {r
+                                    .url
+                                    .map(|url| {
+                                        view! {
+                                            <a
+                                                class="about__notes"
+                                                href=url
+                                                target="_blank"
+                                                rel="noopener"
+                                            >
+                                                {move || settings_text(lang(), T::ReleaseNotes)}
+                                            </a>
+                                        }
+                                    })}
+                            </div>
+                        }
+                    })
+            }}
+        </Panel>
+        <Panel title=T::Updates>
+            <SwitchRow
+                label=Signal::derive(move || settings_text(lang(), T::CheckUpdates).to_owned())
+                on=enabled
+                on_toggle=toggle
+                busy=saving
+            />
+            <p class="about__hint">{move || settings_text(lang(), T::CheckUpdatesHint)}</p>
+            {move || {
+                save_error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })
+            }}
         </Panel>
     }
 }
@@ -1163,6 +1276,32 @@ mod tests {
     use super::*;
 
     const ORIGIN: &str = "http://192.168.1.10:8081";
+
+    fn release(enabled: bool, available: bool) -> ReleaseView {
+        ReleaseView {
+            current: "0.1.25".into(),
+            enabled,
+            latest: Some("0.1.30".into()),
+            available,
+            url: None,
+            checked_at: Some(1),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn about_status_says_when_an_update_is_out() {
+        assert_eq!(about_status(None, Lang::En), VERSION);
+        assert_eq!(about_status(Some(&release(true, false)), Lang::En), VERSION);
+        assert_eq!(
+            about_status(Some(&release(true, true)), Lang::En),
+            format!("{VERSION} · update available")
+        );
+        assert_eq!(
+            about_status(Some(&release(true, true)), Lang::Fr),
+            format!("{VERSION} · mise à jour disponible")
+        );
+    }
 
     #[test]
     fn claude_code_snippet_has_endpoint() {

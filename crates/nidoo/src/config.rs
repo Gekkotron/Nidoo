@@ -508,12 +508,25 @@ impl Default for AutomationConfig {
     }
 }
 
-/// System health: whether a hub outage pushes a notification, and the sensor supervisor.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+/// System health: whether a hub outage pushes a notification, the sensor supervisor and the
+/// release check.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct SystemConfig {
     pub notify: bool,
     pub supervisor: nidoo_api::SupervisorSettings,
+    /// Ask GitHub for the newest release every few hours (on unless turned off).
+    pub update_check: bool,
+}
+
+impl Default for SystemConfig {
+    fn default() -> Self {
+        Self {
+            notify: false,
+            supervisor: nidoo_api::SupervisorSettings::default(),
+            update_check: true,
+        }
+    }
 }
 
 /// Outdoor weather from Open-Meteo. Nothing leaves the LAN while `enabled` is false.

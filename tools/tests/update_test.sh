@@ -32,6 +32,8 @@ if [ "\${1:-}" = pull ] && [ -n "\${STUB_GIT_NEW_SCRIPT:-}" ]; then
 fi
 STUB
   # STUB_SOUND: unset (no nidoo-sound container), "running" or "stopped".
+  # STUB_PULL_FAILS=1: every `pull` fails. STUB_IMAGE_VERSION: the version label
+  # `image inspect` reports.
   cat > "$T/bin/docker" <<STUB
 #!/usr/bin/env bash
 echo "docker \$*" >> "$LOG"
@@ -40,6 +42,13 @@ case "\$*" in
     case "\${STUB_SOUND:-}:\$*" in
       running:*|stopped:*--all*) echo 0123abcd ;;
     esac
+    ;;
+  *" pull"*)
+    [ -z "\${STUB_PULL_FAILS:-}" ] || exit 1
+    ;;
+  "image inspect"*)
+    [ -n "\${STUB_IMAGE_VERSION:-}" ] || exit 1
+    echo "\$STUB_IMAGE_VERSION"
     ;;
 esac
 STUB
@@ -56,8 +65,12 @@ assert_file() { [ -f "$1" ] || fail "missing file: $1"; }
 assert_content() { [ "$(cat "$1")" = "$2" ] || fail "$1 is '$(cat "$1")', expected '$2'"; }
 assert_out() { case "$OUT" in *"$1"*) ;; *) fail "output lacks: $1" ;; esac; }
 
-HUB='docker compose up -d --build hub'
-ALL='docker compose up -d --build'
+HUB_PULL='docker compose pull hub'
+ALL_PULL='docker compose pull'
+HUB='docker compose up -d hub'
+ALL='docker compose up -d'
+HUB_BUILD='docker compose up -d --build hub'
+ALL_BUILD='docker compose up -d --build'
 
 test_moves_legacy_files() {
   setup
@@ -181,34 +194,96 @@ test_no_reload_without_the_bundled_broker() {
   assert_no_log "$HUP"
 }
 
-SOUND_UP='docker compose --profile sound up -d --build sound'
+SOUND_PULL='docker compose --profile sound pull sound'
+SOUND_UP='docker compose --profile sound up -d sound'
+SOUND_UP_BUILD='docker compose --profile sound up -d --build sound'
 SOUND_BUILD='docker compose --profile sound build sound'
 
-test_rebuilds_a_running_sound() {
+test_updates_a_running_sound() {
   for flag in --all --hub-only; do
     setup
     STUB_SOUND=running run_update "$flag"
+    assert_log "$SOUND_PULL"
     assert_log "$SOUND_UP"
     assert_no_log "$SOUND_BUILD"
-    assert_out "nidoo-sound is running: rebuilding and restarting it"
+    assert_no_log "$SOUND_UP_BUILD"
+    assert_out "nidoo-sound is running: updating and restarting it"
   done
   [ "$(grep -n -Fx -- "$SOUND_UP" "$LOG" | cut -d: -f1)" -gt "$(grep -n -Fx -- "$HUB" "$LOG" | cut -d: -f1)" ] \
-    || fail "sound must be rebuilt after the hub"
+    || fail "sound must be updated after the hub"
 }
 
-test_rebuilds_a_stopped_sound_without_starting_it() {
+test_updates_a_stopped_sound_without_starting_it() {
   setup
   STUB_SOUND=stopped run_update
-  assert_log "$SOUND_BUILD"
+  assert_log "$SOUND_PULL"
+  assert_no_log "$SOUND_BUILD"
   assert_no_log "$SOUND_UP"
-  assert_out "nidoo-sound is stopped: rebuilding its image, leaving it stopped"
+  assert_out "nidoo-sound is stopped: updating its image, leaving it stopped"
 }
 
 test_leaves_sound_alone_when_not_installed() {
   setup
   run_update
+  assert_no_log "$SOUND_PULL"
   assert_no_log "$SOUND_UP"
   assert_no_log "$SOUND_BUILD"
+}
+
+test_pulls_before_restarting() {
+  setup
+  mkdir -p "$T/repo/data"
+  echo '{}' > "$T/repo/data/hub.json"
+  run_update
+  assert_log "$HUB_PULL"
+  assert_log "$HUB"
+  assert_no_log "$HUB_BUILD"
+  [ "$(grep -n -Fx -- "$HUB" "$LOG" | cut -d: -f1)" -gt "$(grep -n -Fx -- "$HUB_PULL" "$LOG" | cut -d: -f1)" ] \
+    || fail "the restart must come after the pull"
+  setup
+  run_update --all
+  assert_log "$ALL_PULL"
+  assert_log "$ALL"
+  assert_no_log "$ALL_BUILD"
+}
+
+test_build_flag_compiles_here() {
+  setup
+  STUB_SOUND=running run_update --all --build
+  assert_log "$ALL_BUILD"
+  assert_log "$SOUND_UP_BUILD"
+  ! grep -q '^docker .*pull' "$LOG" || fail "--build must not pull"
+  setup
+  STUB_SOUND=stopped run_update --hub-only --build
+  assert_log "$HUB_BUILD"
+  assert_log "$SOUND_BUILD"
+}
+
+test_a_failed_pull_builds_instead() {
+  setup
+  STUB_SOUND=running STUB_PULL_FAILS=1 run_update --hub-only
+  assert_log "$HUB_PULL"
+  assert_log "$HUB_BUILD"
+  assert_no_log "$HUB"
+  assert_log "$SOUND_UP_BUILD"
+  assert_out "could not pull the images; building them from this checkout instead"
+}
+
+test_warns_when_the_image_lags_the_checkout() {
+  setup
+  printf '[workspace.package]\nversion = "0.1.30"\n' > "$T/repo/Cargo.toml"
+  STUB_IMAGE_VERSION=0.1.29 run_update --all
+  assert_out "the newest published image is 0.1.29 but this checkout is 0.1.30"
+  setup
+  printf '[workspace.package]\nversion = "0.1.30"\n' > "$T/repo/Cargo.toml"
+  STUB_IMAGE_VERSION=0.1.30 run_update --all
+  case "$OUT" in *"newest published image"*) fail "warned about an image that is current" ;; esac
+  setup
+  printf '[workspace.package]\nversion = "0.1.30"\n' > "$T/repo/Cargo.toml"
+  echo 'NIDOO_VERSION=0.1.20' > "$T/repo/.env"
+  STUB_IMAGE_VERSION=0.1.29 run_update --all
+  assert_out "NIDOO_VERSION in .env pins the images to 0.1.20"
+  case "$OUT" in *"newest published image"*) fail "warned despite a pin" ;; esac
 }
 
 test_rejects_bad_arguments() {
@@ -221,9 +296,10 @@ test_rejects_bad_arguments() {
 for t in test_moves_legacy_files test_never_overwrites_data test_bundled_runs_everything \
   test_override_runs_everything test_flags_win test_reexecs_after_pull \
   test_uses_sudo_when_data_is_not_writable test_reloads_the_bundled_broker \
-  test_no_reload_without_the_bundled_broker test_rebuilds_a_running_sound \
-  test_rebuilds_a_stopped_sound_without_starting_it test_leaves_sound_alone_when_not_installed \
-  test_rejects_bad_arguments; do
+  test_no_reload_without_the_bundled_broker test_updates_a_running_sound \
+  test_updates_a_stopped_sound_without_starting_it test_leaves_sound_alone_when_not_installed \
+  test_pulls_before_restarting test_build_flag_compiles_here test_a_failed_pull_builds_instead \
+  test_warns_when_the_image_lags_the_checkout test_rejects_bad_arguments; do
   echo "==> $t"
   "$t"
 done

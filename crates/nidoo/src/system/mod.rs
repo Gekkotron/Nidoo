@@ -8,6 +8,7 @@ pub mod restarts;
 pub mod sample;
 pub mod services;
 pub mod task;
+pub mod update;
 
 use std::sync::atomic::Ordering;
 

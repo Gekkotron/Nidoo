@@ -19,9 +19,9 @@ use nidoo_api::{
     EnergyKind, EntityView, FlowLabelsView, FlowView, FlowWriteOutcome, FlowsConfigView, GridDay,
     GroupSpec, GroupView, HistoryDaily, HistoryExtent, HistoryFields, HistoryRange, HistorySeries,
     HistoryToday, HomeSettings, IgnoredView, LabelEdit, LabelSwitchBody, LabelSwitchResult,
-    LastChange, NetworkWatchSpec, NetworkWatchView, NotifyInput, OverridePatch, RunView,
-    SchedulePreview, Snapshot, SupervisorSettings, SupervisorView, SystemView, VirtualSpec,
-    WeatherView,
+    LastChange, NetworkWatchSpec, NetworkWatchView, NotifyInput, OverridePatch, ReleaseCheckInput,
+    ReleaseView, RunView, SchedulePreview, Snapshot, SupervisorSettings, SupervisorView,
+    SystemView, VirtualSpec, WeatherView,
 };
 use nidoo_climate::doc::{HouseSettings, Rules, ZoneSettings};
 use nidoo_climate::view::{ClimateView, DecisionLog, LearnStatus, OverrideRequest, RoomEcoRequest};
@@ -99,6 +99,7 @@ fn short_routes() -> Router<Arc<Hub>> {
         )
         .route("/system", get(system_view))
         .route("/system/notify", put(put_system_notify))
+        .route("/system/update", get(release_view).put(put_update_check))
         .route("/supervisor", get(supervisor_view).put(put_supervisor))
         .route("/ambiances", get(list_ambiances))
         .route("/ambiances/{id}", put(put_ambiance).delete(delete_ambiance))
@@ -971,6 +972,21 @@ async fn put_system_notify(
     let Json(input) = body?;
     let notify = hub.set_system_notify(input.notify).await?;
     Ok(Json(NotifyInput { notify }))
+}
+
+/// The running version and the newest release the hub has heard of (`200`), read from memory.
+async fn release_view(State(hub): HubState) -> Json<ReleaseView> {
+    Json(hub.release_view())
+}
+
+/// Switches the release check (`200` with the view); `422` for a bad body, `503` while the
+/// database cannot save it.
+async fn put_update_check(
+    State(hub): HubState,
+    body: Body<ReleaseCheckInput>,
+) -> Result<Json<ReleaseView>, HttpError> {
+    let Json(input) = body?;
+    Ok(Json(hub.set_update_check(input.enabled).await?))
 }
 
 /// The sensor supervisor (`200`): settings, open problems, sensors still learning.

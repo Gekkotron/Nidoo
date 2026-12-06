@@ -52,7 +52,7 @@ The hub writes a small file, `system-heartbeat.json`, in its data directory (`./
 
 At the next start the hub reads that file:
 
-- **Clean stop**: the note is there. Stopping with `docker compose stop`, `docker compose restart` or `docker compose up -d --build` counts as clean, so a rebuild or an update does not look like a fault. A stop that arrives while the hub is still starting is clean too.
+- **Clean stop**: the note is there. Stopping with `docker compose stop`, `docker compose restart` or `docker compose up -d` counts as clean, so an update does not look like a fault. A stop that arrives while the hub is still starting is clean too.
 - **Unexpected stop**: there is no note, only the last heartbeat. A crash, a `kill -9`, a power cut or a host that froze all look like this. The downtime is counted from the last heartbeat, so it is accurate to about a minute.
 
 Only an unexpected restart or a task failure sends a push. A clean restart is recorded and shown in the list, and nothing is sent.

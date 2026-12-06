@@ -288,6 +288,8 @@ pub struct Hub {
     pub(crate) outages: Mutex<crate::outage::Outages>,
     /// `[system] notify`: push when the hub itself, or a service it depends on, goes down.
     pub(crate) system_notify: std::sync::atomic::AtomicBool,
+    /// `[system] update_check` and what GitHub last said about the newest release.
+    pub(crate) release: crate::system::update::ReleaseCheck,
     /// Device commands published since boot (one per publish, group members each count).
     pub(crate) commands_sent: AtomicU64,
     pub(crate) engine_lag_events: AtomicU64,
@@ -475,6 +477,7 @@ impl Hub {
             weather_notify_unreachable: cfg.weather.notify_unreachable,
             solar_notify_unreachable: cfg.solcast.notify_unreachable,
             system_notify: std::sync::atomic::AtomicBool::new(cfg.system.notify),
+            release: crate::system::update::ReleaseCheck::new(cfg.system.update_check),
             commands_sent: AtomicU64::new(0),
             engine_lag_events: AtomicU64::new(0),
             engine_lag_at: AtomicU64::new(0),

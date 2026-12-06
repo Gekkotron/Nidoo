@@ -40,6 +40,9 @@ docker compose config -q
 config=$(docker compose config --format json)
 echo "$config" | jq -e '.services.hub.depends_on == null' >/dev/null
 echo "$config" | jq -e '.services | has("init") and has("mosquitto") and has("timescaledb")' >/dev/null
+# The hub, init and sound pull the published images (latest unless .env pins a release).
+echo "$config" | jq -e '.services.hub.image == "ghcr.io/gekkotron/nidoo:latest"' >/dev/null
+echo "$config" | jq -e '.services.init.image == .services.hub.image' >/dev/null
 
 echo "== init-bundled"
 cargo run -q -p nidoo -- --data ./data init-bundled
