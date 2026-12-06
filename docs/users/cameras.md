@@ -30,7 +30,7 @@ The form has **Alerts** (the bridge switch), **Alert on** (the object labels, su
 | `ttl` | `43200` | Time to live of the alerts, in seconds. |
 | `topic_prefix` | `"frigate"` | Frigate's MQTT `topic_prefix`. |
 
-The broker user needs read on `<topic_prefix>/events`. Frigate needs `snapshots.enabled: true`, and event clips retained (`record.enabled`) for the clip update.
+The hub's broker user needs read on `<topic_prefix>/events`. With the broker that comes with Nidoo, give Frigate's own `mqtt` section the `nidoo-frigate` login (its password is under `logins` in `data/bundled.json`): it may write only `frigate/#`, so keep `topic_prefix` at `frigate` or edit the broker's ACL to match. Frigate needs `snapshots.enabled: true`, and event clips retained (`record.enabled`) for the clip update.
 
 The alerts are delivered as described in [Push notifications](push-notifications.md). Use a Frigate *viewer* account for `user` and `password`, not the admin; see [Security](security.md).
 

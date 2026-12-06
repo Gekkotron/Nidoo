@@ -38,7 +38,7 @@ Open that address from any device on the LAN. The [setup wizard](getting-started
 
 | Service | What it is |
 | --- | --- |
-| `init` | A one-shot job. The first time, it generates the broker's logins (one for the hub and its clients, one for the phone app), the broker's ACL and a password for the database, then exits. On an older install it adds the app login and the ACL. |
+| `init` | A one-shot job. The first time, it generates the broker's logins (one each for the hub, the phone app, Zigbee2MQTT, nidoo-sound and Frigate), the broker's ACL and a password for the database, then exits. On an older install it adds the logins it lacks and their ACL sections (see [Security](security.md#moving-the-clients-off-the-hubs-login)). |
 | `mosquitto` | The MQTT broker (container `nidoo-mosquitto`), on port 1883. |
 | `timescaledb` | The history and settings database (container `nidoo-timescaledb`), on port 5432. |
 | `hub` | Nidoo itself (container `nidoo-hub`), on port 8081. |
@@ -48,7 +48,8 @@ Everything the stack writes lives in `./data/` next to `compose.yml`:
 | Path | Holds |
 | --- | --- |
 | `data/hub.json` | The hub's own settings: broker, database, address, language, location. |
-| `data/bundled.json` | The generated broker and database passwords, readable only by its owner (mode 0600). The wizard pre-fills them from here. |
+| `data/bundled.json` | The generated broker and database passwords, readable only by its owner (mode 0600). The wizard pre-fills them from here, and each client's broker login is under `logins`. |
+| `data/broker-clients.json` | The clients the hub saw connect to the bundled broker, with the login each used; it feeds the Broker logins panel. |
 | `data/mosquitto/` | The broker's config (with `config/acl`, its ACL; see [Security](security.md#the-broker)), retained messages and log. |
 | `data/timescaledb/` | The database files. |
 | `data/system-heartbeat.json` | The hub's heartbeat, refreshed every minute, and the note of a clean stop. It tells the next start whether the last stop was clean; see [System health](system-health.md#clean-and-unexpected-stops). |
@@ -57,20 +58,26 @@ For your settings, flows and history, use the hub's own [backup](backup.md), whi
 
 ## Point Zigbee2MQTT at the bundled broker
 
-The bundled broker listens on port 1883 on every interface and does not accept anonymous clients. In Zigbee2MQTT's `configuration.yaml`:
+The bundled broker listens on port 1883 on every interface and does not accept anonymous clients. Zigbee2MQTT has a login of its own, `nidoo-z2m`, limited to its own topics. In Zigbee2MQTT's `configuration.yaml`:
 
 ```yaml
 mqtt:
   server: mqtt://192.168.1.20:1883
-  user: nidoo
-  password: <mqtt_password from data/bundled.json>   # sudo jq -r .mqtt_password data/bundled.json
+  user: nidoo-z2m
+  password: <from data/bundled.json>   # sudo jq -r '.logins["nidoo-z2m"]' data/bundled.json
 ```
 
-Then set the discovery prefix as described in [Zigbee2MQTT](zigbee2mqtt.md). If you prefer a separate login for Zigbee2MQTT, add a second user inside the broker container and restart it. The broker's ACL gives every login full access except the app's `nidoo-app`:
+Then set the discovery prefix as described in [Zigbee2MQTT](zigbee2mqtt.md). Frigate's `mqtt` section takes `nidoo-frigate` the same way (`.logins["nidoo-frigate"]`). A Zigbee2MQTT or Frigate set up before these logins existed keeps working on the hub's login until you switch it; see [Security](security.md#moving-the-clients-off-the-hubs-login).
+
+A device of your own needs its own login and a section in the ACL (`data/mosquitto/config/acl`), or the broker refuses all its topics:
 
 ```bash
-docker exec -it nidoo-mosquitto mosquitto_passwd /mosquitto/config/passwd zigbee2mqtt
-docker compose restart mosquitto
+docker exec -it nidoo-mosquitto mosquitto_passwd /mosquitto/config/passwd water-heater
+# add to data/mosquitto/config/acl:
+#   user water-heater
+#   topic readwrite water-heater/#
+#   topic write nidoo/+/+/config
+docker compose kill -s HUP mosquitto
 ```
 
 ## Bring your own broker and database

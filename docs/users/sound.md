@@ -114,9 +114,13 @@ only gets a fresh image. Update ESPHome on the satellites at the same time:
 the two go together. Without the script, update it with the command above.
 
 With the Compose install there is nothing to set: the service reads the
-hub's broker (host, port, user and password) and the hub's web address from
-`data/hub.json`, the file the hub writes when its broker is set up, and the
-two share `data/` and the host network. The file is read at startup, so
+hub's broker (host and port) and the hub's web address from `data/hub.json`,
+the file the hub writes when its broker is set up, and the two share `data/`
+and the host network. When the hub uses the bundled broker's login, the
+service logs in as `nidoo-sound` instead, with the password `init` wrote in
+`data/bundled.json`; that login may write only `nidoo-sound/#` and the
+discovery of the speakers (see [Security](security.md#the-broker)). Otherwise
+it uses the hub's login. The file is read at startup, so
 restart the service after changing the hub's broker:
 `docker compose up -d --force-recreate sound`.
 
