@@ -88,7 +88,11 @@ async fn run(config: Option<PathBuf>) -> anyhow::Result<()> {
         input_port = cfg.input_port,
         broker = %cfg.mqtt.host.as_ref().map_or_else(|| "off".to_string(), |h| format!("{h}:{}", cfg.mqtt.port)),
         broker_user = cfg.mqtt.user.as_deref().unwrap_or("(none)"),
-        login_from = if cfg.broker_from_hub { "hub.json" } else { "settings" },
+        login_from = match cfg.broker_login {
+            config::BrokerLogin::Own => "bundled.json (own login)",
+            config::BrokerLogin::Hub => "hub.json",
+            config::BrokerLogin::None => "settings",
+        },
         "nidoo-sound started"
     );
     if cfg.mqtt_enabled() && cfg.mqtt.user.is_none() {

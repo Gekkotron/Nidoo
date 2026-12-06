@@ -19,6 +19,22 @@ pub const DEFAULT_CONFIG_FILE: &str = "nidoo-sound.toml";
 pub const ENV_PREFIX: &str = "NIDOO_SOUND_";
 /// The hub's own settings file (`crates/nidoo/src/setup/hub_file.rs`).
 pub const HUB_FILE: &str = "hub.json";
+/// The bundled broker's logins, written by the hub's `init-bundled`.
+pub const BUNDLED_FILE: &str = "bundled.json";
+/// This service's name in `bundled.json`'s `logins`.
+const SOUND_LOGIN: &str = "nidoo-sound";
+
+/// Which login the broker connection ended up with (for the startup log).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BrokerLogin {
+    /// Set by the TOML file or the environment, or no broker.
+    #[default]
+    None,
+    /// The hub's own login from `hub.json`.
+    Hub,
+    /// This service's own login from `bundled.json`.
+    Own,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -52,9 +68,9 @@ pub struct SoundConfig {
     /// The hub's web address, where its speech clips are fetched
     /// (`NIDOO_SOUND_HUB_URL`); by default the one in `hub.json`.
     pub hub_url: Option<String>,
-    /// The broker login came from the hub's `hub.json` (for the startup log).
+    /// Where the broker login came from (for the startup log).
     #[serde(skip)]
-    pub broker_from_hub: bool,
+    pub broker_login: BrokerLogin,
     /// The hub's web address derived from `hub.json`'s `http.bind`.
     #[serde(skip)]
     pub hub_http: Option<String>,
@@ -75,7 +91,7 @@ impl Default for SoundConfig {
             discovery_prefix: "homeassistant".into(),
             ui_prefix: "nidoo/ui".into(),
             hub_url: None,
-            broker_from_hub: false,
+            broker_login: BrokerLogin::None,
             hub_http: None,
         }
     }
@@ -106,9 +122,27 @@ impl SoundConfig {
         let mut config = match &hub.mqtt {
             None => first,
             Some(broker) => {
-                let mut config = own(defaults().merge(Serialized::default("mqtt", broker)))?;
-                config.broker_from_hub =
-                    config.mqtt.user == broker.user && config.mqtt.password == broker.password;
+                let sound = read_bundled_file(&first.data_dir.join(BUNDLED_FILE))
+                    .and_then(|b| b.sound_login(broker.user.as_deref()));
+                let layer = match &sound {
+                    Some(password) => HubBroker {
+                        user: Some(SOUND_LOGIN.into()),
+                        password: Some(password.clone()),
+                        ..broker.clone()
+                    },
+                    None => broker.clone(),
+                };
+                let mut config = own(defaults().merge(Serialized::default("mqtt", &layer)))?;
+                config.broker_login =
+                    if config.mqtt.user == layer.user && config.mqtt.password == layer.password {
+                        if sound.is_some() {
+                            BrokerLogin::Own
+                        } else {
+                            BrokerLogin::Hub
+                        }
+                    } else {
+                        BrokerLogin::None
+                    };
                 config
             }
         };
@@ -145,7 +179,7 @@ fn http_url(bind: &str) -> String {
 
 /// The broker part of the hub's `hub.json`. Its client id is left out on
 /// purpose: two clients with one id would keep kicking each other off.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct HubBroker {
     host: String,
     port: u16,
@@ -175,6 +209,39 @@ fn read_hub_file(path: &Path) -> Option<HubFile> {
         Ok(file) => Some(file),
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "ignoring the hub's settings file");
+            None
+        }
+    }
+}
+
+/// The parts of the hub's `bundled.json` we use.
+#[derive(Debug, Default, Deserialize)]
+struct BundledFile {
+    #[serde(default)]
+    mqtt_user: Option<String>,
+    #[serde(default)]
+    logins: std::collections::BTreeMap<String, String>,
+}
+
+impl BundledFile {
+    /// This service's password, when the hub logs in to the bundled broker
+    /// as `hub_user`.
+    fn sound_login(&self, hub_user: Option<&str>) -> Option<String> {
+        if hub_user.is_none() || self.mqtt_user.as_deref() != hub_user {
+            return None;
+        }
+        self.logins.get(SOUND_LOGIN).cloned()
+    }
+}
+
+/// The bundled broker's logins file, or `None` when it is missing or
+/// unreadable (then there is no sound login).
+fn read_bundled_file(path: &Path) -> Option<BundledFile> {
+    let text = std::fs::read_to_string(path).ok()?;
+    match serde_json::from_str::<BundledFile>(&text) {
+        Ok(file) => Some(file),
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "ignoring the bundled broker's logins file");
             None
         }
     }
@@ -314,7 +381,68 @@ mod tests {
             assert_eq!(c.mqtt.password.as_deref(), Some("secret"));
             // Our own client id: two clients with one id kick each other off.
             assert_eq!(c.mqtt.client_id, MqttSettings::default().client_id);
-            assert!(c.broker_from_hub);
+            assert_eq!(c.broker_login, BrokerLogin::Hub);
+            Ok(())
+        });
+    }
+
+    const BUNDLED_JSON: &str = r#"{"mqtt_user":"nidoo","mqtt_password":"p","db_user":"d","logins":{"nidoo-frigate":"f","nidoo-sound":"s","nidoo-z2m":"z"},"extra":1}"#;
+
+    #[test]
+    fn bundled_sound_login_replaces_hub_login() {
+        figment::Jail::expect_with(|jail| {
+            jail.create_dir("data")?;
+            jail.create_file("data/hub.json", &HUB_JSON.replace("\"hub\"", "\"nidoo\""))?;
+            jail.create_file("data/bundled.json", BUNDLED_JSON)?;
+            let c = SoundConfig::load(None).unwrap();
+            assert_eq!(c.mqtt.user.as_deref(), Some("nidoo-sound"));
+            assert_eq!(c.mqtt.password.as_deref(), Some("s"));
+            assert_eq!(c.mqtt.host.as_deref(), Some("hub-broker"));
+            assert_eq!(c.mqtt.port, 1884);
+            assert_eq!(c.broker_login, BrokerLogin::Own);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn env_login_still_wins() {
+        figment::Jail::expect_with(|jail| {
+            jail.create_dir("data")?;
+            jail.create_file("data/hub.json", &HUB_JSON.replace("\"hub\"", "\"nidoo\""))?;
+            jail.create_file("data/bundled.json", BUNDLED_JSON)?;
+            jail.set_env("NIDOO_SOUND_MQTT__USER", "sound");
+            jail.set_env("NIDOO_SOUND_MQTT__PASSWORD", "other");
+            let c = SoundConfig::load(None).unwrap();
+            assert_eq!(c.mqtt.user.as_deref(), Some("sound"));
+            assert_eq!(c.mqtt.password.as_deref(), Some("other"));
+            assert_eq!(c.broker_login, BrokerLogin::None);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn other_hub_user_keeps_hub_login() {
+        figment::Jail::expect_with(|jail| {
+            jail.create_dir("data")?;
+            jail.create_file("data/hub.json", HUB_JSON)?;
+            jail.create_file("data/bundled.json", BUNDLED_JSON)?;
+            let c = SoundConfig::load(None).unwrap();
+            assert_eq!(c.mqtt.user.as_deref(), Some("hub"));
+            assert_eq!(c.mqtt.password.as_deref(), Some("secret"));
+            assert_eq!(c.broker_login, BrokerLogin::Hub);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn no_bundled_file_keeps_hub_login() {
+        figment::Jail::expect_with(|jail| {
+            jail.create_dir("data")?;
+            jail.create_file("data/hub.json", &HUB_JSON.replace("\"hub\"", "\"nidoo\""))?;
+            let c = SoundConfig::load(None).unwrap();
+            assert_eq!(c.mqtt.user.as_deref(), Some("nidoo"));
+            assert_eq!(c.mqtt.password.as_deref(), Some("secret"));
+            assert_eq!(c.broker_login, BrokerLogin::Hub);
             Ok(())
         });
     }
@@ -354,14 +482,14 @@ mod tests {
             jail.create_file("data/hub.json", r#"{"finished":false}"#)?;
             let c = SoundConfig::load(None).unwrap();
             assert_eq!(
-                (c.mqtt.clone(), c.broker_from_hub),
-                (MqttSettings::default(), false)
+                (c.mqtt.clone(), c.broker_login),
+                (MqttSettings::default(), BrokerLogin::None)
             );
             jail.create_file("data/hub.json", "{\"mqtt\":")?;
             let c = SoundConfig::load(None).unwrap();
             assert_eq!(
-                (c.mqtt, c.broker_from_hub),
-                (MqttSettings::default(), false)
+                (c.mqtt, c.broker_login),
+                (MqttSettings::default(), BrokerLogin::None)
             );
             Ok(())
         });
