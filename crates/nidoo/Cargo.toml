@@ -74,6 +74,7 @@ tokio-util = { version = "0.7", features = ["io", "compat"] }
 suppaftp = { version = "7", features = ["tokio"] }
 
 [dev-dependencies]
+nidoo-assist = { path = "../nidoo-assist", features = ["schemars", "fixture"] }
 assert_cmd.workspace = true
 figment = { workspace = true, features = ["test"] }
 rmcp = { workspace = true, features = ["transport-child-process"] }
