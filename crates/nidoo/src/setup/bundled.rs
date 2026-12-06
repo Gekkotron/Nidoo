@@ -1,7 +1,8 @@
 //! `bundled.json`: the credentials of the broker and database the compose file ships.
 
+use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use std::io::Write;
 
@@ -28,6 +29,16 @@ pub struct Bundled {
     pub app_mqtt_user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_mqtt_password: Option<String>,
+    /// The other clients' broker logins ([`CLIENT_LOGINS`]), name → password. Empty in a
+    /// `bundled.json` written before them; the next `init-bundled` adds them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub logins: BTreeMap<String, String>,
+    /// The hub's next broker password while a change waits for the broker to reload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_mqtt_password: Option<String>,
+    /// When that change started (unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_since: Option<i64>,
 }
 
 impl Bundled {
@@ -37,6 +48,11 @@ impl Bundled {
             self.app_mqtt_user.as_deref()?,
             self.app_mqtt_password.as_deref()?,
         ))
+    }
+
+    /// The password of one of the [`CLIENT_LOGINS`], when it exists.
+    pub fn login(&self, name: &str) -> Option<&str> {
+        self.logins.get(name).map(String::as_str)
     }
 }
 
@@ -53,6 +69,12 @@ impl fmt::Debug for Bundled {
                 "app_mqtt_password",
                 &self.app_mqtt_password.as_ref().map(|_| "***"),
             )
+            .field("logins", &self.logins.keys().collect::<Vec<_>>())
+            .field(
+                "pending_mqtt_password",
+                &self.pending_mqtt_password.as_ref().map(|_| "***"),
+            )
+            .field("pending_since", &self.pending_since)
             .finish()
     }
 }
@@ -65,12 +87,19 @@ pub fn load(dir: &Path) -> Option<Bundled> {
 
 /// The broker configuration shipped to the bundled Mosquitto; written once, then the user's.
 const MOSQUITTO_CONF: &str = include_str!("../../assets/mosquitto.conf");
-/// The broker ACL shipped next to it: every user keeps full access except the app login.
+/// The broker ACL shipped next to it: one `user` section per login.
 const MOSQUITTO_ACL: &str = include_str!("../../assets/mosquitto.acl");
+/// The ACL #205 shipped: every login full access but the app's. An upgrade replaces it only
+/// when it is unchanged and no login of the user's own relies on its `pattern readwrite #`.
+const MOSQUITTO_ACL_V1: &str = include_str!("../../assets/mosquitto.acl.v1");
 /// The line an upgrade appends to a `mosquitto.conf` that names no ACL file.
 const ACL_FILE_LINE: &str = "acl_file /mosquitto/config/acl";
+/// The line an upgrade appends to a `mosquitto.conf` that does not log to `$SYS/broker/log`.
+const LOG_TOPIC_LINE: &str = "log_dest topic";
 /// The phone app's broker user; `mosquitto.acl` names it.
 pub const APP_MQTT_USER: &str = "nidoo-app";
+/// The other clients' broker users, each with its own section in `mosquitto.acl`.
+pub const CLIENT_LOGINS: [&str; 3] = ["nidoo-z2m", "nidoo-sound", "nidoo-frigate"];
 /// Fixed user and database names of the bundled stack.
 const BUNDLED_NAME: &str = "nidoo";
 /// Mosquitto's PBKDF2 iteration count for `$7$` hashes.
@@ -83,8 +112,11 @@ const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 pub enum InitOutcome {
     Created,
     Kept,
-    /// An install from before the app login: the app login and the ACL were added.
-    AppLoginAdded,
+    /// An install from before some logins: they were added to `passwd`, `bundled.json` and the
+    /// ACL. `app` when the phone app's login was among them.
+    LoginsAdded {
+        app: bool,
+    },
     HubConfigured,
     DatabaseWithoutCredentials,
 }
@@ -119,17 +151,14 @@ pub fn random_secret() -> String {
 }
 
 /// Creates the bundled broker and database credentials unless they, or a hub that does not
-/// use them, already exist; adds the app login and the ACL to an install from before them.
-/// `bundled.json` is written last: a run that stops earlier leaves it as it was, so the next
-/// run starts over.
+/// use them, already exist; adds the missing logins and their ACL sections to an install from
+/// before them. `bundled.json` is written last: a run that stops earlier leaves it as it was,
+/// so the next run starts over.
 pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
     if dir.join(BUNDLED_FILE).exists() {
         return match load(dir) {
-            Some(b) if b.app_login().is_none() => {
-                add_app_login(dir, b)?;
-                Ok(InitOutcome::AppLoginAdded)
-            }
-            _ => Ok(InitOutcome::Kept),
+            Some(b) => add_missing_logins(dir, b),
+            None => Ok(InitOutcome::Kept),
         };
     }
     if dir.join(HUB_FILE).exists() {
@@ -140,6 +169,11 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
     }
     let app_password = random_secret();
     let app_line = password_line(APP_MQTT_USER, &app_password)?;
+    let logins: BTreeMap<String, String> = CLIENT_LOGINS
+        .iter()
+        .map(|name| ((*name).to_owned(), random_secret()))
+        .collect();
+    let mut passwd = String::new();
     let bundled = Bundled {
         mqtt_user: BUNDLED_NAME.into(),
         mqtt_password: random_secret(),
@@ -148,8 +182,21 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
         db_name: BUNDLED_NAME.into(),
         app_mqtt_user: Some(APP_MQTT_USER.into()),
         app_mqtt_password: Some(app_password),
+        logins,
+        pending_mqtt_password: None,
+        pending_since: None,
     };
-    let hub_line = password_line(&bundled.mqtt_user, &bundled.mqtt_password)?;
+    for line in [
+        password_line(&bundled.mqtt_user, &bundled.mqtt_password)?,
+        app_line,
+    ] {
+        passwd.push_str(&line);
+        passwd.push('\n');
+    }
+    for name in CLIENT_LOGINS {
+        passwd.push_str(&password_line(name, &bundled.logins[name])?);
+        passwd.push('\n');
+    }
 
     let config = dir.join("mosquitto/config");
     std::fs::create_dir_all(&config)?;
@@ -158,11 +205,8 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
         std::fs::write(&conf, MOSQUITTO_CONF).context("writing mosquitto.conf")?;
     }
     write_acl(&config)?;
-    write_private_atomic(
-        &config.join("passwd"),
-        format!("{hub_line}\n{app_line}\n").as_bytes(),
-    )
-    .context("writing the broker password file")?;
+    write_private_atomic(&config.join("passwd"), passwd.as_bytes())
+        .context("writing the broker password file")?;
     write_private_atomic(
         &dir.join("bundled/db-password"),
         bundled.db_password.as_bytes(),
@@ -174,11 +218,29 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
     Ok(InitOutcome::Created)
 }
 
-/// Adds the app login to `passwd` (every other line kept, a stale app line replaced), the ACL
-/// file when missing, and an `acl_file` line to a `mosquitto.conf` that names none.
-fn add_app_login(dir: &Path, mut bundled: Bundled) -> anyhow::Result<()> {
-    let password = random_secret();
-    let app_line = password_line(APP_MQTT_USER, &password)?;
+/// Adds the logins `bundled` lacks (the app's, then [`CLIENT_LOGINS`]) to `passwd` (every
+/// other line kept, a stale line of an added login replaced), their sections to the ACL, and
+/// `acl_file` and `log_dest topic` lines to a `mosquitto.conf` that lacks them. An install with
+/// every login is left as it is.
+fn add_missing_logins(dir: &Path, mut bundled: Bundled) -> anyhow::Result<InitOutcome> {
+    let mut added: Vec<(&str, String)> = Vec::new();
+    let app = bundled.app_login().is_none();
+    if app {
+        let password = random_secret();
+        bundled.app_mqtt_user = Some(APP_MQTT_USER.into());
+        bundled.app_mqtt_password = Some(password.clone());
+        added.push((APP_MQTT_USER, password));
+    }
+    for name in CLIENT_LOGINS {
+        if bundled.login(name).is_none() {
+            let password = random_secret();
+            bundled.logins.insert(name.to_owned(), password.clone());
+            added.push((name, password));
+        }
+    }
+    if added.is_empty() {
+        return Ok(InitOutcome::Kept);
+    }
     let config = dir.join("mosquitto/config");
     std::fs::create_dir_all(&config)?;
     let passwd_path = config.join("passwd");
@@ -187,46 +249,150 @@ fn add_app_login(dir: &Path, mut bundled: Bundled) -> anyhow::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e).context("reading the broker password file"),
     };
-    let prefix = format!("{APP_MQTT_USER}:");
+    let names: Vec<&str> = added.iter().map(|(name, _)| *name).collect();
+    let known = |user: &str| {
+        user == bundled.mqtt_user || user == APP_MQTT_USER || CLIENT_LOGINS.contains(&user)
+    };
+    let own_login = old
+        .lines()
+        .filter_map(|l| l.split_once(':').map(|(user, _)| user))
+        .any(|user| !user.is_empty() && !known(user));
     let mut passwd: String = old
         .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with(&prefix))
+        .filter(|l| {
+            !l.is_empty()
+                && !names
+                    .iter()
+                    .any(|n| l.split_once(':').map(|(u, _)| u) == Some(n))
+        })
         .map(|l| format!("{l}\n"))
         .collect();
-    passwd.push_str(&app_line);
-    passwd.push('\n');
-    write_acl(&config)?;
+    for (name, password) in &added {
+        passwd.push_str(&password_line(name, password)?);
+        passwd.push('\n');
+    }
+    add_acl_sections(&config, &names, own_login)?;
     write_private_atomic(&passwd_path, passwd.as_bytes())
         .context("writing the broker password file")?;
-    let conf = config.join("mosquitto.conf");
-    match std::fs::read_to_string(&conf) {
-        Ok(text) if has_acl_file(&text) => {}
-        Ok(text) => {
-            let mut f = std::fs::OpenOptions::new()
-                .append(true)
-                .open(&conf)
-                .context("opening mosquitto.conf")?;
-            let newline = if text.is_empty() || text.ends_with('\n') {
-                ""
-            } else {
-                "\n"
+    add_conf_lines(&config)?;
+    write_bundled(dir, &bundled)?;
+    Ok(InitOutcome::LoginsAdded { app })
+}
+
+/// The ACL after an upgrade that added `names`. A missing file counts as the #205 one, which
+/// gave every login full access. That file, unchanged and with no login of the user's own
+/// (`own_login`) relying on it, becomes the shipped one; any other file keeps its text and gets
+/// the section of each added login it does not name, which changes nothing for the others.
+fn add_acl_sections(config: &Path, names: &[&str], own_login: bool) -> anyhow::Result<()> {
+    let path = config.join("acl");
+    let current = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).context("reading the broker ACL"),
+    };
+    let base = current.as_deref().unwrap_or(MOSQUITTO_ACL_V1);
+    let text = if base == MOSQUITTO_ACL_V1 && !own_login {
+        MOSQUITTO_ACL.to_owned()
+    } else {
+        let mut text = base.to_owned();
+        for name in names {
+            if has_user_section(&text, name) {
+                continue;
+            }
+            let Some(section) = acl_section(name) else {
+                continue;
             };
-            writeln!(f, "{newline}{ACL_FILE_LINE}").context("writing mosquitto.conf")?;
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('\n');
+            text.push_str(section);
+            text.push('\n');
         }
+        text
+    };
+    if current.as_deref() == Some(text.as_str()) {
+        return Ok(());
+    }
+    write_private_atomic(&path, text.as_bytes()).context("writing the broker ACL")
+}
+
+/// One login's section of the shipped ACL: its `user` line up to the next one, without the
+/// trailing blank lines.
+fn acl_section(name: &str) -> Option<&'static str> {
+    let mut start = None;
+    let mut offset = 0;
+    for line in MOSQUITTO_ACL.split_inclusive('\n') {
+        let is_user = line.trim_start().starts_with("user ");
+        match start {
+            None if is_user && line.split_whitespace().nth(1) == Some(name) => {
+                start = Some(offset);
+            }
+            Some(s) if is_user => return Some(MOSQUITTO_ACL[s..offset].trim_end()),
+            _ => {}
+        }
+        offset += line.len();
+    }
+    start.map(|s| MOSQUITTO_ACL[s..].trim_end())
+}
+
+/// Whether an ACL already has a `user <name>` line (a commented one does not count).
+fn has_user_section(acl: &str, name: &str) -> bool {
+    acl.lines().any(|l| {
+        let mut words = l.split_whitespace();
+        words.next() == Some("user") && words.next() == Some(name)
+    })
+}
+
+/// Appends the `acl_file` and `log_dest topic` lines a `mosquitto.conf` lacks; writes the
+/// shipped file when there is none.
+fn add_conf_lines(config: &Path) -> anyhow::Result<()> {
+    let conf = config.join("mosquitto.conf");
+    let text = match std::fs::read_to_string(&conf) {
+        Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::write(&conf, MOSQUITTO_CONF).context("writing mosquitto.conf")?;
+            return std::fs::write(&conf, MOSQUITTO_CONF).context("writing mosquitto.conf");
         }
         Err(e) => return Err(e).context("reading mosquitto.conf"),
+    };
+    let mut lines = Vec::new();
+    if !has_acl_file(&text) {
+        lines.push(ACL_FILE_LINE);
     }
-    bundled.app_mqtt_user = Some(APP_MQTT_USER.into());
-    bundled.app_mqtt_password = Some(password);
-    write_bundled(dir, &bundled)
+    if !has_log_topic(&text) {
+        lines.push(LOG_TOPIC_LINE);
+    }
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&conf)
+        .context("opening mosquitto.conf")?;
+    let newline = if text.is_empty() || text.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    write!(f, "{newline}").context("writing mosquitto.conf")?;
+    for line in lines {
+        writeln!(f, "{line}").context("writing mosquitto.conf")?;
+    }
+    Ok(())
 }
 
 /// Whether a `mosquitto.conf` already names an ACL file (a commented line does not count).
 fn has_acl_file(conf: &str) -> bool {
     conf.lines()
         .any(|l| l.split_whitespace().next() == Some("acl_file"))
+}
+
+/// Whether a `mosquitto.conf` already logs to `$SYS/broker/log` (`log_dest topic`).
+fn has_log_topic(conf: &str) -> bool {
+    conf.lines().any(|l| {
+        let mut words = l.split_whitespace();
+        words.next() == Some("log_dest") && words.next() == Some("topic")
+    })
 }
 
 /// The shipped ACL, unless an ACL file is already there: then it is the user's.
@@ -238,13 +404,33 @@ fn write_acl(config: &Path) -> anyhow::Result<()> {
     write_private_atomic(&path, MOSQUITTO_ACL.as_bytes()).context("writing the broker ACL")
 }
 
+/// The bundled broker's password file.
+pub fn passwd_path(dir: &Path) -> PathBuf {
+    dir.join("mosquitto/config/passwd")
+}
+
+/// Writes `user`'s line in the bundled broker's `passwd` with `password`, keeping every other
+/// line. The broker reads the file again only when it reloads.
+pub fn replace_passwd_line(dir: &Path, user: &str, password: &str) -> anyhow::Result<()> {
+    let path = passwd_path(dir);
+    let old = std::fs::read_to_string(&path).context("reading the broker password file")?;
+    let mut passwd: String = old
+        .lines()
+        .filter(|l| !l.is_empty() && l.split_once(':').map(|(u, _)| u) != Some(user))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    passwd.push_str(&password_line(user, password)?);
+    passwd.push('\n');
+    write_private_atomic(&path, passwd.as_bytes()).context("writing the broker password file")
+}
+
 fn password_line(user: &str, password: &str) -> anyhow::Result<String> {
     let mut salt = [0u8; 12];
     getrandom::getrandom(&mut salt).context("reading random bytes")?;
     Ok(mosquitto_password_line(user, password, &salt))
 }
 
-fn write_bundled(dir: &Path, bundled: &Bundled) -> anyhow::Result<()> {
+pub fn write_bundled(dir: &Path, bundled: &Bundled) -> anyhow::Result<()> {
     write_private_atomic(
         &dir.join(BUNDLED_FILE),
         &serde_json::to_vec_pretty(bundled)?,

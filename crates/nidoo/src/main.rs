@@ -325,12 +325,23 @@ async fn run() -> anyhow::Result<ExitCode> {
                     data_dir.join(bundled::BUNDLED_FILE).display()
                 ),
                 InitOutcome::Kept => println!("bundled credentials already exist; nothing changed"),
-                InitOutcome::AppLoginAdded => println!(
-                    "added the phone app's broker login ({}) and the broker ACL; reload \
-                     Mosquitto with `docker compose kill -s HUP mosquitto`, then scan the \
-                     setup QR again on each phone",
-                    bundled::APP_MQTT_USER
-                ),
+                InitOutcome::LoginsAdded { app } => {
+                    println!(
+                        "added the broker logins {} and their ACL sections; their passwords \
+                         are in {}. Reload Mosquitto with `docker compose kill -s HUP \
+                         mosquitto`. Each client keeps working on the hub's login until you \
+                         give it its own",
+                        bundled::CLIENT_LOGINS.join(", "),
+                        data_dir.join(bundled::BUNDLED_FILE).display()
+                    );
+                    if app {
+                        println!(
+                            "the phone app has its own login too ({}): scan the setup QR \
+                             again on each phone",
+                            bundled::APP_MQTT_USER
+                        );
+                    }
+                }
                 InitOutcome::HubConfigured => {
                     println!("this hub is already set up; no bundled credentials created")
                 }
