@@ -5,6 +5,7 @@
 mod alerts;
 mod ambiances;
 mod backup;
+mod broker;
 mod cameras;
 mod dashboards;
 mod energy;
@@ -41,6 +42,7 @@ pub use backup::{
     BackupSummary, BackupView, FtpCheck, FtpInput, FtpSource, FtpStep, FtpView, LastBackup,
     RemoteBackup, RestoreErrorCode, RestoreFromFtp, RestoreProgress, RestoredZ2m,
 };
+pub use broker::{BrokerView, RotationView, SharedClient};
 pub use cameras::{CameraInfo, CamerasView};
 pub use dashboards::{
     Dashboard, DashboardReorder, DashboardView, HOUSE_ID, HOUSE_NAME, MAX_CAMERAS, Span, Widget,

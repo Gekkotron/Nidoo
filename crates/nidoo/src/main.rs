@@ -190,6 +190,17 @@ async fn run() -> anyhow::Result<ExitCode> {
                 });
             }
             hub.set_setup(Arc::clone(&setup_ctx));
+            // Before the broker link, so the first (re)connect already subscribes to its log.
+            if let Some(stored) = nidoo::setup::bundled::load(&data_dir)
+                && cfg.mqtt.user.as_deref() == Some(stored.mqtt_user.as_str())
+            {
+                hub.set_broker_clients(Arc::new(nidoo::broker::BrokerClients::load(
+                    &data_dir,
+                    &stored.mqtt_user,
+                    &cfg.mqtt.client_id,
+                    nidoo::clock::now() as i64,
+                )));
+            }
             let mut history_tasks = Vec::new();
             if cfg.history.enabled() {
                 match History::start(&cfg.history, hub.zone()) {
