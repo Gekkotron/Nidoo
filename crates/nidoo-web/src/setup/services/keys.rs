@@ -1,9 +1,9 @@
-//! The Solcast, Frigate and Push forms of the Services step. Each is a hub settings section, so
+//! The Solcast, Frigate, Home Assistant and Push forms of the Services step. Each is a hub settings section, so
 //! a save restarts the hub. A form shows a few fields and sends the section's other keys back
 //! exactly as the hub returned them, and a secret is always a string: `""` keeps the stored one.
 
 use leptos::prelude::*;
-use nidoo_api::{FrigateView, PushView, SolcastView, TestResult};
+use nidoo_api::{FrigateView, HomeAssistantView, PushView, SolcastView, TestResult};
 use serde_json::{Value, json};
 use wasm_bindgen_futures::JsFuture;
 
@@ -453,6 +453,119 @@ pub fn FrigateForm(applying_target: String) -> impl IntoView {
     let loaded = load_section("frigate");
     loaded_view(loaded, move |base| {
         view! { <FrigateFields base=base applying_target=applying_target.clone() /> }.into_any()
+    })
+}
+
+#[component]
+fn HomeAssistantFields(base: Value, applying_target: String) -> impl IntoView {
+    let t = use_setup_text();
+    let lang = crate::i18n::use_lang();
+    let view = serde_json::from_value::<HomeAssistantView>(base.clone()).ok();
+    let token_saved = view.as_ref().is_some_and(|v| v.token.set);
+    let on = RwSignal::new(view.as_ref().is_some_and(|v| v.enabled));
+    let url = RwSignal::new(
+        view.as_ref()
+            .and_then(|v| v.url.clone())
+            .unwrap_or_default(),
+    );
+    let token = RwSignal::new(String::new());
+    let joined = |f: fn(&HomeAssistantView) -> &Vec<String>| {
+        RwSignal::new(view.as_ref().map(|v| f(v).join(", ")).unwrap_or_default())
+    };
+    let include = joined(|v| &v.include);
+    let exclude = joined(|v| &v.exclude);
+    let saving = RwSignal::new(false);
+    let testing = RwSignal::new(false);
+    let failure = RwSignal::new(None::<String>);
+    let tested: Tested = RwSignal::new(None);
+    let body = move || {
+        with_fields(
+            base.clone(),
+            &[
+                ("enabled", json!(on.get_untracked())),
+                ("url", json!(url.get_untracked())),
+                ("token", json!(token.get_untracked())),
+                ("include", json!(parse_list(&include.get_untracked()))),
+                ("exclude", json!(parse_list(&exclude.get_untracked()))),
+            ],
+        )
+    };
+    let placeholder = Signal::derive(move || token_saved.then(|| t(SetupText::SecretSaved)));
+    let run = {
+        let body = body.clone();
+        move |_| {
+            if !testing.get_untracked() {
+                run_test("homeassistant", body(), tested, testing);
+            }
+        }
+    };
+    let on_save = Callback::new(move |()| {
+        save("homeassistant", body(), &applying_target, saving, failure);
+    });
+    view! {
+        <div class="svc__form">
+            <label class="override__flag svc__switch">
+                <span class="override__label">{move || t(SetupText::HaEnabled)}</span>
+                <button
+                    type="button"
+                    role="switch"
+                    class="switch"
+                    class:switch--on=move || on.get()
+                    aria-checked=move || on.get().to_string()
+                    on:click=move |_| on.update(|v| *v = !*v)
+                >
+                    <span class="switch__knob"></span>
+                </button>
+            </label>
+            <p class="settings__hint">{move || t(SetupText::HaHelp)}</p>
+            <div class="loc__grid">
+                <TextField id="ha-url" label=SetupText::HaUrl value=url wide=true />
+                <TextField
+                    id="ha-token"
+                    label=SetupText::HaToken
+                    value=token
+                    password=true
+                    wide=true
+                    placeholder=placeholder
+                />
+                <TextField id="ha-include" label=SetupText::HaInclude value=include wide=true />
+                <TextField id="ha-exclude" label=SetupText::HaExclude value=exclude wide=true />
+            </div>
+            <div class="conn__result" role="status">
+                {outcome(
+                    tested,
+                    move |r| {
+                        let n = r.detail.as_ref().and_then(|d| d["entities"].as_u64())?;
+                        Some(
+                            crate::i18n::setup::setup_text(lang(), SetupText::HaEntities)
+                                .replace("{n}", &n.to_string()),
+                        )
+                    },
+                )}
+            </div>
+            <div class="loc__actions">
+                <button
+                    type="button"
+                    class="btn"
+                    prop:disabled=move || testing.get() || saving.get()
+                    on:click=run
+                >
+                    {move || t(if testing.get() { SetupText::Testing } else { SetupText::TestConnection })}
+                </button>
+            </div>
+            <SaveRow saving=saving failure=failure blocked=false on_save=on_save />
+        </div>
+    }
+}
+
+/// The Home Assistant bridge: switch, address, token and entity patterns, with a connection
+/// test.
+#[component]
+pub fn HomeAssistantForm(applying_target: String) -> impl IntoView {
+    let loaded = load_section("homeassistant");
+    loaded_view(loaded, move |base| {
+        view! { <HomeAssistantFields base=base applying_target=applying_target.clone() /> }
+            .into_any()
     })
 }
 

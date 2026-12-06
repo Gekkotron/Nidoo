@@ -219,6 +219,7 @@ async fn run() -> anyhow::Result<ExitCode> {
             );
             let weather = hub.start_weather();
             let solar = hub.start_solar();
+            let homeassistant = hub.start_homeassistant();
             let outage_watch = hub.start_outage_watch();
             let system = hub.start_system();
             let supervisor = hub.start_supervisor();
@@ -257,6 +258,7 @@ async fn run() -> anyhow::Result<ExitCode> {
                 ("network", network),
                 ("weather", weather),
                 ("solar", solar),
+                ("home assistant", homeassistant),
                 ("outage watch", outage_watch),
                 ("system", system),
                 ("supervisor", supervisor),

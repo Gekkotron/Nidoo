@@ -209,7 +209,7 @@ does. Turning it off in Settings therefore removes every HA entity after the res
 4. Dropping the HA link sets every HA entity offline. It reconnects and everything comes back online
    without a restart.
 5. Removing an entity in HA (or excluding it) removes it from Nidoo.
-6. A wrong token shows "The token was refused" on Test and in the log, and HA is not retried for
+6. A wrong token shows "bad credentials" on Test, the log says the token was refused, and HA is not retried for
    10 minutes.
 7. The token appears in no read, log line or error.
 
@@ -223,4 +223,4 @@ test.
 
 - The exact Rust module layout inside `nidoo-ha` and `homeassistant/`.
 - The fake HA server's shape in the tests.
-- How the Settings page lists among the other pages (icon, colour, order: after Cameras).
+- How the Settings page lists among the other pages (icon, colour, order: in the hub group, after Zigbee2MQTT).

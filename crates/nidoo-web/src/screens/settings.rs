@@ -33,7 +33,7 @@ use crate::screens::system_settings::{self, SystemSettingsPage};
 use crate::screens::wake_up_settings::WakeUpSettingsPage;
 use crate::setup::connection::{DatabaseForm, MqttForm};
 use crate::setup::services::basic::WeatherForm;
-use crate::setup::services::keys::{FrigateForm, PushForm, SolcastForm};
+use crate::setup::services::keys::{FrigateForm, HomeAssistantForm, PushForm, SolcastForm};
 use crate::setup::welcome::LocationForm;
 use crate::theme::Theme;
 
@@ -306,6 +306,7 @@ pub enum SettingsPage {
     Backup,
     Appearance,
     Zigbee2mqtt,
+    HomeAssistant,
     Broker,
     Database,
     Mcp,
@@ -314,7 +315,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// In the order the Settings list shows them.
-    pub const ALL: [SettingsPage; 21] = [
+    pub const ALL: [SettingsPage; 22] = [
         SettingsPage::Home,
         SettingsPage::Location,
         SettingsPage::Weather,
@@ -332,6 +333,7 @@ impl SettingsPage {
         SettingsPage::Backup,
         SettingsPage::Appearance,
         SettingsPage::Zigbee2mqtt,
+        SettingsPage::HomeAssistant,
         SettingsPage::Broker,
         SettingsPage::Database,
         SettingsPage::Mcp,
@@ -357,6 +359,7 @@ impl SettingsPage {
             SettingsPage::Backup => "backup",
             SettingsPage::Appearance => "appearance",
             SettingsPage::Zigbee2mqtt => "zigbee2mqtt",
+            SettingsPage::HomeAssistant => "home-assistant",
             SettingsPage::Broker => "broker",
             SettingsPage::Database => "database",
             SettingsPage::Mcp => "mcp",
@@ -388,6 +391,7 @@ impl SettingsPage {
             SettingsPage::Backup => Key::Backup,
             SettingsPage::Appearance => Key::Appearance,
             SettingsPage::Zigbee2mqtt => Key::Zigbee2mqtt,
+            SettingsPage::HomeAssistant => Key::HomeAssistant,
             SettingsPage::Broker => Key::Broker,
             SettingsPage::Database => Key::Database,
             SettingsPage::Mcp => Key::AiAssistants,
@@ -420,6 +424,7 @@ impl SettingsPage {
                 SettingsPage::Backup => T::HintBackup,
                 SettingsPage::Appearance => T::HintAppearance,
                 SettingsPage::Zigbee2mqtt => T::HintZigbee,
+                SettingsPage::HomeAssistant => T::HintHomeAssistant,
                 SettingsPage::Broker => T::HintBroker,
                 SettingsPage::Database => T::HintDatabase,
                 SettingsPage::Mcp => T::HintMcp,
@@ -453,6 +458,7 @@ impl SettingsPage {
             SettingsPage::Backup => (icons::ARCHIVE, "blue"),
             SettingsPage::Appearance => (icons::SUN_MOON, "violet"),
             SettingsPage::Zigbee2mqtt => (icons::MESH, "amber"),
+            SettingsPage::HomeAssistant => (icons::HOUSE, "cyan"),
             SettingsPage::Broker => (icons::BROKER, "mint"),
             SettingsPage::Database => (icons::DATABASE, "blue"),
             SettingsPage::Mcp => (icons::SPARKLE, "violet"),
@@ -481,6 +487,7 @@ impl SettingsPage {
             | SettingsPage::Backup
             | SettingsPage::Appearance
             | SettingsPage::Zigbee2mqtt
+            | SettingsPage::HomeAssistant
             | SettingsPage::Broker
             | SettingsPage::Database
             | SettingsPage::Mcp
@@ -642,7 +649,10 @@ pub fn SettingsScreen() -> impl IntoView {
             house.bridge.with(|b| b.state),
         ),
         SettingsPage::Broker => house.connection.with(|c| connection_word(lang(), c)),
-        SettingsPage::Backup | SettingsPage::Database | SettingsPage::Mcp => String::new(),
+        SettingsPage::Backup
+        | SettingsPage::HomeAssistant
+        | SettingsPage::Database
+        | SettingsPage::Mcp => String::new(),
         SettingsPage::About => VERSION.to_owned(),
     };
 
@@ -797,6 +807,7 @@ pub fn SettingsPageScreen() -> impl IntoView {
                 Some(SettingsPage::Backup) => view! { <BackupSettingsPage /> }.into_any(),
                 Some(SettingsPage::Appearance) => view! { <AppearancePage /> }.into_any(),
                 Some(SettingsPage::Zigbee2mqtt) => view! { <ZigbeePage /> }.into_any(),
+                Some(SettingsPage::HomeAssistant) => view! { <HomeAssistantPage /> }.into_any(),
                 Some(SettingsPage::Broker) => view! { <BrokerPage /> }.into_any(),
                 Some(SettingsPage::Database) => view! { <DatabasePage /> }.into_any(),
                 Some(SettingsPage::Mcp) => view! { <McpPage /> }.into_any(),
@@ -890,6 +901,16 @@ fn CamerasPage() -> impl IntoView {
     view! {
         <section class="sheet__panel">
             <FrigateForm applying_target="/settings/cameras".to_owned() />
+        </section>
+    }
+}
+
+/// The Home Assistant bridge, edited with the wizard's form.
+#[component]
+fn HomeAssistantPage() -> impl IntoView {
+    view! {
+        <section class="sheet__panel">
+            <HomeAssistantForm applying_target="/settings/home-assistant".to_owned() />
         </section>
     }
 }

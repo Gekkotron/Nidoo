@@ -14,6 +14,7 @@ pub mod flows;
 pub mod groups;
 pub mod history;
 pub mod home;
+pub mod homeassistant;
 pub mod http;
 pub mod hub;
 pub mod logging;

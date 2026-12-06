@@ -225,7 +225,7 @@ pub struct Hub {
     /// Counts the times the broker link left `Online`.
     link_epoch: AtomicU64,
     connection: watch::Sender<ConnectionStatus>,
-    publisher: mpsc::Sender<Publish>,
+    pub(crate) publisher: mpsc::Sender<Publish>,
     pub(crate) ui_prefix: String,
     /// The first discovery prefix: virtual entities are published under it.
     pub(crate) discovery_prefix: String,
@@ -314,6 +314,11 @@ pub struct Hub {
     /// Set once the broker acknowledged the on-connect subscription: the retained solar cache
     /// has been requested, and the poller may read the ledger.
     pub(crate) solar_subscribed: tokio::sync::watch::Sender<bool>,
+    /// `[homeassistant]`: the bridge's settings. The token is never logged.
+    pub(crate) homeassistant: crate::config::HomeAssistantConfig,
+    /// Commands seen on the bridge's topics (`topic`, `payload`), for the link task.
+    pub(crate) ha_command_tx: mpsc::Sender<(String, String)>,
+    pub(crate) ha_command_rx: Mutex<Option<mpsc::Receiver<(String, String)>>>,
     /// The retained dashboard definitions, under `<ui_prefix>/dashboards/<id>`.
     dashboard_store: Mutex<DashboardStore>,
     /// Held while a dashboard write picks orders from the store and publishes, so two writers
@@ -405,6 +410,7 @@ impl Hub {
         let media = MediaProxy::new(cfg.frigate.clone());
         let alerts = AlertStore::with_media_origin(media.as_ref().map(|m| m.origin().to_owned()));
         let (engine_tx, engine_rx) = mpsc::unbounded_channel();
+        let (ha_command_tx, ha_command_rx) = mpsc::channel(crate::homeassistant::COMMAND_QUEUE);
         let push = PushService::new(
             cfg.push.settings(),
             publisher.clone(),
@@ -496,6 +502,9 @@ impl Hub {
             solar_api_key: cfg.solcast.api_key.clone(),
             solar: Mutex::default(),
             solar_subscribed: tokio::sync::watch::channel(false).0,
+            homeassistant: cfg.homeassistant.clone(),
+            ha_command_tx,
+            ha_command_rx: Mutex::new(Some(ha_command_rx)),
             dashboard_store: Mutex::new(DashboardStore::new()),
             dashboards_write: Mutex::new(()),
             ambiance_store: Mutex::new(AmbianceStore::new()),
@@ -873,6 +882,11 @@ impl Hub {
         }
         // The broker's own figure, not a device.
         if self.ingest_system_retained(topic, payload) {
+            return Vec::new();
+        }
+        // The Home Assistant bridge's commands go to its link task; with the bridge off, its
+        // leftover retained topics are cleared.
+        if self.ingest_homeassistant(topic, payload, retain) {
             return Vec::new();
         }
         // A weather device left on the broker by an earlier run is cleared, not applied, and

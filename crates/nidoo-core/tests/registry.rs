@@ -998,6 +998,11 @@ fn solar_is_reserved() {
     assert!(RegistryConfig::default_reserved().contains(&"solar".to_owned()));
 }
 
+#[test]
+fn the_home_assistant_bridge_subtree_is_reserved() {
+    assert!(RegistryConfig::default_reserved().contains(&"ha".to_owned()));
+}
+
 const REMOTE_ACTION_TOPIC: &str = "zigbee2mqtt/rooms/hall/remote/action";
 
 /// A `bridge/devices` list with one device named `rooms/hall/remote` exposing `exposes`.
