@@ -3500,6 +3500,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nidoo-ha"
+version = "0.1.25"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nidoo-push"
 version = "0.1.25"
 dependencies = [
