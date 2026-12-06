@@ -1,6 +1,8 @@
 //! The hub's view of the bundled broker: which clients still connect with the hub's own login,
 //! read from Mosquitto's connect log lines, kept in `broker-clients.json`.
 
+pub mod rotate;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};

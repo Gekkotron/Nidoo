@@ -200,6 +200,7 @@ async fn run() -> anyhow::Result<ExitCode> {
                     &cfg.mqtt.client_id,
                     nidoo::clock::now() as i64,
                 )));
+                nidoo::broker::rotate::resume_at_boot(&setup_ctx).await;
             }
             let mut history_tasks = Vec::new();
             if cfg.history.enabled() {
