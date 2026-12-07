@@ -5,6 +5,7 @@
 mod db;
 mod hub;
 pub(crate) mod log;
+mod shortcuts;
 pub mod stt;
 pub mod tts;
 

@@ -84,6 +84,7 @@ impl HouseState {
             WsEvent::SolarChanged => {}
             // The Assistant page refetches its turns on this event.
             WsEvent::AssistTurnAdded { .. } => {}
+            WsEvent::AssistShortcutsChanged => {}
         }
     }
 }

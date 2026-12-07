@@ -8,9 +8,13 @@ use nidoo::clock;
 use nidoo::config::Config;
 use nidoo::hub::{Hub, HubError};
 use nidoo_api::{ConnectionStatus, HomeSettings};
-use nidoo_assist::view::{AssistRequest, AssistTurn, OutcomeKind, PendingReply, QuestionKind};
+use nidoo_assist::view::{
+    AssistRequest, AssistTurn, OutcomeKind, PendingReply, QuestionKind, ShortcutTrace,
+    TeachShortcut,
+};
 use nidoo_climate::doc::{OverrideOrigin, Setpoint, ZoneSettings, ZoneState};
 use nidoo_core::command::Publish;
+use nidoo_core::flow::Lang;
 use nidoo_core::model::{Area, AreasDocument};
 use tokio::sync::mpsc;
 
@@ -1238,4 +1242,250 @@ async fn cleaning_the_kitchen_presses_the_vacuum_room_button() {
         .find(|p| p.topic == KITCHEN_COMMAND_TOPIC)
         .unwrap_or_else(|| panic!("no press in {sent:?}"));
     assert_eq!(press.payload, "segment_clean [16]");
+}
+
+// Learned shortcuts.
+
+const SHORTCUTS_TOPIC: &str = "nidoo/ui/_assist_shortcuts";
+
+fn teach(phrase: &str, means: &str) -> TeachShortcut {
+    TeachShortcut {
+        lang: Lang::Fr,
+        phrase: phrase.into(),
+        means: means.into(),
+    }
+}
+
+fn means_of(hub: &Hub) -> Vec<(String, String)> {
+    hub.assist_shortcuts()
+        .into_iter()
+        .map(|s| (s.phrase, s.means))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_taught_shortcut_runs_its_sentence() {
+    let (hub, rx) = house().await;
+    let log = echo(rx, Arc::clone(&hub));
+    hub.teach_shortcut(teach("il fait sombre ici", "allume la lumière du salon"))
+        .await
+        .expect("teach");
+    let turn = say(&hub, "Il fait sombre ici !").await;
+    assert_eq!(turn.outcome, OutcomeKind::Acted, "{turn:?}");
+    assert!(log.lock().unwrap().iter().any(|t| t == LED_COMMAND_TOPIC));
+    assert_eq!(turn.text, "Il fait sombre ici !");
+    assert_eq!(
+        turn.trace.shortcut,
+        Some(ShortcutTrace {
+            phrase: "il fait sombre ici".into(),
+            means: "allume la lumière du salon".into(),
+        })
+    );
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert!(!turn.trace.tapped);
+}
+
+#[tokio::test]
+async fn a_shortcut_only_matches_its_language() {
+    let (hub, _rx) = house().await;
+    hub.teach_shortcut(teach("il fait sombre ici", "allume la lumière du salon"))
+        .await
+        .expect("teach");
+    let turn = hub.assist(english("il fait sombre ici")).await.unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.shortcut, None);
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+}
+
+#[tokio::test]
+async fn pending_answer_beats_a_shortcut() {
+    let (hub, _rx) = house().await;
+    hub.teach_shortcut(teach("salon", "éteins la lumière du bureau"))
+        .await
+        .expect("teach");
+    let asked = say(&hub, "mets le chauffage à 20").await;
+    assert_eq!(asked.outcome, OutcomeKind::Asked, "{asked:?}");
+    let answer = say(&hub, "salon").await;
+    assert_eq!(answer.outcome, OutcomeKind::Acted, "{answer:?}");
+    assert_eq!(answer.trace.shortcut, None);
+    assert!(answer.trace.tapped, "{answer:?}");
+    assert_eq!(overrides(&hub, "living").len(), 1);
+}
+
+#[tokio::test]
+async fn a_shortcut_whose_sentence_asks_still_asks() {
+    let (hub, mut rx) = house().await;
+    hub.teach_shortcut(teach("il fait froid", "mets 25 degrés au salon"))
+        .await
+        .expect("teach");
+    drain(&mut rx);
+    let turn = say(&hub, "il fait froid").await;
+    assert_eq!(turn.outcome, OutcomeKind::Confirming, "{turn:?}");
+    assert!(turn.trace.shortcut.is_some());
+    assert!(drain(&mut rx).is_empty());
+}
+
+#[tokio::test]
+async fn shortcuts_never_chain() {
+    let (hub, _rx) = house().await;
+    hub.teach_shortcut(teach("bonne nuit", "éteins la lumière du salon"))
+        .await
+        .expect("teach");
+    let err = hub
+        .teach_shortcut(teach("dodo", "bonne nuit"))
+        .await
+        .expect_err("chained");
+    assert!(matches!(err, HubError::Rejected(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn teach_rejects_bad_input() {
+    let (hub, _rx) = house().await;
+    let ok = "allume la lumière du salon";
+    for bad in [
+        teach("", ok),
+        teach("   ", ok),
+        teach("?!", ok),
+        teach("il fait sombre", "?!"),
+        teach(&"a".repeat(201), ok),
+        teach("il fait sombre", &"a".repeat(201)),
+        teach("Allume la lumière du salon !", ok),
+        teach("il fait sombre", "fais-moi un café"),
+    ] {
+        let err = hub.teach_shortcut(bad.clone()).await.expect_err("rejected");
+        assert!(matches!(err, HubError::Rejected(_)), "{bad:?}: {err:?}");
+    }
+    let english_bad = TeachShortcut {
+        lang: Lang::En,
+        phrase: "dark".into(),
+        means: "make me a coffee".into(),
+    };
+    let HubError::Rejected(msg) = hub.teach_shortcut(english_bad).await.unwrap_err() else {
+        panic!("not rejected")
+    };
+    assert_eq!(
+        msg,
+        "\"make me a coffee\": I don't understand that sentence."
+    );
+    assert!(hub.assist_shortcuts().is_empty());
+}
+
+#[tokio::test]
+async fn teaching_again_replaces_and_moves_first() {
+    let (hub, _rx) = house().await;
+    hub.teach_shortcut(teach("x", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    hub.teach_shortcut(teach("y", "éteins la lumière du salon"))
+        .await
+        .unwrap();
+    hub.teach_shortcut(teach("X", "éteins la lumière du bureau"))
+        .await
+        .unwrap();
+    assert_eq!(
+        means_of(&hub),
+        [
+            ("X".to_owned(), "éteins la lumière du bureau".to_owned()),
+            ("y".to_owned(), "éteins la lumière du salon".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn teach_caps_at_200() {
+    let (hub, _rx) = house().await;
+    for n in 0..200 {
+        hub.teach_shortcut(teach(&format!("phrase {n}"), "allume la lumière du salon"))
+            .await
+            .unwrap_or_else(|e| panic!("{n}: {e}"));
+    }
+    let err = hub
+        .teach_shortcut(teach("one too many", "allume la lumière du salon"))
+        .await
+        .expect_err("full");
+    assert!(matches!(err, HubError::Rejected(_)), "{err:?}");
+    hub.teach_shortcut(teach("phrase 7", "éteins la lumière du salon"))
+        .await
+        .expect("re-teaching still works");
+    assert_eq!(hub.assist_shortcuts().len(), 200);
+}
+
+#[tokio::test]
+async fn forget_removes_and_unknown_is_404() {
+    let (hub, _rx) = house().await;
+    let s = hub
+        .teach_shortcut(teach("x", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    hub.forget_shortcut(&s.id).expect("forget");
+    assert!(hub.assist_shortcuts().is_empty());
+    assert!(matches!(
+        hub.forget_shortcut(&s.id),
+        Err(HubError::UnknownShortcut(_))
+    ));
+}
+
+#[tokio::test]
+async fn the_document_is_retained_and_reread() {
+    let (hub, mut rx) = house().await;
+    drain(&mut rx);
+    hub.teach_shortcut(teach("il fait sombre ici", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    let published = drain(&mut rx)
+        .into_iter()
+        .find(|p| p.topic == SHORTCUTS_TOPIC)
+        .expect("the document is published");
+    assert!(published.retain);
+    let doc: serde_json::Value = serde_json::from_str(&published.payload).unwrap();
+    assert_eq!(doc["v"], 1);
+    let (fresh, _rx) = hub_pair();
+    let mut events = fresh.subscribe();
+    fresh.ingest(SHORTCUTS_TOPIC, published.payload.as_bytes());
+    assert_eq!(means_of(&fresh), means_of(&hub));
+    assert!(matches!(
+        events.try_recv(),
+        Ok(nidoo_api::WsEvent::AssistShortcutsChanged)
+    ));
+    // The hub's own publish comes back from the broker: nothing changed, nothing told.
+    fresh.ingest(SHORTCUTS_TOPIC, published.payload.as_bytes());
+    assert!(events.try_recv().is_err());
+    // An empty payload clears the list.
+    fresh.ingest(SHORTCUTS_TOPIC, b"");
+    assert!(fresh.assist_shortcuts().is_empty());
+}
+
+fn hub_pair() -> (Arc<Hub>, mpsc::Receiver<Publish>) {
+    hub()
+}
+
+#[tokio::test]
+async fn an_undecodable_document_is_ignored() {
+    let (hub, _rx) = house().await;
+    hub.teach_shortcut(teach("x", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    let before = hub.assist_shortcuts();
+    hub.ingest(SHORTCUTS_TOPIC, b"{not json");
+    assert_eq!(hub.assist_shortcuts(), before);
+    hub.ingest(SHORTCUTS_TOPIC, br#"{"v":2,"shortcuts":[]}"#);
+    assert_eq!(hub.assist_shortcuts(), before);
+}
+
+#[tokio::test]
+async fn a_satellite_keeps_its_room_through_a_shortcut() {
+    let (hub, rx) = house().await;
+    feed_player(&hub, "a", "living").await;
+    feed_player(&hub, "b", "office").await;
+    feed_satellite(&hub, "0123456789ab", "office").await;
+    let log = player_echo(rx, Arc::clone(&hub));
+    hub.teach_shortcut(teach("c'est trop fort", "mets pause"))
+        .await
+        .expect("teach");
+    let turn = hub
+        .assist(heard("0123456789ab", "c'est trop fort"))
+        .await
+        .expect("assist");
+    assert_eq!(turn.reply, "Musique en pause.", "{turn:?}");
+    assert_eq!(log.lock().unwrap().as_slice(), [r#"b {"command":"pause"}"#]);
 }

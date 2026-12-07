@@ -282,6 +282,8 @@ impl House {
             WsEvent::AlarmChanged => self.alarm_rev.update(|r| *r += 1),
             // The Assistant page reads its own list: tell it to refetch.
             WsEvent::AssistTurnAdded { .. } => self.assist_rev.update(|r| *r += 1),
+            // The shortcut list is not shown yet.
+            WsEvent::AssistShortcutsChanged => {}
             WsEvent::WeatherChanged => self.refresh_weather(),
             WsEvent::HomeSettingsChanged { settings } => self.home_settings.set(settings),
             WsEvent::FlowLabelsChanged { labels } => self.set_flow_labels(labels),

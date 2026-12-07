@@ -105,6 +105,8 @@ pub enum WsEvent {
     AssistTurnAdded {
         id: String,
     },
+    /// The learned shortcuts changed: refetch `GET /api/v1/assist/shortcuts`.
+    AssistShortcutsChanged,
 }
 
 /// A partial override: the keys to set (`null` clears one).
