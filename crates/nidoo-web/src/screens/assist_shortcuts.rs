@@ -162,7 +162,9 @@ pub fn AssistShortcutsPage() -> impl IntoView {
                 <ul class="assist-set__list assist-shortcuts__list">
                     <For
                         each=move || rows.get()
-                        key=|s| s.id.clone()
+                        // A re-taught phrase keeps its id but changes `means` and `at`; the screen language
+                        // is in the key so the dates follow a language switch.
+                        key=move |s| (s.id.clone(), s.means.clone(), s.at, lang().as_str())
                         children=move |s| {
                             let id = s.id.clone();
                             let ask_id = s.id.clone();

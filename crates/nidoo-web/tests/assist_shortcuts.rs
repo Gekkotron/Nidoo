@@ -199,3 +199,38 @@ async fn a_refused_teach_shows_the_hubs_message() {
     let errors = texts(&m.host, ".assist__teach-error");
     assert_eq!(errors, ["That sentence is not understood."]);
 }
+
+#[wasm_bindgen_test]
+async fn re_teaching_a_phrase_shows_its_new_meaning() {
+    let stub = FetchStub::install();
+    stub.reply("GET", URL, 200, LIST);
+    stub.reply(
+        "PUT",
+        URL,
+        200,
+        r#"{"id":"en-1","lang":"en","phrase":"movie time","means":"dim the lights","at":1800000900}"#,
+    );
+    let m = mount(Lang::En);
+    settle().await;
+    let rows = texts(&m.host, ".assist-shortcuts__item");
+    assert!(rows[0].contains("turn off the lights"), "{rows:?}");
+    // The hub keeps the id, changes the meaning and answers the next list with it.
+    stub.reply(
+        "GET",
+        URL,
+        200,
+        r#"{"shortcuts":[
+            {"id":"en-1","lang":"en","phrase":"movie time","means":"dim the lights","at":1800000900},
+            {"id":"fr-1","lang":"fr","phrase":"bonne nuit","means":"éteins tout","at":1800000000}]}"#,
+    );
+    click(&m.host, ".assist-shortcuts__add", 0);
+    settle().await;
+    type_into(&m.host, ".assist-shortcuts__phrase-input", "movie time");
+    type_into(&m.host, ".assist-shortcuts__means-input", "dim the lights");
+    click(&m.host, ".assist__teach-save", 0);
+    settle().await;
+    let rows = texts(&m.host, ".assist-shortcuts__item");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].contains("dim the lights"), "{rows:?}");
+    assert!(!rows[0].contains("turn off the lights"), "{rows:?}");
+}
