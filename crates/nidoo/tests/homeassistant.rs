@@ -190,6 +190,7 @@ fn timing() -> Timing {
         backoff_max: Duration::from_secs(1),
         refused_wait: Duration::from_secs(600),
         settle: Duration::ZERO,
+        retry: Duration::from_millis(50),
     }
 }
 
@@ -381,6 +382,40 @@ async fn a_dropped_link_goes_offline_and_comes_back() {
         Availability::Online
     );
     assert_eq!(*ha.connections.lock().unwrap(), 2);
+    task.abort();
+}
+
+#[tokio::test]
+async fn publishes_lost_while_the_broker_is_away_go_out_when_it_is_back() {
+    let mut ha = FakeHa::start(world()).await;
+    let (hub, seen_) = hub_with(&config(&ha.url, TOKEN));
+    let task = spawn_with(&hub, timing());
+    seen(&seen_, BRIDGE, "online").await;
+
+    // The broker goes away; the link to HA stays up and keeps reporting.
+    hub.set_connection(ConnectionStatus::Offline {
+        reason: "test".to_owned(),
+    });
+    ha.event(
+        "state_changed",
+        json!({"entity_id": "light.k", "new_state": light("on", Some(100))}),
+    );
+    ha.event(
+        "state_changed",
+        json!({"entity_id": "sensor.t", "new_state": null}),
+    );
+    // Two pings later the bridge has read both events.
+    while ha.frames.try_recv().is_ok() {}
+    ha.frame("ping").await;
+    ha.frame("ping").await;
+    let on = r#"{"brightness":100,"state":"ON"}"#;
+    assert_eq!(count(&seen_, "nidoo/ha/ha_light_k/state", on), 0);
+    assert_eq!(count(&seen_, "nidoo/sensor/ha/ha_sensor_t/config", ""), 0);
+
+    hub.set_connection(ConnectionStatus::Online);
+    seen(&seen_, "nidoo/ha/ha_light_k/state", on).await;
+    seen(&seen_, "nidoo/sensor/ha/ha_sensor_t/config", "").await;
+    assert_eq!(*ha.connections.lock().unwrap(), 1);
     task.abort();
 }
 

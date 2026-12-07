@@ -53,6 +53,8 @@ pub struct Timing {
     /// The pause after the broker's subscription acknowledgement, so the retained HA configs of
     /// an earlier run are in the registry before the first load.
     pub settle: Duration,
+    /// How often the publishes the broker did not take are tried again.
+    pub retry: Duration,
 }
 
 impl Default for Timing {
@@ -64,6 +66,7 @@ impl Default for Timing {
             backoff_max: Duration::from_secs(60),
             refused_wait: Duration::from_secs(600),
             settle: Duration::from_secs(2),
+            retry: Duration::from_secs(2),
         }
     }
 }
@@ -170,15 +173,37 @@ pub fn spawn_with(hub: &Arc<Hub>, timing: Timing) -> JoinHandle<()> {
     tokio::spawn(run(Arc::clone(hub), timing))
 }
 
-/// Publishes `out` in order; a config that did not go out is sent again on the next sync.
+/// Publishes `out` in order. The hub refuses a publish while the broker is away or its queue
+/// is full: the mirror keeps that one, and [`resend`] sends it again.
 async fn send_out(hub: &Hub, mirror: &mut Mirror, out: Vec<Publish>) {
     for publish in out {
-        let topic = publish.topic.clone();
-        if let Err(e) = hub.publish_paced(publish).await {
-            tracing::debug!(%topic, error = %e, "home assistant: publish failed");
-            mirror.forget(&topic);
+        match hub.publish_paced(publish.clone()).await {
+            Ok(()) => mirror.sent(&publish.topic),
+            Err(e) => {
+                tracing::debug!(topic = %publish.topic, error = %e, "home assistant: publish failed; kept");
+                mirror.failed(publish);
+            }
         }
     }
+}
+
+/// Sends again what did not go out, once the broker takes publishes.
+async fn resend(hub: &Hub, mirror: &mut Mirror) {
+    if !matches!(*hub.connection().borrow(), ConnectionStatus::Online) {
+        return;
+    }
+    let out = mirror.retry();
+    send_out(hub, mirror, out).await;
+}
+
+/// Sleeps for `pause`, sending again what did not go out every `retry` meanwhile.
+async fn rest(hub: &Hub, mirror: &mut Mirror, pause: Duration, retry: Duration) {
+    let until = Instant::now() + pause;
+    while mirror.has_unsent() && Instant::now() + retry < until {
+        tokio::time::sleep(retry).await;
+        resend(hub, mirror).await;
+    }
+    tokio::time::sleep_until(until).await;
 }
 
 /// The task: waits for the broker, then keeps a link to HA up for as long as the hub runs.
@@ -228,7 +253,7 @@ async fn run(hub: Arc<Hub>, timing: Timing) {
                 );
                 let offline = mirror.offline();
                 send_out(&hub, &mut mirror, vec![offline]).await;
-                tokio::time::sleep(timing.refused_wait).await;
+                rest(&hub, &mut mirror, timing.refused_wait, timing.retry).await;
                 continue;
             }
             Err(e) => {
@@ -242,7 +267,7 @@ async fn run(hub: Arc<Hub>, timing: Timing) {
         send_out(&hub, &mut mirror, vec![offline]).await;
         // A command sent while the link was down is stale by the time it comes back.
         while commands.try_recv().is_ok() {}
-        tokio::time::sleep(backoff).await;
+        rest(&hub, &mut mirror, backoff, timing.retry).await;
         backoff = (backoff * 2).min(timing.backoff_max);
     }
 }
@@ -329,6 +354,9 @@ async fn session(
     let mut again = false;
     let mut ping = tokio::time::interval_at(Instant::now() + timing.ping, timing.ping);
     let mut pong_due: Option<Instant> = None;
+    // The link outlives a broker outage: what the broker did not take is sent again.
+    let mut retry = tokio::time::interval_at(Instant::now() + timing.retry, timing.retry);
+    retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut queue: std::collections::VecDeque<Incoming> = early.into();
     loop {
         let incoming = if let Some(event) = queue.pop_front() {
@@ -368,6 +396,10 @@ async fn session(
                         None => std::future::pending().await,
                     }
                 } => return LinkError::TimedOut,
+                _ = retry.tick(), if mirror.has_unsent() => {
+                    resend(hub, mirror).await;
+                    continue;
+                }
             }
         };
         match incoming {

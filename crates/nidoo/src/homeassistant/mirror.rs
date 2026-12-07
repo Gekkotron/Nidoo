@@ -1,7 +1,7 @@
 //! What the bridge has published, and what to publish next: a pure state machine the link
 //! task feeds with HA's states and registries.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use nidoo_core::command::Publish;
 use nidoo_ha::filter::Filter;
@@ -41,6 +41,11 @@ pub struct Mirror {
     configs: HashMap<String, String>,
     /// The entities bridged now, by object id.
     objects: BTreeMap<String, Bridged>,
+    /// The publishes the broker did not take, by topic, each with its place in the order:
+    /// only the latest per topic is kept, and sent again once the broker takes publishes.
+    unsent: HashMap<String, (u64, Publish)>,
+    /// The place of the next unsent publish.
+    next_unsent: u64,
 }
 
 fn retained(topic: String, payload: String) -> Publish {
@@ -60,6 +65,8 @@ impl Mirror {
             states: HashMap::new(),
             configs: HashMap::new(),
             objects: BTreeMap::new(),
+            unsent: HashMap::new(),
+            next_unsent: 0,
         }
     }
 
@@ -84,9 +91,49 @@ impl Mirror {
         self.objects.get(object_id).map(|b| b.entity_id.clone())
     }
 
-    /// A publish of `topic` did not go out: a config is sent again next time.
-    pub fn forget(&mut self, topic: &str) {
-        self.configs.remove(topic);
+    /// A publish of `topic` went out: an older one still waiting is out of date.
+    pub fn sent(&mut self, topic: &str) {
+        self.unsent.remove(topic);
+    }
+
+    /// `publish` did not go out (the broker is away or its queue is full): it is kept, in
+    /// place of an older one on its topic, for [`Mirror::retry`].
+    pub fn failed(&mut self, publish: Publish) {
+        self.next_unsent += 1;
+        self.unsent
+            .insert(publish.topic.clone(), (self.next_unsent, publish));
+    }
+
+    /// Whether a publish is waiting to be sent again.
+    pub fn has_unsent(&self) -> bool {
+        !self.unsent.is_empty()
+    }
+
+    /// The publishes that did not go out, in their order, to send again; the caller reports
+    /// each one back with [`Mirror::sent`] or [`Mirror::failed`]. An entity whose config is
+    /// among them gets its state again after it, as a state may have gone out ahead of it.
+    pub fn retry(&mut self) -> Vec<Publish> {
+        let mut waiting: Vec<(u64, Publish)> = self.unsent.drain().map(|(_, v)| v).collect();
+        waiting.sort_by_key(|(place, _)| *place);
+        let mut out: Vec<Publish> = waiting.into_iter().map(|(_, p)| p).collect();
+        let configs: HashSet<&str> = out
+            .iter()
+            .filter(|p| !p.payload.is_empty())
+            .map(|p| p.topic.as_str())
+            .collect();
+        let late: Vec<String> = self
+            .objects
+            .iter()
+            .filter(|(object_id, b)| {
+                let topic = translate::config_topic(&self.prefix, b.component, object_id);
+                configs.contains(topic.as_str())
+            })
+            .map(|(_, b)| b.entity_id.clone())
+            .collect();
+        for id in late {
+            self.state_of(&id, &mut out);
+        }
+        out
     }
 
     /// The discovery of `entity_id` when it is bridged now.
@@ -308,14 +355,67 @@ mod tests {
                 ("nidoo/ha/bridge/availability", "online"),
             ]
         );
-        // A forgotten config goes out again.
-        m.forget("nidoo/switch/ha/ha_switch_plug/config");
-        let out = m.load(
-            Registries::default(),
-            vec![state("switch.plug", "off")],
-            &[],
+    }
+
+    #[test]
+    fn unsent_publishes_are_retried_in_order_latest_per_topic() {
+        let mut m = mirror();
+        // The broker is away for the whole load: config, state, availability, bridge online.
+        for p in m.load(Registries::default(), vec![state("switch.plug", "on")], &[]) {
+            m.failed(p);
+        }
+        // A change during the outage replaces the waiting state.
+        for p in m.on_state(&json!({
+            "entity_id": "switch.plug",
+            "new_state": {"entity_id": "switch.plug", "state": "off", "attributes": {}}
+        })) {
+            m.failed(p);
+        }
+        assert!(m.has_unsent());
+        let out = m.retry();
+        assert!(!m.has_unsent());
+        let t = topics(&out);
+        assert_eq!(t[0].0, "nidoo/switch/ha/ha_switch_plug/config");
+        assert_eq!(
+            &t[1..4],
+            [
+                ("nidoo/ha/bridge/availability", "online"),
+                ("nidoo/ha/ha_switch_plug/state", "OFF"),
+                ("nidoo/ha/ha_switch_plug/availability", "online"),
+            ]
         );
-        assert_eq!(out[0].topic, "nidoo/switch/ha/ha_switch_plug/config");
+        assert!(!t.contains(&("nidoo/ha/ha_switch_plug/state", "ON")));
+    }
+
+    #[test]
+    fn a_later_publish_that_went_out_drops_the_waiting_one() {
+        let mut m = mirror();
+        m.load(Registries::default(), vec![state("switch.plug", "on")], &[]);
+        for p in m.on_state(&json!({"entity_id": "switch.plug", "new_state": null})) {
+            m.failed(p);
+        }
+        // The lost clear is still owed after the entity left the mirror.
+        assert_eq!(m.entity_of("ha_switch_plug"), None);
+        let out = m.retry();
+        assert_eq!(
+            topics(&out)[0],
+            ("nidoo/switch/ha/ha_switch_plug/config", "")
+        );
+        assert_eq!(out.len(), 1 + SUFFIXES.len());
+        for p in out {
+            m.failed(p);
+        }
+        // The entity comes back and its publishes go out: only the other clears still wait.
+        for p in m.on_state(&json!({
+            "entity_id": "switch.plug",
+            "new_state": {"entity_id": "switch.plug", "state": "on", "attributes": {}}
+        })) {
+            m.sent(&p.topic);
+        }
+        let t: Vec<String> = m.retry().into_iter().map(|p| p.topic).collect();
+        assert_eq!(t.len(), SUFFIXES.len() - 2);
+        assert!(!t.contains(&"nidoo/switch/ha/ha_switch_plug/config".to_owned()));
+        assert!(!t.contains(&"nidoo/ha/ha_switch_plug/state".to_owned()));
     }
 
     #[test]
