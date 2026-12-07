@@ -26,7 +26,9 @@ topic deny $SYS/#
 
 user nidoo-z2m
 # Zigbee2MQTT: its own tree, and its discovery under the hub's prefix. It reads
-# the prefix to tidy its old discovery, but never the hub's own documents.
+# the prefix to tidy its old discovery, but never the hub's own documents. The
+# climate denies name the engine's documents only: a thermostat's discovery is
+# under nidoo/climate/ too.
 topic readwrite zigbee2mqtt/#
 topic read homeassistant/status
 topic read nidoo/#
@@ -35,7 +37,8 @@ topic write nidoo/+/+/+/config
 topic deny nidoo/push/#
 topic deny nidoo/automation/#
 topic deny nidoo/alarm/#
-topic deny nidoo/climate/#
+topic deny nidoo/climate/house
+topic deny nidoo/climate/zone/#
 topic deny nidoo/flow_labels
 topic deny nidoo/virtual/#
 topic deny nidoo/ui/+/+/#
@@ -46,15 +49,19 @@ topic deny nidoo/alarm_control_panel/alarm/#
 
 user nidoo-sound
 # nidoo-sound: its own tree, the speaker names the hub keeps, and the
-# discovery of its speakers.
+# discovery of its speakers, under the hub's prefix or under `homeassistant`,
+# its own default (`NIDOO_SOUND_DISCOVERY_PREFIX`).
 topic readwrite nidoo-sound/#
 topic read nidoo/status
+topic read homeassistant/status
 topic read nidoo/ui/+
 topic write nidoo/+/+/+/config
+topic write homeassistant/+/+/+/config
 topic deny nidoo/push/#
 topic deny nidoo/automation/#
 topic deny nidoo/alarm/#
-topic deny nidoo/climate/#
+topic deny nidoo/climate/house
+topic deny nidoo/climate/zone/#
 topic deny nidoo/flow_labels
 topic deny nidoo/virtual/#
 topic deny nidoo/ui/+/+/#

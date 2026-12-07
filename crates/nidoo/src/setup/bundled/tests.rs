@@ -159,6 +159,28 @@ fn the_shipped_acl_has_one_section_per_login() {
         ] {
             assert!(rules.iter().any(|r| r == deny), "{name}: {deny}");
         }
+        // A deny wins over the discovery grant, and a thermostat's discovery is
+        // `nidoo/climate/<node>/<object>/config`: only the engine's documents are denied.
+        for deny in [
+            "topic deny nidoo/climate/house",
+            "topic deny nidoo/climate/zone/#",
+        ] {
+            assert!(rules.iter().any(|r| r == deny), "{name}: {deny}");
+        }
+        assert!(
+            !rules.iter().any(|r| r == "topic deny nidoo/climate/#"),
+            "{name} could not publish a thermostat's discovery"
+        );
+    }
+    // nidoo-sound's default discovery prefix is `homeassistant`.
+    let sound = rules("nidoo-sound");
+    for grant in [
+        "topic read homeassistant/status",
+        "topic write homeassistant/+/+/+/config",
+        "topic read nidoo/status",
+        "topic write nidoo/+/+/+/config",
+    ] {
+        assert!(sound.iter().any(|r| r == grant), "nidoo-sound: {grant}");
     }
     assert_eq!(
         rules("nidoo-frigate"),
