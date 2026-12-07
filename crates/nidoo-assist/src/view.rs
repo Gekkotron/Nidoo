@@ -25,7 +25,7 @@ pub struct Trace {
     /// The language the sentence was read in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<Lang>,
-    /// The sentence came from tapping a suggestion, not from typing.
+    /// The sentence was an answer to the pending question (tapped or typed), not a new sentence.
     pub tapped: bool,
     /// The learned shortcut that rewrote the sentence, if any.
     #[serde(skip_serializing_if = "Option::is_none")]

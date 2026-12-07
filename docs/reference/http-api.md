@@ -356,6 +356,7 @@ Energies are kWh (the day figures), powers kW (the period values, the means over
 | `ambiances_changed` | `{ambiances}`: the stored ambiances (the same list as `GET /api/v1/ambiances`) after one was saved, deleted or arrived from the broker. |
 | `ambiance_applied` | `{report}`: the [apply report](../users/ambiances.md#reading-the-report) of a run, whichever client started it. |
 | `assist_turn_added` | `{id}`: the assistant answered a turn, whoever spoke (a page, a satellite, a flow); refetch `GET /api/v1/assist/turns`. |
+| `assist_shortcuts_changed` | No payload: a learned shortcut was taught, replaced or forgotten; refetch `GET /api/v1/assist/shortcuts`. |
 
 ## Assist
 
@@ -366,11 +367,11 @@ The French and English [assistant](../users/assistant.md). Types are camelCase. 
 | `POST /api/v1/assist` | `{client, text?, reply?, simulate?, lang?}`; returns the turn (`200`). `lang` is `fr` (the default) or `en`: the language the sentence is read in and the reply is written in. `client` is an id the page generates once; each client has at most one pending question, open 60 s. `text` is a sentence; it answers the pending question when it is a yes / no or names one choice, and otherwise drops it. `reply` answers by tap: `{"type": "choice", "pending", "choice": <index>}`, `{"type": "yes", "pending"}` or `{"type": "no", "pending"}`. With `simulate: true` nothing is sent to the house and the reply starts with `Simulation :` (`Simulation:` in English). `422` without `text` or `reply`, or for a `pending` id that is unknown or expired (`question expired`). |
 | `GET /api/v1/assist/turns?limit=…&before=…` | `{turns, kept, more}`: the recent turns, newest first (`limit` 50 by default, at most 200). `before` is a turn id: only older turns; an unknown id gives an empty page, and an empty `before` counts as absent. `more` says whether older turns exist. `kept` is `true` when the history database keeps them (90 days); `false` means only the hub's memory, the last 100 turns, lost on restart. |
 | `GET /api/v1/assist/shortcuts` | `{shortcuts}`: the learned shortcuts, newest first, each `{id, lang, phrase, means, at}` (`at` in Unix seconds). A shortcut is a phrase that stands for a sentence the assistant already understands: hearing it plans `means` through the usual rules and safety checks, unless it answers an open question. Matching ignores case, accents and punctuation, and only applies in the shortcut's language. |
-| `PUT /api/v1/assist/shortcuts` | `{lang, phrase, means}`; teaches a shortcut and returns it (`200`). Teaching a phrase again replaces it and moves it first. `422` for an empty phrase or `means` (or one with no words), a text over 200 characters, a `means` that is the phrase itself, a `means` the assistant does not understand (shortcuts never chain), or when 200 shortcuts exist. |
+| `PUT /api/v1/assist/shortcuts` | `{lang, phrase, means}`; teaches a shortcut and returns it (`200`). Teaching a phrase again replaces it and moves it first. `422` for an empty phrase or `means` (or one with no words), a text over 200 characters, a `means` that is the phrase itself, a `means` the assistant does not understand (shortcuts never chain), or when 200 shortcuts exist. `503` while the broker is offline (the shortcut is not stored). |
 | `DELETE /api/v1/assist/shortcuts/{id}` | Forgets a shortcut (`204`); `404` for an unknown id. |
 | `POST /api/v1/assist/turns/{id}/wrong` | Marks a turn as wrongly understood (`204`); `404` for an unknown id. |
 
-The shortcuts are one document, `{"v":1,"shortcuts":[…]}`, retained on `<ui prefix>/_assist_shortcuts` (the hub reads it back at start). Every change sends the `assistShortcutsChanged` WebSocket event; refetch the list.
+The shortcuts are one document, `{"v":1,"shortcuts":[…]}`, retained on `<ui prefix>/_assist_shortcuts` (the hub reads it back at start). Every change sends the `assist_shortcuts_changed` WebSocket event; refetch the list.
 
 ## Speech
 

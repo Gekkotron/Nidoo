@@ -154,6 +154,10 @@ mod tests {
                 WsEvent::AssistTurnAdded { id: "t1".into() },
                 json!({"type": "assist_turn_added", "id": "t1"}),
             ),
+            (
+                WsEvent::AssistShortcutsChanged,
+                json!({"type": "assist_shortcuts_changed"}),
+            ),
         ];
         for (event, expected) in cases {
             let value = serde_json::to_value(&event).expect("serializes");

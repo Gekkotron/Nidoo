@@ -48,8 +48,10 @@ pub fn find<'a>(
     lang: Lang,
     sentence: &str,
 ) -> Option<&'a AssistShortcut> {
-    let id = shortcut_id(lang, &key(sentence));
-    shortcuts.iter().find(|s| s.lang == lang && s.id == id)
+    let wanted = key(sentence);
+    shortcuts
+        .iter()
+        .find(|s| s.lang == lang && key(&s.phrase) == wanted)
 }
 
 #[cfg(test)]
@@ -104,5 +106,17 @@ mod tests {
         }];
         assert_eq!(find(&l, Lang::Fr, "Bonne nuit !"), l.first());
         assert!(find(&l, Lang::En, "bonne nuit").is_none());
+    }
+
+    #[test]
+    fn find_matches_on_the_phrase_not_the_stored_id() {
+        let l = vec![AssistShortcut {
+            id: "stale".into(),
+            lang: Lang::Fr,
+            phrase: "bonne nuit".into(),
+            means: "éteins tout".into(),
+            at: 1,
+        }];
+        assert_eq!(find(&l, Lang::Fr, "Bonne nuit !"), l.first());
     }
 }
