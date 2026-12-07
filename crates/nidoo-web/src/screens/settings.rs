@@ -1176,7 +1176,7 @@ pub fn AboutPage() -> impl IntoView {
     Effect::new(move |_| {
         spawn_local(async move {
             if let Ok(v) = crate::api::get_system_update().await
-                && !saving.get_untracked()
+                && saving.try_get_untracked() == Some(false)
             {
                 release.try_set(Some(v));
             }
