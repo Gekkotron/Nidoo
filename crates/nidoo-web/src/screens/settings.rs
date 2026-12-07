@@ -20,6 +20,7 @@ use crate::i18n::{Key, Lang, MobileText, mobile_text, text, use_lang};
 use crate::nav::BackLink;
 use crate::screens::alarm_settings::{AlarmSettingsPage, settings_status};
 use crate::screens::assist_settings::AssistVoicePage;
+use crate::screens::assist_shortcuts::AssistShortcutsPage;
 use crate::screens::assist_status;
 use crate::screens::backup_settings::BackupSettingsPage;
 use crate::screens::energy_preview::EnergyPreview;
@@ -301,6 +302,7 @@ pub enum SettingsPage {
     NetworkPresence,
     AssistantVoice,
     AssistantListening,
+    AssistantShortcuts,
     Sound,
     System,
     Backup,
@@ -314,7 +316,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// In the order the Settings list shows them.
-    pub const ALL: [SettingsPage; 21] = [
+    pub const ALL: [SettingsPage; 22] = [
         SettingsPage::Home,
         SettingsPage::Location,
         SettingsPage::Weather,
@@ -327,6 +329,7 @@ impl SettingsPage {
         SettingsPage::NetworkPresence,
         SettingsPage::AssistantVoice,
         SettingsPage::AssistantListening,
+        SettingsPage::AssistantShortcuts,
         SettingsPage::Sound,
         SettingsPage::System,
         SettingsPage::Backup,
@@ -352,6 +355,7 @@ impl SettingsPage {
             SettingsPage::NetworkPresence => "network-presence",
             SettingsPage::AssistantVoice => "assistant-voice",
             SettingsPage::AssistantListening => "assistant-listening",
+            SettingsPage::AssistantShortcuts => "assistant-shortcuts",
             SettingsPage::Sound => "sound",
             SettingsPage::System => "system",
             SettingsPage::Backup => "backup",
@@ -383,6 +387,7 @@ impl SettingsPage {
             SettingsPage::NetworkPresence => Key::NetworkPresence,
             SettingsPage::AssistantVoice => Key::AssistantVoice,
             SettingsPage::AssistantListening => Key::AssistantListening,
+            SettingsPage::AssistantShortcuts => Key::AssistantShortcuts,
             SettingsPage::Sound => Key::Sound,
             SettingsPage::System => Key::System,
             SettingsPage::Backup => Key::Backup,
@@ -415,6 +420,7 @@ impl SettingsPage {
                 SettingsPage::NetworkPresence => T::HintNetworkPresence,
                 SettingsPage::AssistantVoice => T::HintAssistantVoice,
                 SettingsPage::AssistantListening => T::HintAssistantListening,
+                SettingsPage::AssistantShortcuts => T::HintAssistantShortcuts,
                 SettingsPage::Sound => T::HintSound,
                 SettingsPage::System => T::HintSystem,
                 SettingsPage::Backup => T::HintBackup,
@@ -448,6 +454,7 @@ impl SettingsPage {
             SettingsPage::NetworkPresence => (icons::WIFI, "cyan"),
             SettingsPage::AssistantVoice => (icons::SPEECH, "cyan"),
             SettingsPage::AssistantListening => (icons::MIC, "violet"),
+            SettingsPage::AssistantShortcuts => (icons::BOLT, "amber"),
             SettingsPage::Sound => (icons::SPEAKER, "rose"),
             SettingsPage::System => (icons::PULSE, "mint"),
             SettingsPage::Backup => (icons::ARCHIVE, "blue"),
@@ -476,6 +483,7 @@ impl SettingsPage {
             | SettingsPage::NetworkPresence => T::GroupHouse,
             SettingsPage::AssistantVoice
             | SettingsPage::AssistantListening
+            | SettingsPage::AssistantShortcuts
             | SettingsPage::Sound => T::GroupAssistant,
             SettingsPage::System
             | SettingsPage::Backup
@@ -622,6 +630,7 @@ pub fn SettingsScreen() -> impl IntoView {
         SettingsPage::AssistantVoice => tts
             .with(|s| s.as_ref().map(|s| assist_status::tts_row_status(s, lang())))
             .unwrap_or_default(),
+        SettingsPage::AssistantShortcuts => String::new(),
         SettingsPage::AssistantListening => stt
             .with(|s| s.as_ref().map(|s| assist_status::stt_row_status(s, lang())))
             .unwrap_or_default(),
@@ -791,6 +800,9 @@ pub fn SettingsPageScreen() -> impl IntoView {
                 Some(SettingsPage::AssistantVoice) => view! { <AssistVoicePage /> }.into_any(),
                 Some(SettingsPage::AssistantListening) => {
                     view! { <AssistListeningPage /> }.into_any()
+                }
+                Some(SettingsPage::AssistantShortcuts) => {
+                    view! { <AssistShortcutsPage /> }.into_any()
                 }
                 Some(SettingsPage::Sound) => view! { <SoundSettingsPage /> }.into_any(),
                 Some(SettingsPage::System) => view! { <SystemSettingsPage /> }.into_any(),
@@ -1186,6 +1198,7 @@ mod tests {
         for p in [
             SettingsPage::AssistantVoice,
             SettingsPage::AssistantListening,
+            SettingsPage::AssistantShortcuts,
             SettingsPage::Sound,
         ] {
             assert_eq!(p.group(), T::GroupAssistant);
@@ -1197,6 +1210,18 @@ mod tests {
         assert_eq!(
             SettingsPage::from_slug("assistant-listening"),
             Some(SettingsPage::AssistantListening)
+        );
+        assert_eq!(
+            SettingsPage::from_slug("assistant-shortcuts"),
+            Some(SettingsPage::AssistantShortcuts)
+        );
+        assert_eq!(
+            SettingsPage::AssistantShortcuts.title(Lang::Fr),
+            "Raccourcis"
+        );
+        assert_eq!(
+            SettingsPage::AssistantShortcuts.title(Lang::En),
+            "Shortcuts"
         );
         assert_eq!(SettingsPage::from_slug("sound"), Some(SettingsPage::Sound));
         assert_eq!(SettingsPage::AssistantVoice.title(Lang::Fr), "Voix");

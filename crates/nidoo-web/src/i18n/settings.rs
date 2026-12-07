@@ -20,6 +20,7 @@ pub enum SettingsText {
     HintNetworkPresence,
     HintAssistantVoice,
     HintAssistantListening,
+    HintAssistantShortcuts,
     HintSound,
     HintSystem,
     HintBackup,
@@ -104,6 +105,7 @@ impl SettingsText {
         SettingsText::HintNetworkPresence,
         SettingsText::HintAssistantVoice,
         SettingsText::HintAssistantListening,
+        SettingsText::HintAssistantShortcuts,
         SettingsText::HintSound,
         SettingsText::HintSystem,
         SettingsText::HintBackup,
@@ -220,6 +222,10 @@ pub fn settings_text(lang: Lang, k: SettingsText) -> &'static str {
         T::HintAssistantListening => (
             "Speech recognition (STT) and the satellites' key",
             "Reconnaissance vocale (STT) et clé des satellites",
+        ),
+        T::HintAssistantShortcuts => (
+            "Phrases the assistant learned to understand",
+            "Expressions que l'assistant a appris à comprendre",
         ),
         T::HintSound => (
             "Speaker satellites: approve, mute, volume",
@@ -421,7 +427,7 @@ mod tests {
     #[test]
     fn all_lists_every_variant() {
         // The match in `settings_text` is exhaustive, so a new variant only needs listing here.
-        assert_eq!(SettingsText::ALL.len(), 80);
+        assert_eq!(SettingsText::ALL.len(), 81);
     }
 
     #[test]
