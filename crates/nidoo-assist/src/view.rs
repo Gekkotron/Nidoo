@@ -22,6 +22,64 @@ pub struct Trace {
     pub gate: Option<String>,
     pub actions: Vec<ActionTrace>,
     pub elapsed_us: u64,
+    /// The language the sentence was read in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<Lang>,
+    /// The sentence came from tapping a suggestion, not from typing.
+    pub tapped: bool,
+    /// The learned shortcut that rewrote the sentence, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<ShortcutTrace>,
+}
+
+/// A learned shortcut that stood in for the typed phrase.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct ShortcutTrace {
+    pub phrase: String,
+    pub means: String,
+}
+
+/// A phrase that stands for a sentence the assistant already understands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct AssistShortcut {
+    pub id: String,
+    pub lang: Lang,
+    pub phrase: String,
+    pub means: String,
+    /// Unix seconds when it was taught.
+    pub at: u64,
+}
+
+/// The stored shortcuts file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct ShortcutsDocument {
+    /// Format version, 1.
+    pub v: u32,
+    pub shortcuts: Vec<AssistShortcut>,
+}
+
+/// Body of the list endpoint.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct AssistShortcuts {
+    pub shortcuts: Vec<AssistShortcut>,
+}
+
+/// Body of the teach endpoint.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct TeachShortcut {
+    pub lang: Lang,
+    pub phrase: String,
+    pub means: String,
 }
 
 /// One action and what happened to it.
@@ -159,4 +217,20 @@ pub struct AssistTurns {
     /// Older turns exist beyond this page.
     #[serde(default)]
     pub more: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_trace_json_still_reads() {
+        let t = serde_json::from_str::<Trace>(
+            r#"{"words":["a"],"intent":null,"room":null,"roomHow":null,"entities":[],"value":null,"gate":null,"actions":[],"elapsedUs":3}"#,
+        )
+        .unwrap();
+        assert_eq!(t.lang, None);
+        assert!(!t.tapped);
+        assert_eq!(t.shortcut, None);
+    }
 }
