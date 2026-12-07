@@ -370,6 +370,109 @@ fn folding_moving_into_cover() {
     assert_eq!(registry.entity(light).expect("light").part_of, None);
 }
 
+/// A vacuum bridge's map (an `image` or `camera` of the vacuum's device) folds into the vacuum;
+/// its buttons do not (flows use room buttons). Two vacuums on one device fold nothing.
+#[test]
+fn vacuum_map_folds_into_the_vacuum() {
+    let mut registry = Registry::new(config());
+    let device = json!({ "identifiers": ["robo_1"], "name": "Roborock" });
+    let vacuum = json!({
+        "name": null,
+        "unique_id": "robo_1",
+        "device": device,
+        "state_topic": "robo/state",
+        "command_topic": "robo/command",
+    });
+    let map = json!({
+        "name": "Map",
+        "unique_id": "robo_1_map",
+        "device": device,
+        "image_topic": "robo/map",
+        "content_type": "image/png",
+    });
+    let camera = json!({
+        "name": "Map camera",
+        "unique_id": "robo_1_camera",
+        "device": device,
+        "topic": "robo/map_camera",
+    });
+    let button = json!({
+        "name": "Clean kitchen",
+        "unique_id": "robo_1_clean_kitchen",
+        "device": device,
+        "command_topic": "robo/kitchen",
+        "payload_press": "segment_clean [16]",
+    });
+    for (topic, config) in [
+        ("nidoo/vacuum/robo_1/config", &vacuum),
+        ("nidoo/image/robo_1_map/config", &map),
+        ("nidoo/camera/robo_1_camera/config", &camera),
+        ("nidoo/button/robo_1_clean_kitchen/config", &button),
+    ] {
+        feed(&mut registry, topic, config.to_string().into_bytes());
+    }
+    let part_of =
+        |registry: &Registry, id: &str| registry.entity(id).expect("entity").part_of.clone();
+    assert_eq!(part_of(&registry, "robo_1_map").as_deref(), Some("robo_1"));
+    assert_eq!(
+        part_of(&registry, "robo_1_camera").as_deref(),
+        Some("robo_1")
+    );
+    assert_eq!(part_of(&registry, "robo_1_clean_kitchen"), None);
+    assert_eq!(part_of(&registry, "robo_1"), None);
+
+    let mut second = vacuum.clone();
+    second["unique_id"] = json!("robo_1_mop");
+    second["name"] = json!("Mop");
+    feed(
+        &mut registry,
+        "nidoo/vacuum/robo_1_mop/config",
+        second.to_string().into_bytes(),
+    );
+    assert_eq!(
+        part_of(&registry, "robo_1_map"),
+        None,
+        "two vacuums: no owner"
+    );
+}
+
+/// Two robots on two devices (an S5 on one bridge, a Qrevo on another): each map folds into the
+/// vacuum of its own device.
+#[test]
+fn two_vacuums_each_keep_their_own_map() {
+    let mut registry = Registry::new(config());
+    for robot in ["s5", "qrevo"] {
+        let device = json!({ "identifiers": [robot], "name": robot });
+        let vacuum = json!({
+            "name": null,
+            "unique_id": robot,
+            "device": device,
+            "state_topic": format!("{robot}/state"),
+            "command_topic": format!("{robot}/command"),
+        });
+        let map = json!({
+            "name": "Map",
+            "unique_id": format!("{robot}_map"),
+            "device": device,
+            "image_topic": format!("{robot}/map"),
+        });
+        feed(
+            &mut registry,
+            &format!("nidoo/vacuum/{robot}/config"),
+            vacuum.to_string().into_bytes(),
+        );
+        feed(
+            &mut registry,
+            &format!("nidoo/image/{robot}_map/config"),
+            map.to_string().into_bytes(),
+        );
+    }
+    for robot in ["s5", "qrevo"] {
+        let map = registry.entity(&format!("{robot}_map")).expect("map");
+        assert_eq!(map.part_of.as_deref(), Some(robot));
+    }
+}
+
 #[test]
 fn sound_satellite_controls_fold_into_volume() {
     // A satellite (`nidoo-sound`) is one device with a Volume number, Mute and Allowed switches

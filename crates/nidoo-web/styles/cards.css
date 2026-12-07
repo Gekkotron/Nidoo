@@ -460,6 +460,24 @@
   text-align: center;
 }
 
+/* The sheet: the device's buttons (a bridge's rooms) wrap, the map takes the column's width. */
+.vacuum__device-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vacuum__device-button {
+  min-height: var(--touch-min);
+}
+
+.vacuum__map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
 /* A phone gives the drawing less room. */
 @media (max-width: 600px) {
   .vacuum__picture {
