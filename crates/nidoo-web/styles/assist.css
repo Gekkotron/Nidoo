@@ -195,7 +195,10 @@
 
 .assist__chip,
 .assist__send,
-.assist__wrong {
+.assist__wrong,
+.assist__teach,
+.assist__teach-save,
+.assist__teach-cancel {
   padding: 8px 14px;
   border: 1px solid var(--chip-border);
   border-radius: 999px;
@@ -207,7 +210,10 @@
 
 .assist__chip:hover,
 .assist__send:hover,
-.assist__wrong:hover:not(:disabled) {
+.assist__wrong:hover:not(:disabled),
+.assist__teach:hover,
+.assist__teach-save:hover,
+.assist__teach-cancel:hover {
   border-color: var(--accent-ring);
 }
 
@@ -215,6 +221,40 @@
   border-color: var(--danger);
   color: var(--danger);
   cursor: default;
+}
+
+.assist__teach-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.assist__teach-form label {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assist__teach-input {
+  padding: 8px 12px;
+  border: 1px solid var(--chip-border);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+}
+
+.assist__teach-error {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--danger);
+}
+
+.assist__taught {
+  margin: 8px 0 0;
 }
 
 .assist__bar {
