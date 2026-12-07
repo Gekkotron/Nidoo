@@ -436,6 +436,43 @@ fn vacuum_map_folds_into_the_vacuum() {
     );
 }
 
+/// Two robots on two devices (an S5 on one bridge, a Qrevo on another): each map folds into the
+/// vacuum of its own device.
+#[test]
+fn two_vacuums_each_keep_their_own_map() {
+    let mut registry = Registry::new(config());
+    for robot in ["s5", "qrevo"] {
+        let device = json!({ "identifiers": [robot], "name": robot });
+        let vacuum = json!({
+            "name": null,
+            "unique_id": robot,
+            "device": device,
+            "state_topic": format!("{robot}/state"),
+            "command_topic": format!("{robot}/command"),
+        });
+        let map = json!({
+            "name": "Map",
+            "unique_id": format!("{robot}_map"),
+            "device": device,
+            "image_topic": format!("{robot}/map"),
+        });
+        feed(
+            &mut registry,
+            &format!("nidoo/vacuum/{robot}/config"),
+            vacuum.to_string().into_bytes(),
+        );
+        feed(
+            &mut registry,
+            &format!("nidoo/image/{robot}_map/config"),
+            map.to_string().into_bytes(),
+        );
+    }
+    for robot in ["s5", "qrevo"] {
+        let map = registry.entity(&format!("{robot}_map")).expect("map");
+        assert_eq!(map.part_of.as_deref(), Some(robot));
+    }
+}
+
 #[test]
 fn sound_satellite_controls_fold_into_volume() {
     // A satellite (`nidoo-sound`) is one device with a Volume number, Mute and Allowed switches

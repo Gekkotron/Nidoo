@@ -470,6 +470,56 @@ fn robot_house(activity: &str) -> (EntityView, Vec<EntityView>) {
     (vac, others)
 }
 
+/// Two robots in one house, each with its own device, room button and map.
+fn two_robots() -> (EntityView, EntityView, Vec<EntityView>) {
+    let robot = |id: &str, room: &str| {
+        let mut vac = vacuum("cleaning");
+        vac.id = id.into();
+        vac.device_id = Some(id.into());
+        let mut button = entity(&format!("{id}_room"), Kind::Button, StateValue::Unknown);
+        button.device_id = Some(id.into());
+        button.label = Some(room.into());
+        let mut map = entity(&format!("{id}_map"), Kind::Generic, StateValue::Unknown);
+        map.component = "image".into();
+        map.device_id = Some(id.into());
+        map.part_of = Some(id.into());
+        (vac.clone(), vec![vac, button, map])
+    };
+    let (s5, mut others) = robot("s5", "Clean kitchen");
+    let (qrevo, more) = robot("qrevo", "Clean bedroom");
+    others.extend(more);
+    (s5, qrevo, others)
+}
+
+#[wasm_bindgen_test]
+async fn two_vacuums_each_show_their_own_buttons_and_map() {
+    let (s5, qrevo, others) = two_robots();
+    for (vac, room, map) in [
+        (s5, "Clean kitchen", "s5_map"),
+        (qrevo, "Clean bedroom", "qrevo_map"),
+    ] {
+        let host = mount_with(vac, Some(CardPlace::Sheet), others.clone());
+        tick().await;
+        assert_eq!(
+            texts(&host, ".vacuum__device-buttons button"),
+            vec![room.to_owned()]
+        );
+        let maps = host.query_selector_all("img.vacuum__map").unwrap();
+        assert_eq!(maps.length(), 1);
+        let src = maps
+            .item(0)
+            .unwrap()
+            .dyn_into::<web_sys::Element>()
+            .unwrap()
+            .get_attribute("src")
+            .unwrap();
+        assert!(
+            src.starts_with(&format!("/api/v1/entities/{map}/picture?v=")),
+            "{src}"
+        );
+    }
+}
+
 fn texts(host: &web_sys::Element, selector: &str) -> Vec<String> {
     let list = host.query_selector_all(selector).unwrap();
     (0..list.length())
