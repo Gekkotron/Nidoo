@@ -839,6 +839,21 @@ async fn shutters_close_and_skip_already_closed() {
     assert!(shutter_payloads(&log).is_empty());
 }
 
+/// Decided 2026-11-09: voice opens and closes shutters exactly like a typed sentence.
+#[tokio::test]
+async fn a_satellite_closes_the_shutters_like_a_typed_sentence() {
+    let (hub, rx) = shutter_house().await;
+    let log = shutter_echo(rx, Arc::clone(&hub));
+    let turn = hub
+        .assist(heard("0123456789ab", "ferme les volets du salon"))
+        .await
+        .expect("assist");
+    assert_eq!(turn.outcome, OutcomeKind::Acted, "{turn:?}");
+    assert!(turn.reply.contains("fermé"), "{}", turn.reply);
+    assert_eq!(shutter_payloads(&log).len(), 1, "{:?}", log.lock().unwrap());
+    assert_eq!(turn.trace.gate, None);
+}
+
 #[tokio::test]
 async fn shutter_position_publishes_the_position() {
     let (hub, rx) = shutter_house().await;
