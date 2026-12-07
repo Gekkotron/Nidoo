@@ -410,6 +410,117 @@ async fn vacuum_sheet_has_full_controls() {
     assert!(host.text_content().unwrap().contains("Pause"));
 }
 
+/// Mounts the card for `entity` in `place` with `others` in the house.
+fn mount_with(
+    entity: EntityView,
+    place: Option<CardPlace>,
+    others: Vec<EntityView>,
+) -> web_sys::Element {
+    let document = web_sys::window().unwrap().document().unwrap();
+    let host = document.create_element("div").unwrap();
+    document.body().unwrap().append_child(&host).unwrap();
+    std::mem::forget(leptos::mount::mount_to(
+        host.clone().unchecked_into(),
+        move || {
+            let house = House::new();
+            house.entities.update(|m| {
+                for e in others.clone() {
+                    m.insert(e.id.clone(), e);
+                }
+            });
+            provide_context(house);
+            provide_context(Toasts::new());
+            provide_context(Pending::new());
+            if let Some(place) = place {
+                provide_card_place(place);
+            }
+            view! { <Router>{card_for(entity)}</Router> }
+        },
+    ));
+    host
+}
+
+/// A Roborock2Mqtt-like vacuum with its room buttons and its map on device `robo`.
+fn robot_house(activity: &str) -> (EntityView, Vec<EntityView>) {
+    let mut vac = vacuum(activity);
+    vac.device_id = Some("robo".into());
+    let button = |id: &str, label: &str| {
+        let mut b = entity(id, Kind::Button, StateValue::Unknown);
+        b.device_id = Some("robo".into());
+        b.name = format!("Roborock {label}");
+        b.label = Some(label.into());
+        b
+    };
+    let mut dustbin = button("robo_dustbin", "Empty dustbin");
+    dustbin.category = EntityCategory::Config;
+    let mut elsewhere = button("other_kitchen", "Clean garage");
+    elsewhere.device_id = Some("other".into());
+    let mut map = entity("robo_map", Kind::Generic, StateValue::Unknown);
+    map.component = "image".into();
+    map.device_id = Some("robo".into());
+    map.part_of = Some(vac.id.clone());
+    let others = vec![
+        button("robo_kitchen", "Clean kitchen"),
+        button("robo_office", "Clean office"),
+        dustbin,
+        elsewhere,
+        map,
+        vac.clone(),
+    ];
+    (vac, others)
+}
+
+fn texts(host: &web_sys::Element, selector: &str) -> Vec<String> {
+    let list = host.query_selector_all(selector).unwrap();
+    (0..list.length())
+        .map(|i| list.item(i).unwrap().text_content().unwrap_or_default())
+        .collect()
+}
+
+#[wasm_bindgen_test]
+async fn vacuum_sheet_has_the_device_buttons() {
+    let (vac, others) = robot_house("docked");
+    let host = mount_with(vac, Some(CardPlace::Sheet), others);
+    tick().await;
+    assert_eq!(
+        texts(&host, ".vacuum__device-buttons button"),
+        vec!["Clean kitchen".to_owned(), "Clean office".to_owned()]
+    );
+}
+
+#[wasm_bindgen_test]
+async fn vacuum_sheet_shows_the_folded_map() {
+    let (vac, others) = robot_house("cleaning");
+    let host = mount_with(vac, Some(CardPlace::Sheet), others);
+    tick().await;
+    let img = host
+        .query_selector("img.vacuum__map")
+        .unwrap()
+        .expect("map image");
+    let src = img.get_attribute("src").unwrap();
+    assert!(
+        src.starts_with("/api/v1/entities/robo_map/picture?v="),
+        "{src}"
+    );
+}
+
+#[wasm_bindgen_test]
+async fn vacuum_tile_keeps_the_map_and_buttons_in_the_sheet() {
+    let (vac, others) = robot_house("docked");
+    let host = mount_with(vac, None, others);
+    tick().await;
+    assert!(!has(&host, "img.vacuum__map"));
+    assert!(!has(&host, ".vacuum__device-buttons"));
+}
+
+#[wasm_bindgen_test]
+async fn vacuum_sheet_without_map_or_buttons_adds_nothing() {
+    let host = mount(vacuum("docked"), Some(CardPlace::Sheet));
+    tick().await;
+    assert!(!has(&host, "img.vacuum__map"));
+    assert!(!has(&host, ".vacuum__device-buttons"));
+}
+
 fn rings(host: &web_sys::Element) -> Vec<web_sys::Element> {
     let list = host.query_selector_all("[role=slider]").unwrap();
     (0..list.length())

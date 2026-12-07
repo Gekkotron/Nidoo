@@ -10,6 +10,9 @@
 //!   Music volume, the number whose unique id ends in `_volume` (or its only number when none
 //!   does). Its other numbers (Speech volume), switches (Mute, Allowed), binary sensors
 //!   (Connected) and sensors fold into it.
+//! - A vacuum bridge's map, a type-table `image` or `camera` on a device with exactly one
+//!   vacuum, folds into that vacuum: its sheet shows it. The device's buttons stay cards of
+//!   their own, since flows use room buttons and only list unfolded entities.
 //! - Hub groups never fold: they all share the hub's one `nidoo_group` device, so a single light
 //!   group would otherwise swallow every number or select group.
 //!
@@ -56,6 +59,16 @@ pub(super) fn compute(entities: &BTreeMap<String, Entity>) -> BTreeMap<String, S
             && *volume != entity.unique_id
         {
             part_of.insert(entity.unique_id.clone(), (*volume).to_owned());
+        }
+    }
+    let vacuum_of = single_per_device(entities, Kind::Vacuum);
+    for entity in entities.values().filter(|e| folds(e)) {
+        if entity.kind != Kind::Generic || !matches!(entity.component.as_str(), "image" | "camera")
+        {
+            continue;
+        }
+        if let Some(vacuum) = entity.device_id.as_deref().and_then(|d| vacuum_of.get(d)) {
+            part_of.insert(entity.unique_id.clone(), (*vacuum).to_owned());
         }
     }
     let cover_of = single_per_device(entities, Kind::Cover);
