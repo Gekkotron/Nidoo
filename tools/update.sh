@@ -81,15 +81,16 @@ main() {
   echo "==> docker compose up -d --build${services[*]+ ${services[*]}}"
   docker compose up -d --build ${services[@]+"${services[@]}"}
 
-  update_sound
-
   # init may have added a login or the ACL to the bundled broker's files; a
   # running Mosquitto only reads them again on SIGHUP, which keeps every
-  # client connected.
+  # client connected. Before nidoo-sound restarts, so the broker already
+  # knows its login.
   if [ "$mode" = all ] && [ -e data/bundled.json ]; then
     echo "==> docker compose kill -s HUP mosquitto"
     docker compose kill -s HUP mosquitto || echo "could not reload Mosquitto; restart it with: docker compose restart mosquitto"
   fi
+
+  update_sound
 
   echo "==> docker compose logs --tail 20 hub"
   docker compose logs --tail 20 hub

@@ -120,7 +120,11 @@ and the host network. When the hub uses the bundled broker's login, the
 service logs in as `nidoo-sound` instead, with the password `init` wrote in
 `data/bundled.json`; that login may write only `nidoo-sound/#` and the
 discovery of the speakers (see [Security](security.md#the-broker)). Otherwise
-it uses the hub's login. The file is read at startup, so
+it uses the hub's login. A broker that was already running when `init` added
+that login refuses it until it reloads its files: the service then stays on
+the hub's login, checks every 30 seconds and moves to `nidoo-sound` once the
+broker accepts it (`docker compose kill -s HUP mosquitto`, which
+`tools/update.sh` runs for you). The file is read at startup, so
 restart the service after changing the hub's broker:
 `docker compose up -d --force-recreate sound`.
 

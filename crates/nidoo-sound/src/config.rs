@@ -36,6 +36,21 @@ pub enum BrokerLogin {
     Own,
 }
 
+/// A broker user and its password.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Login {
+    pub user: String,
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SoundConfig {
@@ -71,6 +86,10 @@ pub struct SoundConfig {
     /// Where the broker login came from (for the startup log).
     #[serde(skip)]
     pub broker_login: BrokerLogin,
+    /// The hub's login, kept beside this service's own one: a running broker learns a new
+    /// login only when it reloads, and refuses it until then.
+    #[serde(skip)]
+    pub hub_login: Option<Login>,
     /// The hub's web address derived from `hub.json`'s `http.bind`.
     #[serde(skip)]
     pub hub_http: Option<String>,
@@ -92,6 +111,7 @@ impl Default for SoundConfig {
             ui_prefix: "nidoo/ui".into(),
             hub_url: None,
             broker_login: BrokerLogin::None,
+            hub_login: None,
             hub_http: None,
         }
     }
@@ -143,6 +163,12 @@ impl SoundConfig {
                     } else {
                         BrokerLogin::None
                     };
+                if config.broker_login == BrokerLogin::Own {
+                    config.hub_login = broker.user.clone().map(|user| Login {
+                        user,
+                        password: broker.password.clone(),
+                    });
+                }
                 config
             }
         };
@@ -400,6 +426,12 @@ mod tests {
             assert_eq!(c.mqtt.host.as_deref(), Some("hub-broker"));
             assert_eq!(c.mqtt.port, 1884);
             assert_eq!(c.broker_login, BrokerLogin::Own);
+            // Kept for a broker that has not reloaded its logins yet.
+            let hub = c.hub_login.unwrap();
+            assert_eq!(
+                (hub.user.as_str(), hub.password.as_deref()),
+                ("nidoo", Some("secret"))
+            );
             Ok(())
         });
     }
@@ -416,6 +448,7 @@ mod tests {
             assert_eq!(c.mqtt.user.as_deref(), Some("sound"));
             assert_eq!(c.mqtt.password.as_deref(), Some("other"));
             assert_eq!(c.broker_login, BrokerLogin::None);
+            assert_eq!(c.hub_login, None);
             Ok(())
         });
     }
@@ -430,6 +463,7 @@ mod tests {
             assert_eq!(c.mqtt.user.as_deref(), Some("hub"));
             assert_eq!(c.mqtt.password.as_deref(), Some("secret"));
             assert_eq!(c.broker_login, BrokerLogin::Hub);
+            assert_eq!(c.hub_login, None);
             Ok(())
         });
     }

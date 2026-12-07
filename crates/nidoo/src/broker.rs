@@ -20,8 +20,23 @@ pub struct BrokerClients {
     log: Mutex<ClientLog>,
     data_dir: PathBuf,
     hub_user: String,
-    skip: [String; 2],
+    /// Every client id the hub itself connects with (see [`hub_client_ids`]).
+    skip: Vec<String>,
     log_seen: AtomicBool,
+}
+
+/// The client ids the hub's own connections use, all on the hub's login: the main link, the
+/// setup probe (`setup/probe.rs`) and the two backup readers (`backup/retained.rs`,
+/// `backup/z2m.rs`). Named one by one: another client's id may start with the hub's
+/// (`nidoo-sound` next to `nidoo`).
+fn hub_client_ids(client_id: &str) -> Vec<String> {
+    let mut ids = vec![client_id.to_owned()];
+    ids.extend(
+        ["probe", "backup", "z2m-backup"]
+            .iter()
+            .map(|suffix| format!("{client_id}-{suffix}")),
+    );
+    ids
 }
 
 impl BrokerClients {
@@ -36,7 +51,7 @@ impl BrokerClients {
             log: Mutex::new(stored.unwrap_or_else(|| ClientLog::new(now))),
             data_dir: data_dir.to_owned(),
             hub_user: hub_user.to_owned(),
-            skip: [client_id.to_owned(), format!("{client_id}-probe")],
+            skip: hub_client_ids(client_id),
             log_seen: AtomicBool::new(false),
         };
         if fresh {
@@ -68,7 +83,7 @@ impl BrokerClients {
             return;
         };
         let now = crate::clock::now() as i64;
-        let skip = [self.skip[0].as_str(), self.skip[1].as_str()];
+        let skip: Vec<&str> = self.skip.iter().map(String::as_str).collect();
         let mut log = self.lock();
         if log.record(connect, now, &skip) {
             self.save(&log);
@@ -81,6 +96,8 @@ impl BrokerClients {
         let shared = log
             .on_login(&self.hub_user)
             .into_iter()
+            // A file written before these ids were skipped may still hold them.
+            .filter(|(client_id, _)| !self.skip.contains(client_id))
             .map(|(client_id, seen)| SharedClient {
                 client_id,
                 address: seen.address,
@@ -134,8 +151,28 @@ mod tests {
         let t = tracker(dir.path());
         t.on_line(HUB_LINE);
         t.on_line(&line("nidoo-probe", "nidoo"));
+        t.on_line(&line("nidoo-backup", "nidoo"));
+        t.on_line(&line("nidoo-z2m-backup", "nidoo"));
         assert!(t.view_parts().2.is_empty());
         assert!(t.view_parts().1);
+    }
+
+    #[test]
+    fn a_hub_id_recorded_by_an_older_build_is_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let stored = r#"{"since":5,"clients":{"nidoo-backup":{"user":"nidoo","address":"10.0.0.9","seen":6}}}"#;
+        std::fs::write(dir.path().join(CLIENTS_FILE), stored).unwrap();
+        let t = tracker(dir.path());
+        assert_eq!(t.view_parts().0, 5);
+        assert!(t.view_parts().2.is_empty());
+    }
+
+    #[test]
+    fn another_client_whose_id_starts_with_the_hubs_is_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = tracker(dir.path());
+        t.on_line(&line("nidoo-sound", "nidoo"));
+        assert_eq!(t.view_parts().2.len(), 1);
     }
 
     #[test]

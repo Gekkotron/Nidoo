@@ -59,7 +59,7 @@ A login is only as private as the client that holds it. The setup QR carries `ni
 
 ### Moving the clients off the hub's login
 
-An install from before these logins keeps working as it was: `init-bundled` adds the new logins to `passwd`, their passwords to `data/bundled.json` and their sections to the ACL, but every client keeps the login it was given, usually the hub's `nidoo`. nidoo-sound moves to `nidoo-sound` by itself at its next start. For the others:
+An install from before these logins keeps working as it was: `init-bundled` adds the new logins to `passwd`, their passwords to `data/bundled.json` and their sections to the ACL, but every client keeps the login it was given, usually the hub's `nidoo`. nidoo-sound moves to `nidoo-sound` by itself at its next start, or, when the broker has not reloaded its logins by then, within 30 seconds of that reload (until then it stays on the hub's login and shows in the list below). For the others:
 
 1. **Settings → System → Broker logins** lists the clients that still connect with the hub's login, by client id and address. The list comes from the broker's log (`log_dest topic` in `mosquitto.conf`, which `init-bundled` adds), so a client shows up when it connects. Restart the broker once (`docker compose restart mosquitto`) to see every client.
 2. Give each one its own login: `nidoo-z2m` in Zigbee2MQTT's `configuration.yaml` (see [Install on Linux](install-on-linux.md#point-zigbee2mqtt-at-the-bundled-broker)), `nidoo-frigate` in Frigate's `mqtt` section. A device of your own (a hand-made bridge, the gateway) needs a login you add with `mosquitto_passwd` and a `user` section in the ACL, or the broker refuses all its topics.

@@ -194,6 +194,7 @@ async fn run(config: Option<PathBuf>) -> anyhow::Result<()> {
         tokio::spawn(async move {
             run_mqtt(
                 &cfg.mqtt,
+                cfg.hub_login.as_ref(),
                 &cfg.discovery_prefix,
                 &cfg.ui_prefix,
                 satellites,
