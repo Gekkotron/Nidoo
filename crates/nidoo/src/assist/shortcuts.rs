@@ -2,6 +2,7 @@
 //! The list is one retained document on `<ui_prefix>/_assist_shortcuts`, intercepted by the
 //! hub before the registry, like `_home`.
 
+use std::collections::VecDeque;
 use std::sync::MutexGuard;
 
 use nidoo_api::WsEvent;
@@ -13,6 +14,9 @@ use nidoo_core::flow::Lang;
 
 use crate::clock;
 use crate::hub::{Hub, HubError};
+
+/// How many own publishes are remembered while waiting for their echo.
+const MAX_IN_FLIGHT: usize = 16;
 
 fn tr(lang: Lang, fr: String, en: String) -> String {
     match lang {
@@ -34,7 +38,7 @@ impl Hub {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn teach_guard(&self) -> MutexGuard<'_, ()> {
+    fn teach_guard(&self) -> MutexGuard<'_, VecDeque<String>> {
         self.assist
             .teach
             .lock()
@@ -82,7 +86,8 @@ impl Hub {
             }
         }
         let id = shortcut_id(lang, &phrase_key);
-        let _guard = self.teach_guard();
+        // A std mutex: nothing below awaits, so it is never held across a suspension point.
+        let mut guard = self.teach_guard();
         let mut list = self.assist_shortcuts();
         list.retain(|s| s.id != id);
         if list.len() >= MAX_SHORTCUTS {
@@ -100,24 +105,28 @@ impl Hub {
             at: now,
         };
         list.insert(0, shortcut.clone());
-        self.store_shortcuts(list)?;
+        self.store_shortcuts(&mut guard, list)?;
         Ok(shortcut)
     }
 
     /// Forgets shortcut `id`; `UnknownShortcut` when there is none.
     pub fn forget_shortcut(&self, id: &str) -> Result<(), HubError> {
-        let _guard = self.teach_guard();
+        let mut guard = self.teach_guard();
         let mut list = self.assist_shortcuts();
         let before = list.len();
         list.retain(|s| s.id != id);
         if list.len() == before {
             return Err(HubError::UnknownShortcut(id.to_owned()));
         }
-        self.store_shortcuts(list)
+        self.store_shortcuts(&mut guard, list)
     }
 
     /// Publishes the document retained, then applies the same bytes.
-    fn store_shortcuts(&self, shortcuts: Vec<AssistShortcut>) -> Result<(), HubError> {
+    fn store_shortcuts(
+        &self,
+        in_flight: &mut VecDeque<String>,
+        shortcuts: Vec<AssistShortcut>,
+    ) -> Result<(), HubError> {
         let payload = serde_json::to_string(&ShortcutsDocument { v: 1, shortcuts })
             .map_err(|err| HubError::Rejected(format!("shortcuts: {err}")))?;
         self.publish(Publish {
@@ -125,13 +134,33 @@ impl Hub {
             payload: payload.clone(),
             retain: true,
         })?;
-        self.ingest_shortcuts(payload.as_bytes());
+        in_flight.push_back(payload.clone());
+        while in_flight.len() > MAX_IN_FLIGHT {
+            in_flight.pop_front();
+        }
+        self.apply_shortcuts(payload.as_bytes());
         Ok(())
     }
 
     /// Applies the retained document: empty means no shortcuts, an undecodable or unknown
     /// version keeps the current list. A change is broadcast.
+    ///
+    /// The hub's own publishes come back from the broker, possibly after newer local changes:
+    /// an echo of a document this hub published is ignored (the local list is as new or newer),
+    /// together with the older publishes still waiting for theirs.
     pub(crate) fn ingest_shortcuts(&self, payload: &[u8]) {
+        {
+            let mut in_flight = self.teach_guard();
+            if let Some(at) = in_flight.iter().position(|p| p.as_bytes() == payload) {
+                in_flight.drain(..=at);
+                return;
+            }
+            // Under the lock, so that a teach cannot read the list between check and apply.
+            self.apply_shortcuts(payload);
+        }
+    }
+
+    fn apply_shortcuts(&self, payload: &[u8]) {
         let next = if payload.is_empty() {
             Vec::new()
         } else {

@@ -43,8 +43,9 @@ pub struct AssistState {
     pub(crate) log: Mutex<TurnLog>,
     /// The learned shortcuts, newest first.
     pub(crate) shortcuts: Mutex<Vec<AssistShortcut>>,
-    /// Held across a read-modify-publish of the shortcuts.
-    pub(crate) teach: Mutex<()>,
+    /// Held across a read-modify-publish of the shortcuts; the payloads this hub published
+    /// and has not yet seen come back from the broker, oldest first.
+    pub(crate) teach: Mutex<std::collections::VecDeque<String>>,
 }
 
 #[derive(Debug)]

@@ -1439,7 +1439,7 @@ async fn the_document_is_retained_and_reread() {
     assert!(published.retain);
     let doc: serde_json::Value = serde_json::from_str(&published.payload).unwrap();
     assert_eq!(doc["v"], 1);
-    let (fresh, _rx) = hub_pair();
+    let (fresh, _rx) = self::hub();
     let mut events = fresh.subscribe();
     fresh.ingest(SHORTCUTS_TOPIC, published.payload.as_bytes());
     assert_eq!(means_of(&fresh), means_of(&hub));
@@ -1453,10 +1453,6 @@ async fn the_document_is_retained_and_reread() {
     // An empty payload clears the list.
     fresh.ingest(SHORTCUTS_TOPIC, b"");
     assert!(fresh.assist_shortcuts().is_empty());
-}
-
-fn hub_pair() -> (Arc<Hub>, mpsc::Receiver<Publish>) {
-    hub()
 }
 
 #[tokio::test]
@@ -1488,4 +1484,51 @@ async fn a_satellite_keeps_its_room_through_a_shortcut() {
         .expect("assist");
     assert_eq!(turn.reply, "Musique en pause.", "{turn:?}");
     assert_eq!(log.lock().unwrap().as_slice(), [r#"b {"command":"pause"}"#]);
+}
+
+#[tokio::test]
+async fn a_stale_echo_does_not_revert_a_newer_list() {
+    let (hub, mut rx) = house().await;
+    drain(&mut rx);
+    hub.teach_shortcut(teach("a", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    hub.teach_shortcut(teach("b", "éteins la lumière du salon"))
+        .await
+        .unwrap();
+    let docs: Vec<Publish> = drain(&mut rx)
+        .into_iter()
+        .filter(|p| p.topic == SHORTCUTS_TOPIC)
+        .collect();
+    assert_eq!(docs.len(), 2);
+    let both = means_of(&hub);
+    assert_eq!(both.len(), 2);
+    let mut events = hub.subscribe();
+    hub.ingest(SHORTCUTS_TOPIC, docs[0].payload.as_bytes());
+    assert_eq!(means_of(&hub), both);
+    hub.ingest(SHORTCUTS_TOPIC, docs[1].payload.as_bytes());
+    assert_eq!(means_of(&hub), both);
+    assert!(events.try_recv().is_err(), "no change, nothing told");
+}
+
+#[tokio::test]
+async fn an_outside_document_still_applies() {
+    let (hub, _rx) = house().await;
+    hub.teach_shortcut(teach("a", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    let other = serde_json::json!({"v": 1, "shortcuts": [{
+        "id": "0000000000000001", "lang": "fr", "phrase": "z",
+        "means": "éteins la lumière du salon", "at": 1
+    }]});
+    let mut events = hub.subscribe();
+    hub.ingest(SHORTCUTS_TOPIC, other.to_string().as_bytes());
+    assert_eq!(
+        means_of(&hub),
+        [("z".to_owned(), "éteins la lumière du salon".to_owned())]
+    );
+    assert!(matches!(
+        events.try_recv(),
+        Ok(nidoo_api::WsEvent::AssistShortcutsChanged)
+    ));
 }
