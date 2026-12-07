@@ -1074,7 +1074,7 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
                             {move || taught.with(|ids| ids.contains(&turn_id)).then(|| view! {
                                 <p class="assist__taught">{t(AssistantText::Taught)}</p>
                             })}
-                            {(teachable && !taught.with(|ids| ids.contains(&for_save.id))).then(|| {
+                            {move || (teachable && !taught.with(|ids| ids.contains(&for_save.id))).then(|| {
                                 let open_id = for_save.id.clone();
                                 let shown_id = for_save.id.clone();
                                 let save_turn = for_save.clone();

@@ -283,6 +283,44 @@ async fn teach_from_a_not_understood_turn() {
     assert_eq!(body["means"], "éteins le salon");
 }
 
+#[wasm_bindgen_test]
+async fn a_taught_turn_shows_it_and_loses_the_button() {
+    let stub = FetchStub::install();
+    let missed = turn("t0", "not_understood", "Je n'ai pas compris.", Value::Null);
+    stub.reply(
+        "GET",
+        TURNS,
+        200,
+        &json!({ "turns": [missed], "kept": true }).to_string(),
+    );
+    stub.reply(
+        "PUT",
+        "/api/v1/assist/shortcuts",
+        200,
+        r#"{"id":"s1","lang":"fr","phrase":"mets le salon à 25","means":"éteins le salon","at":1800000000}"#,
+    );
+    let m = mount();
+    wait_for(&m.host, ".assist__teach").await.click();
+    settle().await;
+    let field: web_sys::HtmlInputElement = wait_for(&m.host, ".assist__teach-input")
+        .await
+        .unchecked_into();
+    field.set_value("éteins le salon");
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    field
+        .dispatch_event(&web_sys::Event::new_with_event_init_dict("input", &init).unwrap())
+        .unwrap();
+    find(&m.host, ".assist__teach-save").unwrap().click();
+    wait_for(&m.host, ".assist__taught").await;
+    assert_eq!(
+        text(&find(&m.host, ".assist__taught").unwrap()),
+        "Shortcut learned"
+    );
+    assert!(find(&m.host, ".assist__teach-input").is_none());
+    assert!(find(&m.host, ".assist__teach").is_none());
+}
+
 // The floating button.
 
 #[wasm_bindgen_test]
