@@ -13,6 +13,7 @@ pub mod reply;
 pub mod room;
 pub mod text;
 pub mod view;
+pub mod voice;
 
 pub use house::{HeatRange, House};
 pub use pending::{Pending, PendingAnswer, answer_text, answer_text_in};

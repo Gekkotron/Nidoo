@@ -13,6 +13,7 @@ use nidoo_assist::view::{
     ActionTrace, AssistRequest, AssistTurn, AssistTurns, OutcomeKind, PendingReply, Question,
     QuestionKind,
 };
+use nidoo_assist::voice::{Sensitive, voice_gate};
 use nidoo_assist::{HeatRange, House, Pending, PendingAnswer, answer_text_in, plan_request};
 use nidoo_climate::doc::{Override, OverrideOrigin, Setpoint};
 use nidoo_core::flow::Lang;
@@ -138,6 +139,20 @@ fn new_id() -> String {
     let mut bytes = [0u8; 8];
     let _ = getrandom::getrandom(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The security-sensitive actions a satellite may do: none yet. The first intent enabled for
+/// voice adds its setting and reads it here.
+const VOICE_ALLOWED: &[Sensitive] = &[];
+
+/// A sentence heard by a satellite (a `satellite:` client) may come from anyone in earshot, or
+/// from a TV: its plan goes through the voice gate. A typed one, or one sent over MCP, does not.
+fn gate_heard(client: &str, plan: Plan, house: &House) -> Plan {
+    if client.starts_with("satellite:") {
+        voice_gate(plan, house, VOICE_ALLOWED)
+    } else {
+        plan
+    }
 }
 
 /// The French text, or the English one.
@@ -431,8 +446,9 @@ impl Hub {
     /// and logs the turn.
     ///
     /// A turn from a `satellite:` client (speech input) may come from anyone in earshot, or
-    /// from a TV: a future security-sensitive intent (alarm, locks, garage or entrance doors,
-    /// covers that open the house) must refuse it unless that intent is enabled for voice.
+    /// from a TV: a plan that touches an alarm, a lock, a garage or an entrance door is refused
+    /// unless that intent is enabled for voice ([`voice_gate`]). Shutters and windows are not
+    /// part of this: voice moves them exactly like a typed sentence.
     pub async fn assist(self: &Arc<Self>, req: AssistRequest) -> Result<AssistTurn, HubError> {
         self.assist_at(req, clock::now()).await
     }
@@ -535,6 +551,8 @@ impl Hub {
             }
             (None, None) => return Err(HubError::Rejected("text or reply is required".into())),
         };
+        // An answer is gated too: a question asked by voice resolves to the same plan.
+        let plan = gate_heard(&client, plan, &house);
         let turn = self
             .run_plan(plan, &client, said, simulate, &house, now)
             .await;
@@ -809,6 +827,39 @@ mod tests {
             room: vec![],
             outdoor: true,
         }))
+    }
+
+    /// The fixture house's siren, turned on: what a future alarm intent would do.
+    fn siren_on() -> Plan {
+        Plan::Act {
+            actions: vec![Action::Switch {
+                entity: "switch_sirene".into(),
+                command: Command::TurnOn {
+                    brightness: None,
+                    color: None,
+                    effect: None,
+                },
+            }],
+            done: nidoo_assist::Done::Mute {
+                area: "garage".into(),
+                on: false,
+            },
+            trace: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_satellite_turn_goes_through_the_voice_gate() {
+        let f = nidoo_assist::fixture::house();
+        let refused = gate_heard("satellite:0123456789ab", siren_on(), &f.house());
+        assert!(
+            matches!(&refused, Plan::Answer { reply, .. } if reply.contains("voix")),
+            "{refused:?}"
+        );
+        // Typed on the web or sent over MCP: the gate is for voice only.
+        for client in ["0123456789abcdef", "mcp"] {
+            assert_eq!(gate_heard(client, siren_on(), &f.house()), siren_on());
+        }
     }
 
     #[test]
