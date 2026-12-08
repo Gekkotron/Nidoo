@@ -199,7 +199,7 @@ fn all_is_complete() {
     for &k in Key::ALL {
         assert!(listed(k));
     }
-    assert_eq!(Key::ALL.len(), 148);
+    assert_eq!(Key::ALL.len(), 149);
 }
 #[test]
 fn every_key_differs_between_languages() {

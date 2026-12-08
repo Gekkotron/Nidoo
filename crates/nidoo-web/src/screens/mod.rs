@@ -7,6 +7,7 @@ pub mod assist_shortcuts;
 pub mod assist_status;
 pub mod assistant;
 pub mod backup_settings;
+pub mod broker_logins;
 pub mod climate;
 pub mod dashboard;
 pub mod devices;

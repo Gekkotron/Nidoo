@@ -107,6 +107,7 @@ fn short_routes() -> Router<Arc<Hub>> {
         .merge(super::sound::routes())
         .merge(super::stt::routes())
         .merge(super::backup::routes())
+        .merge(super::broker::routes())
         .route(
             "/assist/shortcuts",
             get(assist_shortcuts).put(teach_shortcut),
@@ -472,7 +473,8 @@ pub(super) struct MediaQuery {
 /// Serves a Frigate snapshot or clip through the hub: the upstream status, the headers a
 /// `<img>` or `<video>` needs and the streamed body. `400` without a valid absolute `url`,
 /// `403` off the Frigate origin or without a `[frigate]` section, `502` when Frigate is out
-/// of reach or refuses the login.
+/// of reach or refuses the login. On Frigate's `404` for a snapshot, Frigate is asked whether
+/// the event is gone; see [`Hub::gone_event_candidate`].
 async fn media(
     State(hub): HubState,
     Query(query): Query<MediaQuery>,
@@ -491,6 +493,12 @@ async fn media(
     })?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     let upstream = proxy.fetch(&url, range).await.map_err(media_error)?;
+    if upstream.status == StatusCode::NOT_FOUND.as_u16()
+        && let Some(event) = hub.gone_event_candidate(&url, proxy.origin())
+        && proxy.event_gone(&event).await
+    {
+        hub.remove_gone_event(&url, proxy.origin());
+    }
     Ok(upstream_response(upstream))
 }
 
