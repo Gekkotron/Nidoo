@@ -317,7 +317,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// In the order the Settings list shows them.
-    pub const ALL: [SettingsPage; 22] = [
+    pub const ALL: [SettingsPage; 23] = [
         SettingsPage::Home,
         SettingsPage::Location,
         SettingsPage::Weather,
