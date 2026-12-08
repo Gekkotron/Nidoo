@@ -264,7 +264,26 @@ impl PlayerCommand {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StreamStart {
     pub server_transmitted: i64,
-    pub player: AudioFormat,
+    pub player: StreamFormat,
+}
+
+/// The `stream/start` player object: the format, and for FLAC the codec
+/// header (standard base64 of `fLaC` and STREAMINFO).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StreamFormat {
+    #[serde(flatten)]
+    pub format: AudioFormat,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codec_header: Option<String>,
+}
+
+impl From<AudioFormat> for StreamFormat {
+    fn from(format: AudioFormat) -> Self {
+        Self {
+            format,
+            codec_header: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -391,11 +410,25 @@ mod tests {
         );
         let v = j(&ServerMsg::StreamStart(StreamStart {
             server_transmitted: 7,
-            player: PCM_48K_STEREO_16,
+            player: PCM_48K_STEREO_16.into(),
         }));
         assert_eq!(
             v,
             serde_json::json!({"type":"stream/start","payload":{"server_transmitted":7,"player":{"codec":"pcm","sample_rate":48000,"channels":2,"bit_depth":16}}})
+        );
+        let v = j(&ServerMsg::StreamStart(StreamStart {
+            server_transmitted: 7,
+            player: StreamFormat {
+                format: AudioFormat {
+                    codec: "flac".into(),
+                    ..PCM_48K_STEREO_16
+                },
+                codec_header: Some("ZkxhQw==".into()),
+            },
+        }));
+        assert_eq!(
+            v["payload"]["player"],
+            serde_json::json!({"codec":"flac","sample_rate":48000,"channels":2,"bit_depth":16,"codec_header":"ZkxhQw=="})
         );
         let v = j(&ServerMsg::StreamEnd(StreamEnd::default()));
         assert_eq!(v, serde_json::json!({"type":"stream/end","payload":{}}));

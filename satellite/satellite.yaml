@@ -204,7 +204,9 @@ media_source:
   - platform: sendspin
     id: sendspin_source
     sample_rate: 48000
-    codecs: [pcm]
+    # FLAC first: nidoo-sound sends the first one it can make, and FLAC takes
+    # about half the Wi-Fi of PCM. PCM stays as the fallback for an older server.
+    codecs: [flac, pcm]
 
 media_player:
   - platform: speaker_source

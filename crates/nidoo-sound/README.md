@@ -27,7 +27,7 @@ nidoo-sound run [--config nidoo-sound.toml]
 | Satellite address | yes | Diagnostic sensor, the IPv4 address while connected |
 | Hardware check | yes | `nidoo-sound tone` (hidden): a 440 Hz tone, volume, mute and unmute on every player found |
 | Several music sources, or music per room | not yet | One input, played in every room |
-| FLAC or other codecs | not yet | PCM only |
+| Compressed audio | FLAC | Sent to a player that lists FLAC before PCM in `client/hello` (the satellites list `codecs: [flac, pcm]`), one frame per 20 ms chunk, encoded for each connection; PCM to the others; no Opus |
 | Pairing | not yet | Unpaired access only (Sentinel PSK) |
 | Advertising `_sendspin-server._tcp` | not yet | Players that only dial advertised servers do not find it |
 | Controller, metadata, artwork, visualizer roles; `group/update` | not yet | |
@@ -177,8 +177,10 @@ the browser player) work too.
 
 Deliberate subset of the spec, which asks more of a full server:
 
-- **PCM only** (48 kHz, stereo, 16 bit); the spec says servers must also
-  produce FLAC.
+- **One format, as PCM or FLAC**: 48 kHz, stereo, 16 bit, the input's
+  format. The spec asks servers to produce FLAC and PCM at 44.1 kHz, in mono
+  and (FLAC) at 24 bit too; a player that lists none of the two 48 kHz
+  stereo 16-bit entries still gets PCM in that format. No Opus.
 - **Both connection directions, one advertised**: the server connects to
   players advertising `_sendspin._tcp` and accepts players on port 8927, path
   `/sendspin`, but does not advertise `_sendspin-server._tcp` itself (a
