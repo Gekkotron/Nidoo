@@ -27,6 +27,16 @@ const EXAMPLES: &[(&str, Family)] = &[
     ("nidoo/sensor/solar/today/config", Family::SolarOther),
     ("nidoo/solar/today", Family::SolarOther),
     ("nidoo/solar/availability", Family::SolarOther),
+    (
+        "nidoo/light/ha/ha_light_kitchen/config",
+        Family::HomeAssistant,
+    ),
+    ("nidoo/ha/ha_light_kitchen/state", Family::HomeAssistant),
+    (
+        "nidoo/ha/ha_light_kitchen/availability",
+        Family::HomeAssistant,
+    ),
+    ("nidoo/ha/bridge/availability", Family::HomeAssistant),
     ("nidoo/group/lights/definition", Family::GroupDefinition),
     ("nidoo/group/_migrated", Family::GroupMigrated),
     ("nidoo/light/group/lights/config", Family::GroupOther),

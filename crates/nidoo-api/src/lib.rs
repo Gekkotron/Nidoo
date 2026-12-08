@@ -5,6 +5,7 @@
 mod alerts;
 mod ambiances;
 mod backup;
+mod broker;
 mod cameras;
 mod dashboards;
 mod energy;
@@ -41,6 +42,7 @@ pub use backup::{
     BackupSummary, BackupView, FtpCheck, FtpInput, FtpSource, FtpStep, FtpView, LastBackup,
     RemoteBackup, RestoreErrorCode, RestoreFromFtp, RestoreProgress, RestoredZ2m,
 };
+pub use broker::{BrokerView, RotationView, SharedClient};
 pub use cameras::{CameraInfo, CamerasView};
 pub use dashboards::{
     Dashboard, DashboardReorder, DashboardView, HOUSE_ID, HOUSE_NAME, MAX_CAMERAS, Span, Widget,
@@ -63,9 +65,9 @@ pub use home::{EnergyView, HomeSettings, OffPeakDevice, OffPeakEntry, OffPeakWin
 pub use mobile::{MobileCode, MobileInput, MobileView};
 pub use network::{NetworkWatchSpec, NetworkWatchView, WatchState, WatchStatus};
 pub use setup::{
-    ConfigProblem, DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace, Location,
-    MqttInput, MqttView, PushInput, PushView, Secret, SecretView, SetupStatus, SetupStep,
-    SolcastInput, SolcastView, TestResult,
+    ConfigProblem, DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace,
+    HomeAssistantInput, HomeAssistantView, Location, MqttInput, MqttView, PushInput, PushView,
+    Secret, SecretView, SetupStatus, SetupStep, SolcastInput, SolcastView, TestResult,
 };
 pub use snapshot::{Snapshot, area_views, device_views, entity_views, snapshot};
 pub use solar::{

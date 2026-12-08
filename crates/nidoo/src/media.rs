@@ -93,6 +93,16 @@ pub fn is_event_media(url: &str) -> bool {
     )
 }
 
+/// The event id of an event snapshot URL (`/api/events/<id>/snapshot.jpg`, query allowed).
+pub fn snapshot_event(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let segments: Vec<&str> = parsed.path_segments()?.collect();
+    match segments.as_slice() {
+        ["api", "events", id, "snapshot.jpg"] if !id.is_empty() => Some((*id).to_owned()),
+        _ => None,
+    }
+}
+
 /// Why a media fetch did not reach Frigate.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MediaError {
@@ -181,6 +191,16 @@ impl MediaProxy {
             return Err(MediaError::Forbidden);
         }
         self.get(url, range, None).await.map(upstream)
+    }
+
+    /// Whether Frigate says it has no event `id`: `GET /api/events/<id>` answers `404`. Any
+    /// other answer, or none, is not that. A `404` for an event's snapshot does not tell: a
+    /// live event answers it too when its best frame left the frame cache.
+    pub async fn event_gone(&self, id: &str) -> bool {
+        let url = format!("{}/api/events/{id}", self.base);
+        self.get(&url, None, Some(SHORT_TIMEOUT))
+            .await
+            .is_ok_and(|response| response.status() == reqwest::StatusCode::NOT_FOUND)
     }
 
     /// The enabled camera ids from Frigate's `/api/config` (only the keys of `cameras` are
@@ -495,6 +515,23 @@ mod tests {
             "nope",
         ] {
             assert!(!is_event_media(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn snapshot_event_reads_the_event_id() {
+        assert_eq!(
+            snapshot_event("http://h:8971/api/events/1796.9-snz5yh/snapshot.jpg?h=1").as_deref(),
+            Some("1796.9-snz5yh")
+        );
+        for other in [
+            "http://h:8971/api/events/1/clip.mp4",
+            "http://h:8971/api/events/1/thumbnail.jpg",
+            "http://h:8971/api/events//snapshot.jpg",
+            "http://h:8971/api/front/latest.jpg",
+            "nope",
+        ] {
+            assert_eq!(snapshot_event(other), None, "{other}");
         }
     }
 

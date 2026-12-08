@@ -93,6 +93,27 @@ fn cancel_keeps_position_and_reposting_clears_resolved() {
     assert_eq!(h.entries()[0]["title"], "again");
 }
 
+fn remove(id: &str) -> Alert {
+    Alert {
+        remove: true,
+        ..cancel(id)
+    }
+}
+
+#[test]
+fn remove_deletes_the_entry() {
+    let mut h = filled(100, 7, "abc");
+    h.apply(&remove("b"), NOW);
+    assert_eq!(ids(&h), ["c", "a"]);
+}
+
+#[test]
+fn remove_for_unknown_id_stores_nothing() {
+    let mut h = filled(100, 7, "a");
+    h.apply(&remove("ghost"), NOW);
+    assert_eq!(ids(&h), ["a"]);
+}
+
 #[test]
 fn size_cap_keeps_newest() {
     assert_eq!(ids(&filled(3, 7, "abcde")), ["e", "d", "c"]);

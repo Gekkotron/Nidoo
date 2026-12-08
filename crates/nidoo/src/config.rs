@@ -18,6 +18,7 @@ pub struct Config {
     pub log: LogConfig,
     pub push: PushConfig,
     pub frigate: FrigateConfig,
+    pub homeassistant: HomeAssistantConfig,
     pub watchdog: WatchdogConfig,
     pub automation: AutomationConfig,
     pub flows: FlowsConfig,
@@ -358,6 +359,65 @@ impl FrigateConfig {
     /// The MQTT topic Frigate publishes its events on.
     pub fn events_topic(&self) -> String {
         format!("{}/events", self.topic_prefix.trim_matches('/'))
+    }
+}
+
+/// The Home Assistant bridge: HA entities as MQTT discovery and Nidoo commands as HA service
+/// calls, over HA's WebSocket API. Off by default; nothing connects to HA while it is off.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HomeAssistantConfig {
+    pub enabled: bool,
+    /// `http(s)://host[:port]` of Home Assistant.
+    pub url: Option<String>,
+    /// A long-lived access token. Never shown, logged or published.
+    pub token: Option<String>,
+    /// Entity-id globs; when not empty, only matching entities are bridged.
+    pub include: Vec<String>,
+    /// Entity-id globs that are never bridged.
+    pub exclude: Vec<String>,
+}
+
+impl HomeAssistantConfig {
+    /// The entity filter of the settings.
+    pub fn filter(&self) -> nidoo_ha::filter::Filter {
+        let clean = |list: &[String]| {
+            list.iter()
+                .map(|p| p.trim().to_owned())
+                .filter(|p| !p.is_empty())
+                .collect()
+        };
+        nidoo_ha::filter::Filter {
+            include: clean(&self.include),
+            exclude: clean(&self.exclude),
+        }
+    }
+
+    /// The address and token when the bridge is on and both are set.
+    pub fn link(&self) -> Option<(String, String)> {
+        let present = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        if !self.enabled {
+            return None;
+        }
+        Some((present(&self.url)?, present(&self.token)?))
+    }
+}
+
+impl fmt::Debug for HomeAssistantConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let token = self.token.as_ref().map(|_| "***");
+        f.debug_struct("HomeAssistantConfig")
+            .field("enabled", &self.enabled)
+            .field("url", &self.url)
+            .field("token", &token)
+            .field("include", &self.include)
+            .field("exclude", &self.exclude)
+            .finish()
     }
 }
 
@@ -954,6 +1014,8 @@ pub const STRING_ENV_KEYS: &[&str] = &[
     "frigate.media_url",
     "frigate.severity",
     "frigate.topic_prefix",
+    "homeassistant.url",
+    "homeassistant.token",
     "watchdog.gateway.prefix",
     "watchdog.acl.log_topic",
     "watchdog.acl.log_file",

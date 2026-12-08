@@ -63,9 +63,11 @@ understood" answer, spoken.
   key, so a device without it can neither speak to the hub nor send a
   satellite's microphone elsewhere. The messages are not encrypted: someone
   on your network could hear the audio of a request while it is sent.
-- Anything sensitive for the house's security (the alarm, locks, doors) is
-  never done from a satellite unless it is turned on for voice, because
-  anyone in earshot, or a TV, can talk to it.
+- Anything sensitive for the house's security (the alarm, locks, the garage
+  door, the gate, entrance doors) is never done from a satellite unless it is
+  turned on for voice, because anyone in earshot, or a TV, can talk to it: the
+  satellite says it does not do that by voice. Shutters and windows are not
+  part of this: voice opens and closes them like a typed sentence.
 
 ## Network and resources
 

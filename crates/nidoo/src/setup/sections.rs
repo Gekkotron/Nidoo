@@ -9,15 +9,24 @@ use serde_json::Value;
 use crate::backup::settings::BackupSection;
 use crate::config::{
     AlarmConfig, AutomationConfig, ClimateConfig, CommandsConfig, Config, FrigateConfig,
-    GroupsConfig, HistoryConfig, SolcastConfig, SystemConfig, TopicsConfig, WatchdogConfig,
-    WeatherConfig,
+    GroupsConfig, HistoryConfig, HomeAssistantConfig, SolcastConfig, SystemConfig, TopicsConfig,
+    WatchdogConfig, WeatherConfig,
 };
 use crate::setup::hub_file::HubFile;
 use crate::setup::mobile::MobileSection;
 
 /// The row keys, in the order the sections are listed.
-pub const SECTION_KEYS: [&str; 9] = [
-    "weather", "solcast", "frigate", "push", "climate", "advanced", "system", "mobile", "backup",
+pub const SECTION_KEYS: [&str; 10] = [
+    "weather",
+    "solcast",
+    "frigate",
+    "homeassistant",
+    "push",
+    "climate",
+    "advanced",
+    "system",
+    "mobile",
+    "backup",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,6 +164,7 @@ pub struct Sections {
     pub weather: WeatherSection,
     pub solcast: SolcastSection,
     pub frigate: FrigateConfig,
+    pub homeassistant: HomeAssistantConfig,
     pub push: PushSection,
     pub climate: ClimateConfig,
     pub advanced: AdvancedSection,
@@ -173,6 +183,7 @@ impl Sections {
             ("weather", row(&self.weather)),
             ("solcast", row(&self.solcast)),
             ("frigate", row(&self.frigate)),
+            ("homeassistant", row(&self.homeassistant)),
             ("push", row(&self.push)),
             ("climate", row(&self.climate)),
             ("advanced", row(&self.advanced)),
@@ -200,6 +211,7 @@ impl Sections {
                 "weather" => out.weather = parse(&key, value),
                 "solcast" => out.solcast = parse(&key, value),
                 "frigate" => out.frigate = parse(&key, value),
+                "homeassistant" => out.homeassistant = parse(&key, value),
                 "push" => out.push = parse(&key, value),
                 "climate" => out.climate = parse(&key, value),
                 "advanced" => out.advanced = parse(&key, value),
@@ -236,6 +248,7 @@ pub fn assemble(file: &HubFile, s: &Sections) -> Config {
             history_days: s.push.history_days,
         },
         frigate: s.frigate.clone(),
+        homeassistant: s.homeassistant.clone(),
         watchdog: s.advanced.watchdog.clone(),
         automation: s.advanced.automation.clone(),
         groups: s.advanced.groups.clone(),

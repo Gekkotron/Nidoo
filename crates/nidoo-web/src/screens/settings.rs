@@ -20,6 +20,7 @@ use crate::i18n::{Key, Lang, MobileText, mobile_text, text, use_lang};
 use crate::nav::BackLink;
 use crate::screens::alarm_settings::{AlarmSettingsPage, settings_status};
 use crate::screens::assist_settings::AssistVoicePage;
+use crate::screens::assist_shortcuts::AssistShortcutsPage;
 use crate::screens::assist_status;
 use crate::screens::backup_settings::BackupSettingsPage;
 use crate::screens::energy_preview::EnergyPreview;
@@ -33,7 +34,7 @@ use crate::screens::system_settings::{self, SystemSettingsPage};
 use crate::screens::wake_up_settings::WakeUpSettingsPage;
 use crate::setup::connection::{DatabaseForm, MqttForm};
 use crate::setup::services::basic::WeatherForm;
-use crate::setup::services::keys::{FrigateForm, PushForm, SolcastForm};
+use crate::setup::services::keys::{FrigateForm, HomeAssistantForm, PushForm, SolcastForm};
 use crate::setup::welcome::LocationForm;
 use crate::theme::Theme;
 
@@ -301,11 +302,13 @@ pub enum SettingsPage {
     NetworkPresence,
     AssistantVoice,
     AssistantListening,
+    AssistantShortcuts,
     Sound,
     System,
     Backup,
     Appearance,
     Zigbee2mqtt,
+    HomeAssistant,
     Broker,
     Database,
     Mcp,
@@ -314,7 +317,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// In the order the Settings list shows them.
-    pub const ALL: [SettingsPage; 21] = [
+    pub const ALL: [SettingsPage; 23] = [
         SettingsPage::Home,
         SettingsPage::Location,
         SettingsPage::Weather,
@@ -327,11 +330,13 @@ impl SettingsPage {
         SettingsPage::NetworkPresence,
         SettingsPage::AssistantVoice,
         SettingsPage::AssistantListening,
+        SettingsPage::AssistantShortcuts,
         SettingsPage::Sound,
         SettingsPage::System,
         SettingsPage::Backup,
         SettingsPage::Appearance,
         SettingsPage::Zigbee2mqtt,
+        SettingsPage::HomeAssistant,
         SettingsPage::Broker,
         SettingsPage::Database,
         SettingsPage::Mcp,
@@ -352,11 +357,13 @@ impl SettingsPage {
             SettingsPage::NetworkPresence => "network-presence",
             SettingsPage::AssistantVoice => "assistant-voice",
             SettingsPage::AssistantListening => "assistant-listening",
+            SettingsPage::AssistantShortcuts => "assistant-shortcuts",
             SettingsPage::Sound => "sound",
             SettingsPage::System => "system",
             SettingsPage::Backup => "backup",
             SettingsPage::Appearance => "appearance",
             SettingsPage::Zigbee2mqtt => "zigbee2mqtt",
+            SettingsPage::HomeAssistant => "home-assistant",
             SettingsPage::Broker => "broker",
             SettingsPage::Database => "database",
             SettingsPage::Mcp => "mcp",
@@ -383,11 +390,13 @@ impl SettingsPage {
             SettingsPage::NetworkPresence => Key::NetworkPresence,
             SettingsPage::AssistantVoice => Key::AssistantVoice,
             SettingsPage::AssistantListening => Key::AssistantListening,
+            SettingsPage::AssistantShortcuts => Key::AssistantShortcuts,
             SettingsPage::Sound => Key::Sound,
             SettingsPage::System => Key::System,
             SettingsPage::Backup => Key::Backup,
             SettingsPage::Appearance => Key::Appearance,
             SettingsPage::Zigbee2mqtt => Key::Zigbee2mqtt,
+            SettingsPage::HomeAssistant => Key::HomeAssistant,
             SettingsPage::Broker => Key::Broker,
             SettingsPage::Database => Key::Database,
             SettingsPage::Mcp => Key::AiAssistants,
@@ -415,11 +424,13 @@ impl SettingsPage {
                 SettingsPage::NetworkPresence => T::HintNetworkPresence,
                 SettingsPage::AssistantVoice => T::HintAssistantVoice,
                 SettingsPage::AssistantListening => T::HintAssistantListening,
+                SettingsPage::AssistantShortcuts => T::HintAssistantShortcuts,
                 SettingsPage::Sound => T::HintSound,
                 SettingsPage::System => T::HintSystem,
                 SettingsPage::Backup => T::HintBackup,
                 SettingsPage::Appearance => T::HintAppearance,
                 SettingsPage::Zigbee2mqtt => T::HintZigbee,
+                SettingsPage::HomeAssistant => T::HintHomeAssistant,
                 SettingsPage::Broker => T::HintBroker,
                 SettingsPage::Database => T::HintDatabase,
                 SettingsPage::Mcp => T::HintMcp,
@@ -448,11 +459,13 @@ impl SettingsPage {
             SettingsPage::NetworkPresence => (icons::WIFI, "cyan"),
             SettingsPage::AssistantVoice => (icons::SPEECH, "cyan"),
             SettingsPage::AssistantListening => (icons::MIC, "violet"),
+            SettingsPage::AssistantShortcuts => (icons::BOLT, "amber"),
             SettingsPage::Sound => (icons::SPEAKER, "rose"),
             SettingsPage::System => (icons::PULSE, "mint"),
             SettingsPage::Backup => (icons::ARCHIVE, "blue"),
             SettingsPage::Appearance => (icons::SUN_MOON, "violet"),
             SettingsPage::Zigbee2mqtt => (icons::MESH, "amber"),
+            SettingsPage::HomeAssistant => (icons::HOUSE, "cyan"),
             SettingsPage::Broker => (icons::BROKER, "mint"),
             SettingsPage::Database => (icons::DATABASE, "blue"),
             SettingsPage::Mcp => (icons::SPARKLE, "violet"),
@@ -476,11 +489,13 @@ impl SettingsPage {
             | SettingsPage::NetworkPresence => T::GroupHouse,
             SettingsPage::AssistantVoice
             | SettingsPage::AssistantListening
+            | SettingsPage::AssistantShortcuts
             | SettingsPage::Sound => T::GroupAssistant,
             SettingsPage::System
             | SettingsPage::Backup
             | SettingsPage::Appearance
             | SettingsPage::Zigbee2mqtt
+            | SettingsPage::HomeAssistant
             | SettingsPage::Broker
             | SettingsPage::Database
             | SettingsPage::Mcp
@@ -622,6 +637,7 @@ pub fn SettingsScreen() -> impl IntoView {
         SettingsPage::AssistantVoice => tts
             .with(|s| s.as_ref().map(|s| assist_status::tts_row_status(s, lang())))
             .unwrap_or_default(),
+        SettingsPage::AssistantShortcuts => String::new(),
         SettingsPage::AssistantListening => stt
             .with(|s| s.as_ref().map(|s| assist_status::stt_row_status(s, lang())))
             .unwrap_or_default(),
@@ -642,7 +658,10 @@ pub fn SettingsScreen() -> impl IntoView {
             house.bridge.with(|b| b.state),
         ),
         SettingsPage::Broker => house.connection.with(|c| connection_word(lang(), c)),
-        SettingsPage::Backup | SettingsPage::Database | SettingsPage::Mcp => String::new(),
+        SettingsPage::Backup
+        | SettingsPage::HomeAssistant
+        | SettingsPage::Database
+        | SettingsPage::Mcp => String::new(),
         SettingsPage::About => VERSION.to_owned(),
     };
 
@@ -792,11 +811,15 @@ pub fn SettingsPageScreen() -> impl IntoView {
                 Some(SettingsPage::AssistantListening) => {
                     view! { <AssistListeningPage /> }.into_any()
                 }
+                Some(SettingsPage::AssistantShortcuts) => {
+                    view! { <AssistShortcutsPage /> }.into_any()
+                }
                 Some(SettingsPage::Sound) => view! { <SoundSettingsPage /> }.into_any(),
                 Some(SettingsPage::System) => view! { <SystemSettingsPage /> }.into_any(),
                 Some(SettingsPage::Backup) => view! { <BackupSettingsPage /> }.into_any(),
                 Some(SettingsPage::Appearance) => view! { <AppearancePage /> }.into_any(),
                 Some(SettingsPage::Zigbee2mqtt) => view! { <ZigbeePage /> }.into_any(),
+                Some(SettingsPage::HomeAssistant) => view! { <HomeAssistantPage /> }.into_any(),
                 Some(SettingsPage::Broker) => view! { <BrokerPage /> }.into_any(),
                 Some(SettingsPage::Database) => view! { <DatabasePage /> }.into_any(),
                 Some(SettingsPage::Mcp) => view! { <McpPage /> }.into_any(),
@@ -890,6 +913,16 @@ fn CamerasPage() -> impl IntoView {
     view! {
         <section class="sheet__panel">
             <FrigateForm applying_target="/settings/cameras".to_owned() />
+        </section>
+    }
+}
+
+/// The Home Assistant bridge, edited with the wizard's form.
+#[component]
+fn HomeAssistantPage() -> impl IntoView {
+    view! {
+        <section class="sheet__panel">
+            <HomeAssistantForm applying_target="/settings/home-assistant".to_owned() />
         </section>
     }
 }
@@ -1186,6 +1219,7 @@ mod tests {
         for p in [
             SettingsPage::AssistantVoice,
             SettingsPage::AssistantListening,
+            SettingsPage::AssistantShortcuts,
             SettingsPage::Sound,
         ] {
             assert_eq!(p.group(), T::GroupAssistant);
@@ -1197,6 +1231,18 @@ mod tests {
         assert_eq!(
             SettingsPage::from_slug("assistant-listening"),
             Some(SettingsPage::AssistantListening)
+        );
+        assert_eq!(
+            SettingsPage::from_slug("assistant-shortcuts"),
+            Some(SettingsPage::AssistantShortcuts)
+        );
+        assert_eq!(
+            SettingsPage::AssistantShortcuts.title(Lang::Fr),
+            "Raccourcis"
+        );
+        assert_eq!(
+            SettingsPage::AssistantShortcuts.title(Lang::En),
+            "Shortcuts"
         );
         assert_eq!(SettingsPage::from_slug("sound"), Some(SettingsPage::Sound));
         assert_eq!(SettingsPage::AssistantVoice.title(Lang::Fr), "Voix");

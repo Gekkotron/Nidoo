@@ -180,6 +180,32 @@ pub struct SolcastInput {
     pub notify_unreachable: bool,
 }
 
+/// The Home Assistant section as a read shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeAssistantView {
+    pub enabled: bool,
+    pub url: Option<String>,
+    pub token: SecretView,
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+}
+
+/// The Home Assistant section in a `PUT` or a test. A `PUT` replaces the whole section; the
+/// token keeps, clears or sets as `Secret` says.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct HomeAssistantInput {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub token: Secret,
+    #[serde(default)]
+    pub include: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
 /// The Frigate section as a read shows it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FrigateView {

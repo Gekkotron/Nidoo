@@ -43,6 +43,8 @@ pub use crate::flows::EngineRequest;
 
 /// Events kept for a slow WebSocket client before it starts missing some.
 const EVENT_CAPACITY: usize = 1024;
+/// The topic Mosquitto publishes its notice-level log lines on (connections are notices).
+const BROKER_LOG_FILTER: &str = "$SYS/broker/log/N";
 
 /// Why a request to the hub failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -74,6 +76,8 @@ pub enum HubError {
     UnknownAmbiance(String),
     #[error("unknown assistant turn `{0}`")]
     UnknownTurn(String),
+    #[error("unknown shortcut `{0}`")]
+    UnknownShortcut(String),
     /// The flow cannot be saved or run: it does not validate, or names something the house
     /// does not have.
     #[error("invalid flow: {0}")]
@@ -225,7 +229,7 @@ pub struct Hub {
     /// Counts the times the broker link left `Online`.
     link_epoch: AtomicU64,
     connection: watch::Sender<ConnectionStatus>,
-    publisher: mpsc::Sender<Publish>,
+    pub(crate) publisher: mpsc::Sender<Publish>,
     pub(crate) ui_prefix: String,
     /// The first discovery prefix: virtual entities are published under it.
     pub(crate) discovery_prefix: String,
@@ -314,6 +318,11 @@ pub struct Hub {
     /// Set once the broker acknowledged the on-connect subscription: the retained solar cache
     /// has been requested, and the poller may read the ledger.
     pub(crate) solar_subscribed: tokio::sync::watch::Sender<bool>,
+    /// `[homeassistant]`: the bridge's settings. The token is never logged.
+    pub(crate) homeassistant: crate::config::HomeAssistantConfig,
+    /// Commands seen on the bridge's topics (`topic`, `payload`), for the link task.
+    pub(crate) ha_command_tx: mpsc::Sender<(String, String)>,
+    pub(crate) ha_command_rx: Mutex<Option<mpsc::Receiver<(String, String)>>>,
     /// The retained dashboard definitions, under `<ui_prefix>/dashboards/<id>`.
     dashboard_store: Mutex<DashboardStore>,
     /// Held while a dashboard write picks orders from the store and publishes, so two writers
@@ -361,6 +370,7 @@ pub struct Hub {
     spoken: broadcast::Sender<crate::sound::Spoken>,
     /// The setup context, set once at startup in Run mode; the settings MCP tools use it.
     pub(crate) setup: OnceLock<Arc<crate::setup::SetupCtx>>,
+    broker_clients: OnceLock<Arc<crate::broker::BrokerClients>>,
     /// The one backup job slot.
     pub(crate) backups: crate::backup::job::Backups,
 }
@@ -405,6 +415,7 @@ impl Hub {
         let media = MediaProxy::new(cfg.frigate.clone());
         let alerts = AlertStore::with_media_origin(media.as_ref().map(|m| m.origin().to_owned()));
         let (engine_tx, engine_rx) = mpsc::unbounded_channel();
+        let (ha_command_tx, ha_command_rx) = mpsc::channel(crate::homeassistant::COMMAND_QUEUE);
         let push = PushService::new(
             cfg.push.settings(),
             publisher.clone(),
@@ -496,6 +507,9 @@ impl Hub {
             solar_api_key: cfg.solcast.api_key.clone(),
             solar: Mutex::default(),
             solar_subscribed: tokio::sync::watch::channel(false).0,
+            homeassistant: cfg.homeassistant.clone(),
+            ha_command_tx,
+            ha_command_rx: Mutex::new(Some(ha_command_rx)),
             dashboard_store: Mutex::new(DashboardStore::new()),
             dashboards_write: Mutex::new(()),
             ambiance_store: Mutex::new(AmbianceStore::new()),
@@ -526,6 +540,7 @@ impl Hub {
             voice_asks: OnceLock::new(),
             spoken: broadcast::channel(64).0,
             setup: OnceLock::new(),
+            broker_clients: OnceLock::new(),
             backups: crate::backup::job::Backups::new(cfg),
         })
     }
@@ -548,6 +563,16 @@ impl Hub {
     /// Hands the setup context to the hub; the second call is a no-op.
     pub fn set_setup(&self, ctx: Arc<crate::setup::SetupCtx>) {
         let _ = self.setup.set(ctx);
+    }
+
+    /// Hands the broker connect-log tracker to the hub; the second call is a no-op.
+    pub fn set_broker_clients(&self, c: Arc<crate::broker::BrokerClients>) {
+        let _ = self.broker_clients.set(c);
+    }
+
+    /// The broker connect-log tracker, when the hub runs against the bundled broker.
+    pub fn broker_clients(&self) -> Option<&Arc<crate::broker::BrokerClients>> {
+        self.broker_clients.get()
     }
 
     /// Hands the speech facade to the hub; the second call is a no-op.
@@ -646,6 +671,10 @@ impl Hub {
         }
         if topic == crate::home::topic(&self.ui_prefix) {
             self.ingest_home(payload);
+            return Vec::new();
+        }
+        if topic == Self::shortcuts_topic(&self.ui_prefix) {
+            self.ingest_shortcuts(payload);
             return Vec::new();
         }
         if topic == crate::shutter_mark::marker_topic(&self.ui_prefix) {
@@ -875,6 +904,11 @@ impl Hub {
         if self.ingest_system_retained(topic, payload) {
             return Vec::new();
         }
+        // The Home Assistant bridge's commands go to its link task; with the bridge off, its
+        // leftover retained topics are cleared.
+        if self.ingest_homeassistant(topic, payload, retain) {
+            return Vec::new();
+        }
         // A weather device left on the broker by an earlier run is cleared, not applied, and
         // the retained cache is the poller's data.
         if self.clear_disabled_weather(topic, payload, retain)
@@ -954,6 +988,12 @@ impl Hub {
                 .is_some_and(|filter| nidoo_watchdog::topic_matches(filter, topic))
         {
             self.on_acl_line(&String::from_utf8_lossy(payload));
+        }
+        if !retain
+            && let Some(clients) = self.broker_clients.get()
+            && nidoo_watchdog::topic_matches(BROKER_LOG_FILTER, topic)
+        {
+            clients.on_line(&String::from_utf8_lossy(payload));
         }
         self.capture_pictures(topic, payload);
         if !retain {
@@ -1218,11 +1258,23 @@ impl Hub {
             // Always: the filters are fixed at (re)connect, and the alarm can be enabled later.
             .chain(std::iter::once(self.push.responses_topic()));
         let alarm = nidoo_alarm::topics::filters(&self.alarm.prefix);
+        let broker_log = self
+            .broker_clients
+            .get()
+            .filter(|_| {
+                !self.acl_watchdog.iter().any(|acl| {
+                    acl.topic.as_deref().is_some_and(|filter| {
+                        nidoo_watchdog::topic_matches(filter, BROKER_LOG_FILTER)
+                    })
+                })
+            })
+            .map(|_| BROKER_LOG_FILTER.to_owned());
         self.frigate
             .iter()
             .map(|(topic, _)| topic.clone())
             .chain(gateway)
             .chain(acl)
+            .chain(broker_log)
             .chain(climate)
             .chain(alarm)
             .chain(std::iter::once(
@@ -1236,6 +1288,55 @@ impl Hub {
     /// `payload` arrived on `<prefix>/notification/<source>`. Returns the alert id.
     pub fn notify(&self, source: &str, payload: &serde_json::Value) -> Result<String, Rejected> {
         self.push.submit(source, payload)
+    }
+
+    /// Frigate answered `404` for `url`, fetched through the media proxy on `origin`: the event
+    /// whose alert that may make pointless, if any. It is an event snapshot shown by a Frigate
+    /// alert without a clip, and the bridge does not follow the event as in progress or just
+    /// ended. An alert with a clip keeps it, as does every other source's.
+    ///
+    /// The `404` alone proves nothing: Frigate answers it for a live event whose best frame
+    /// left the frame cache, and while it writes an ended event down. The caller asks Frigate
+    /// for the event itself ([`MediaProxy::event_gone`]) before [`Self::remove_gone_event`].
+    pub fn gone_event_candidate(&self, url: &str, origin: &str) -> Option<String> {
+        let event = crate::media::snapshot_event(url)?;
+        if let Some((_, bridge)) = &self.frigate
+            && bridge
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unsettled(&event, clock::now())
+        {
+            return None;
+        }
+        let id = format!("frigate-{event}");
+        let shown = crate::media::proxied(url, origin);
+        self.alerts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .find(&id)
+            .is_some_and(|alert| {
+                alert.source.as_deref() == Some("frigate")
+                    && alert.video_url.is_none()
+                    && alert.image_url.is_some()
+                    && (alert.image_url == shown || alert.image_url.as_deref() == Some(url))
+            })
+            .then_some(event)
+    }
+
+    /// Frigate confirmed it no longer has the event behind snapshot `url`: its alert has
+    /// nothing left to show, so it is removed from the phone and the history. The alert is
+    /// checked again, as it may have gained a clip while Frigate was asked.
+    pub fn remove_gone_event(&self, url: &str, origin: &str) {
+        let Some(event) = self.gone_event_candidate(url, origin) else {
+            return;
+        };
+        let id = format!("frigate-{event}");
+        tracing::info!(%id, "Frigate no longer has this event; removing its alert");
+        let removal = serde_json::json!({"v": 1, "id": id, "channel": "camera", "cancel": true,
+            "remove": true});
+        if let Err(rejected) = self.notify("frigate", &removal) {
+            tracing::warn!(?rejected, "a Frigate alert removal was rejected");
+        }
     }
 
     /// The push alerts, newest first, as the retained `<prefix>/history` holds them.

@@ -10,7 +10,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use nidoo_alarm::doc::AlarmSettings;
 use nidoo_alarm::view::AlarmView;
 use nidoo_api::{
@@ -35,7 +35,9 @@ use crate::history::{HistoryError, query as history_query};
 use crate::hub::{Hub, HubError};
 use crate::media::{CameraFile, MediaError, Upstream, is_camera_id};
 
-use nidoo_assist::view::{AssistRequest, AssistTurn, AssistTurns};
+use nidoo_assist::view::{
+    AssistRequest, AssistShortcut, AssistShortcuts, AssistTurn, AssistTurns, TeachShortcut,
+};
 
 type HubState = State<Arc<Hub>>;
 
@@ -105,6 +107,12 @@ fn short_routes() -> Router<Arc<Hub>> {
         .merge(super::sound::routes())
         .merge(super::stt::routes())
         .merge(super::backup::routes())
+        .merge(super::broker::routes())
+        .route(
+            "/assist/shortcuts",
+            get(assist_shortcuts).put(teach_shortcut),
+        )
+        .route("/assist/shortcuts/{id}", delete(forget_shortcut))
         .route("/assist/turns", get(assist_turns))
         .route("/assist/turns/{id}/wrong", post(assist_wrong))
         .route("/weather", get(weather))
@@ -221,7 +229,8 @@ impl From<HubError> for HttpError {
             | HubError::UnknownArea(_)
             | HubError::UnknownDashboard(_)
             | HubError::UnknownAmbiance(_)
-            | HubError::UnknownTurn(_) => StatusCode::NOT_FOUND,
+            | HubError::UnknownTurn(_)
+            | HubError::UnknownShortcut(_) => StatusCode::NOT_FOUND,
             HubError::Rejected(_) | HubError::Command(_) | HubError::InvalidFlow(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
@@ -464,7 +473,8 @@ pub(super) struct MediaQuery {
 /// Serves a Frigate snapshot or clip through the hub: the upstream status, the headers a
 /// `<img>` or `<video>` needs and the streamed body. `400` without a valid absolute `url`,
 /// `403` off the Frigate origin or without a `[frigate]` section, `502` when Frigate is out
-/// of reach or refuses the login.
+/// of reach or refuses the login. On Frigate's `404` for a snapshot, Frigate is asked whether
+/// the event is gone; see [`Hub::gone_event_candidate`].
 async fn media(
     State(hub): HubState,
     Query(query): Query<MediaQuery>,
@@ -483,6 +493,12 @@ async fn media(
     })?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     let upstream = proxy.fetch(&url, range).await.map_err(media_error)?;
+    if upstream.status == StatusCode::NOT_FOUND.as_u16()
+        && let Some(event) = hub.gone_event_candidate(&url, proxy.origin())
+        && proxy.event_gone(&event).await
+    {
+        hub.remove_gone_event(&url, proxy.origin());
+    }
     Ok(upstream_response(upstream))
 }
 
@@ -1214,6 +1230,32 @@ async fn assist_turns(
     let limit = optional_limit(&params)?.unwrap_or(50);
     let before = get_one(&params, "before").filter(|id| !id.is_empty());
     Ok(Json(hub.assist_turns(limit.min(200), before).await))
+}
+
+/// `GET /assist/shortcuts` — the learned shortcuts, newest first.
+async fn assist_shortcuts(State(hub): HubState) -> Json<AssistShortcuts> {
+    Json(AssistShortcuts {
+        shortcuts: hub.assist_shortcuts(),
+    })
+}
+
+/// `PUT /assist/shortcuts` — teaches a shortcut (`200` with it); `422` when the phrase or the
+/// sentence it stands for is refused.
+async fn teach_shortcut(
+    State(hub): HubState,
+    body: Body<TeachShortcut>,
+) -> Result<Json<AssistShortcut>, HttpError> {
+    let Json(req) = body?;
+    Ok(Json(hub.teach_shortcut(req).await?))
+}
+
+/// `DELETE /assist/shortcuts/{id}` — forgets a shortcut (`204`); `404` for an unknown id.
+async fn forget_shortcut(
+    State(hub): HubState,
+    Path(id): Path<String>,
+) -> Result<StatusCode, HttpError> {
+    hub.forget_shortcut(&id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /assist/turns/{id}/wrong` — marks the turn as wrongly understood (`204`); `404` for

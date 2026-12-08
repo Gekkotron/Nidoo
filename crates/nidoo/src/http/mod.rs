@@ -3,6 +3,7 @@
 
 mod api;
 mod backup;
+mod broker;
 mod limits;
 mod sound;
 mod static_ui;

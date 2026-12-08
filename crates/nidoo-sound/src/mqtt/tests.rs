@@ -273,7 +273,7 @@ fn incoming_messages_are_routed() {
 fn the_hubs_retained_documents_fit_in_one_packet() {
     // `<ui_prefix>/+` brings `_types` back on every connect; a packet over the limit
     // drops the link, so the satellites flap offline and keep their own names.
-    let options = mqtt_options(&MqttSettings::default());
+    let options = mqtt_options(&MqttSettings::default(), None);
     let types = nidoo_core::types::table_json().len();
     assert!(
         options.max_packet_size() >= 16 * types,
@@ -382,4 +382,165 @@ fn address_state_is_dotted_or_empty() {
     assert!(with.contains(&(topic.clone(), "192.0.2.10".into())));
     let without = state_messages(&prefs(), false, None);
     assert!(without.contains(&(topic, String::new())));
+}
+
+/// The client id and user of an MQTT 3.1.1 CONNECT packet.
+fn connect_fields(packet: &[u8]) -> Option<(String, Option<String>)> {
+    let mut at = 1;
+    // The remaining length: one byte per 7 bits.
+    while *packet.get(at)? & 0x80 != 0 {
+        at += 1;
+    }
+    at += 1;
+    let field = |at: &mut usize| -> Option<Vec<u8>> {
+        let len = usize::from(u16::from_be_bytes([
+            *packet.get(*at)?,
+            *packet.get(*at + 1)?,
+        ]));
+        let bytes = packet.get(*at + 2..*at + 2 + len)?.to_vec();
+        *at += 2 + len;
+        Some(bytes)
+    };
+    field(&mut at)?; // "MQTT"
+    let flags = *packet.get(at + 1)?;
+    at += 4; // level, flags, keep-alive
+    let client_id = String::from_utf8(field(&mut at)?).ok()?;
+    if flags & 0x04 != 0 {
+        field(&mut at)?; // will topic
+        field(&mut at)?; // will message
+    }
+    let user = if flags & 0x80 != 0 {
+        Some(String::from_utf8(field(&mut at)?).ok()?)
+    } else {
+        None
+    };
+    Some((client_id, user))
+}
+
+/// A broker that refuses the user `sound-own` until `learned` is set, as a Mosquitto that has
+/// not reloaded its password file does. Every accepted `(client id, user)` goes to `accepted`.
+async fn fake_broker(
+    listener: tokio::net::TcpListener,
+    learned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    accepted: mpsc::UnboundedSender<(String, String)>,
+) {
+    use std::sync::atomic::Ordering;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    loop {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            return;
+        };
+        let learned = learned.clone();
+        let accepted = accepted.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 4096];
+            let Ok(n) = socket.read(&mut buf).await else {
+                return;
+            };
+            let Some((client_id, Some(user))) = connect_fields(&buf[..n]) else {
+                return;
+            };
+            if user == "sound-own" && !learned.load(Ordering::SeqCst) {
+                // CONNACK, return code 5: not authorized.
+                let _ = socket.write_all(&[0x20, 0x02, 0x00, 0x05]).await;
+                return;
+            }
+            let _ = socket.write_all(&[0x20, 0x02, 0x00, 0x00]).await;
+            let _ = accepted.send((client_id, user));
+            // Read on until the client says goodbye (DISCONNECT) or hangs up.
+            while let Ok(n) = socket.read(&mut buf).await {
+                if n == 0 || buf[..n].ends_with(&[0xE0, 0x00]) {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+/// Starts the link against a fake broker with its own login `sound-own` and the hub's
+/// `hub-user`; the receiver gets every accepted connection.
+async fn link_with_fallback(
+    learned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> (
+    mpsc::UnboundedReceiver<(String, String)>,
+    mpsc::Sender<Published>,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (accepted_tx, accepted_rx) = mpsc::unbounded_channel();
+    tokio::spawn(fake_broker(listener, learned, accepted_tx));
+    let cfg = MqttSettings {
+        host: Some("127.0.0.1".into()),
+        port,
+        user: Some("sound-own".into()),
+        password: Some("s".into()),
+        ..MqttSettings::default()
+    };
+    let hub = Login {
+        user: "hub-user".into(),
+        password: Some("h".into()),
+    };
+    let (publish_tx, publish_rx) = mpsc::channel(4);
+    let (control_tx, _control_rx) = mpsc::channel(4);
+    let (speak_tx, _speak_rx) = mpsc::channel(4);
+    let (hold_tx, _hold_rx) = mpsc::channel(4);
+    tokio::spawn(async move {
+        let _ = run_mqtt(
+            &cfg,
+            Some(&hub),
+            "homeassistant",
+            "nidoo/ui",
+            Satellites::default(),
+            publish_rx,
+            control_tx,
+            speak_tx,
+            hold_tx,
+        )
+        .await;
+    });
+    (accepted_rx, publish_tx)
+}
+
+async fn next_accepted(rx: &mut mpsc::UnboundedReceiver<(String, String)>) -> (String, String) {
+    tokio::time::timeout(Duration::from_secs(20), rx.recv())
+        .await
+        .expect("no connection accepted in time")
+        .expect("broker gone")
+}
+
+#[tokio::test]
+async fn a_refused_own_login_falls_back_to_the_hubs() {
+    let learned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (mut accepted, _publish) = link_with_fallback(learned).await;
+    assert_eq!(
+        next_accepted(&mut accepted).await,
+        ("nidoo-sound".to_owned(), "hub-user".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn the_link_moves_to_its_own_login_once_the_broker_knows_it() {
+    let learned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (mut accepted, _publish) = link_with_fallback(learned.clone()).await;
+    assert_eq!(next_accepted(&mut accepted).await.1, "hub-user");
+    // The broker reloads its logins.
+    learned.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        next_accepted(&mut accepted).await,
+        ("nidoo-sound-probe".to_owned(), "sound-own".to_owned())
+    );
+    assert_eq!(
+        next_accepted(&mut accepted).await,
+        ("nidoo-sound".to_owned(), "sound-own".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_known_own_login_is_used_at_once() {
+    let learned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (mut accepted, _publish) = link_with_fallback(learned).await;
+    assert_eq!(
+        next_accepted(&mut accepted).await,
+        ("nidoo-sound".to_owned(), "sound-own".to_owned())
+    );
 }

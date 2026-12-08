@@ -91,9 +91,10 @@ impl NidooMcp {
         Ok(Json(self.hub.apply_home_settings(params.settings).await?))
     }
 
-    /// One section of the hub's service settings (`weather`, `solcast`, `frigate`, `push`,
-    /// `climate`, `advanced` or `mobile`), as the settings page shows it. Secrets (the Solcast key,
-    /// the Frigate password, the push service account, the `mobile` gateway key) are write-only: they read as `{"set": bool}`.
+    /// One section of the hub's service settings (`weather`, `solcast`, `frigate`,
+    /// `homeassistant`, `push`, `climate`, `advanced` or `mobile`), as the settings page shows it.
+    /// Secrets (the Solcast key, the Frigate password, the Home Assistant token, the push service
+    /// account, the `mobile` gateway key) are write-only: they read as `{"set": bool}`.
     #[tool(name = "get_settings", annotations(read_only_hint = true))]
     async fn get_settings(
         &self,

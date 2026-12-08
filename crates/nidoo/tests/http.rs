@@ -782,6 +782,8 @@ mod fake_frigate {
                 .route("/api/events/1/clip.mp4", get(snapshot))
                 .route("/api/events/1/thumbnail.jpg", get(snapshot))
                 .route("/api/events/redirect/snapshot.jpg", get(redirect_to_config))
+                // An event Frigate has, whose snapshot answers 404 (no route).
+                .route("/api/events/live", get(|| async { "{}" }))
                 .route("/api/config/raw", get(config_raw))
                 .route("/api/config", get(camera_config))
                 .route("/api/front_door/latest.jpg", get(latest))
@@ -1153,6 +1155,102 @@ async fn media_proxy_gives_up_quickly_on_an_unreachable_frigate() {
         "took {:?}",
         started.elapsed()
     );
+}
+
+/// A `404` for an alert's snapshot removes a clip-less Frigate alert only when Frigate also
+/// says the event itself is gone, and the bridge does not follow it as in progress. An alert
+/// with a clip, another source's alert, an alert whose snapshot still loads, one whose event
+/// Frigate still has and one whose event is in progress all stay.
+#[tokio::test]
+async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
+    let fake = fake_frigate::Fake::start(false).await;
+    let mut cfg = frigate_config(&fake, true);
+    cfg.frigate.bridge = true;
+    let mut server = Server::start_with(cfg).await;
+    let origin = fake.origin();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let entry = |id: &str, event: &str, source: &str, clip: bool| {
+        let mut e = json!({"v": 1, "id": id, "channel": "camera", "title": "Front",
+            "sent_at": now, "source": source,
+            "image_url": format!("{origin}/api/events/{event}/snapshot.jpg")});
+        if clip {
+            e["video_url"] = json!(format!("{origin}/api/events/{event}/clip.mp4"));
+        }
+        e
+    };
+    let history = json!([
+        entry("frigate-gone", "gone", "frigate", false),
+        entry("frigate-clip", "clip", "frigate", true),
+        entry("mcp-gone", "other", "mcp", false),
+        entry("frigate-1", "1", "frigate", false),
+        // Frigate still has this event: its snapshot 404 is a live frame out of the cache.
+        entry("frigate-live", "live", "frigate", false),
+        // Frigate has not written this one down yet, but the bridge heard it start.
+        entry("frigate-busy", "busy", "frigate", false),
+    ]);
+    server
+        .hub
+        .ingest_message(HISTORY_TOPIC, history.to_string().as_bytes(), true);
+    server.hub.on_connected();
+    server.hub.on_suback();
+    tokio::time::sleep(Duration::from_millis(2_300)).await;
+    // Not announced again (it does not qualify), but the bridge follows it as in progress.
+    let started = json!({"type": "update", "before": {}, "after": {"id": "busy",
+        "camera": "front_door", "label": "person", "has_clip": false,
+        "false_positive": true}});
+    server
+        .hub
+        .ingest_message("frigate/events", started.to_string().as_bytes(), false);
+    while server.publisher.try_recv().is_ok() {}
+
+    for event in ["gone", "clip", "other", "live", "busy"] {
+        let response = server
+            .get(&format!(
+                "/api/v1/media?url={origin}/api/events/{event}/snapshot.jpg"
+            ))
+            .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{event}");
+    }
+    let response = server
+        .get(&format!("/api/v1/media?url={}", fake.snapshot_url()))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let mut last = None;
+    while let Ok(publish) = server.publisher.try_recv() {
+        if publish.topic == HISTORY_TOPIC {
+            last = Some(publish.payload);
+        }
+    }
+    let list: Value = serde_json::from_str(&last.expect("a history publish")).expect("json");
+    let ids: Vec<&str> = list
+        .as_array()
+        .expect("array")
+        .iter()
+        .filter_map(|e| e["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "frigate-clip",
+            "mcp-gone",
+            "frigate-1",
+            "frigate-live",
+            "frigate-busy"
+        ]
+    );
+    // Frigate was asked about the event only for the clip-less Frigate alerts it could have
+    // dropped: not for the one in progress, nor for the other alerts.
+    let asked: Vec<String> = fake
+        .paths()
+        .await
+        .into_iter()
+        .filter(|p| p.starts_with("/api/events/") && p.matches('/').count() == 3)
+        .collect();
+    assert_eq!(asked, ["/api/events/gone", "/api/events/live"]);
 }
 
 fn live_config(fake: &fake_frigate::Fake) -> Config {
@@ -2797,6 +2895,38 @@ async fn assist_overlong_client_is_422() {
         body["error"].as_str().unwrap().contains("too long"),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn assist_shortcut_routes() {
+    let server = Server::start_with_flows().await;
+    let url = server.url("/api/v1/assist/shortcuts");
+    let body = json!({ "lang": "fr", "phrase": "il fait sombre", "means": "allume la led" });
+    let resp = server.client.put(&url).json(&body).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let taught: Value = resp.json().await.unwrap();
+    assert_eq!(taught["phrase"], "il fait sombre");
+    assert_eq!(taught["means"], "allume la led");
+    assert_eq!(taught["lang"], "fr");
+    let id = taught["id"].as_str().unwrap().to_owned();
+
+    let listed: Value = server
+        .get("/api/v1/assist/shortcuts")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["shortcuts"][0]["id"], id.as_str());
+
+    let bad = json!({ "lang": "fr", "phrase": "x", "means": "fais-moi un café" });
+    let resp = server.client.put(&url).json(&bad).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let one = format!("{url}/{id}");
+    let resp = server.client.delete(&one).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let resp = server.client.delete(&one).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

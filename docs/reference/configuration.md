@@ -15,9 +15,9 @@ Two places, split by what the hub needs before it can reach anything:
 | Where | What it holds |
 | --- | --- |
 | `data/hub.json` | The bootstrap settings: the MQTT connection, the database URL, the home location, the HTTP bind address, the log level, the wizard's progress and a "setup finished" flag. The hub writes it, one wizard step at a time, with mode `0600`. You do not edit it, except for the rare field with no screen (below). |
-| The `settings` table in the database | Everything else, one JSON row per section: `weather`, `solcast`, `frigate`, `push`, `climate`, `advanced`, `mobile`, `backup` and `system`. Secrets are stored in the same rows. |
+| The `settings` table in the database | Everything else, one JSON row per section: `weather`, `solcast`, `frigate`, `homeassistant`, `push`, `climate`, `advanced`, `mobile`, `backup` and `system`. Secrets are stored in the same rows. |
 | `data/settings-cache.json` | A copy of the settings the hub last read, mode `0600`. If the database is down when the hub starts, it starts from this copy with a warning, so the house keeps running. |
-| `data/bundled.json` | Written by the compose `init` service (`nidoo init-bundled`): the credentials of the Mosquitto and TimescaleDB that come with Nidoo, `mqtt_user`, `mqtt_password`, `db_user`, `db_password` and `db_name`, plus the phone app's broker login `app_mqtt_user` and `app_mqtt_password` (missing in a file written before it existed), mode `0600`. The wizard reads it to pre-fill the MQTT and Database steps; the phone setup code reads the app login (see [Mobile](#mobile)). |
+| `data/bundled.json` | Written by the compose `init` service (`nidoo init-bundled`): the credentials of the Mosquitto and TimescaleDB that come with Nidoo, `mqtt_user`, `mqtt_password`, `db_user`, `db_password` and `db_name`, plus the phone app's broker login `app_mqtt_user` and `app_mqtt_password`, `logins` (the `nidoo-z2m`, `nidoo-sound` and `nidoo-frigate` passwords) and, while a change of the hub's broker password waits for the broker to reload, `pending_mqtt_password` and `pending_since` (each missing in a file written before it existed), mode `0600`. The wizard reads it to pre-fill the MQTT and Database steps; the phone setup code reads the app login (see [Mobile](#mobile)). |
 
 `data/backup-last.json` holds the record of the last backup (see [Backup](#backup)). After a restore from a backup that held Zigbee2MQTT data, `data/zigbee2mqtt-restored.zip` (mode `0600`) holds that data until it is deleted in **Settings → Backup**.
 
@@ -31,9 +31,9 @@ The folder is `./data` by default. `nidoo --data <dir>` (or `NIDOO_DATA_DIR`) pi
 
 A secret is write-only. A read shows `{"set": true}` or `{"set": false}`, never the value. A write sets it with a string, clears it with `null`, and keeps it when the field is absent, `""` or sent back as `{"set": true}`. So a form that posts an empty password field never wipes the stored one.
 
-- Changing the address a secret goes to (the MQTT or database host and port, the Frigate address) needs the secret sent again. Otherwise anyone on the LAN could point the hub at their own machine and collect the stored password.
-- The secrets are the MQTT and database passwords, the Solcast API key, the Frigate password and the Firebase service-account key. No log line, error or API reply carries one; a URL that holds a password is masked when logged.
-- A login written inside a Frigate address is refused (use the user and password fields).
+- Changing the address a secret goes to (the MQTT or database host and port, the Frigate or Home Assistant address) needs the secret sent again. Otherwise anyone on the LAN could point the hub at their own machine and collect the stored password.
+- The secrets are the MQTT and database passwords, the Solcast API key, the Frigate password, the Home Assistant token and the Firebase service-account key. No log line, error or API reply carries one; a URL that holds a password is masked when logged.
+- A login written inside a Frigate or Home Assistant address is refused (use the user and password fields).
 
 See [Security](../users/security.md#settings-and-secrets) for what is and is not protected.
 
@@ -109,7 +109,7 @@ Command line:
 | --- | --- |
 | `nidoo` or `nidoo run` | Run the hub. |
 | `nidoo mcp-stdio --server <url>` | Serve MCP over stdio, proxying to a running hub (for example `http://localhost:8081`). It reads the log level from `data/hub.json` when that exists. |
-| `nidoo init-bundled` | Create the bundled broker and database credentials, the app's broker login and the broker ACL in `data/`, and exit. The compose `init` service runs it. Once `data/bundled.json` exists it only adds the app login and the ACL to an install that lacks them (reload the broker afterwards: `docker compose kill -s HUP mosquitto`), and otherwise changes nothing. |
+| `nidoo init-bundled` | Create the bundled broker and database credentials, one broker login per client (the hub, the app, Zigbee2MQTT, nidoo-sound, Frigate) and the broker ACL in `data/`, and exit. The compose `init` service runs it. Once `data/bundled.json` exists it only adds the logins an install lacks, their ACL sections and the `acl_file` and `log_dest topic` lines of `mosquitto.conf` (reload the broker afterwards: `docker compose kill -s HUP mosquitto`), and otherwise changes nothing. See [Security](../users/security.md#the-acl-file). |
 | `--data <dir>` | The data folder (default `./data`, or `NIDOO_DATA_DIR`). Works with every command. |
 
 ## Weather
@@ -137,6 +137,20 @@ The city, country and coordinates come from the home location. An enabled weathe
 | `notify_unreachable` | `false` | Send a push alert when Solcast has been unreachable for 30 minutes, and one when it answers again. |
 
 When enabled, no site, an empty or invalid id, a `daily_limit` below the number of sites, or no key is refused when you save. The key is never written to a log line, an API response or MQTT.
+
+## Home Assistant
+
+**Settings → Home Assistant.** The bridge that reads Home Assistant's entities over its WebSocket API and sends commands back as service calls. Off by default: while `enabled` is `false` the hub makes no connection, and the entities an earlier run bridged are removed. See [Home Assistant](../users/home-assistant.md).
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `enabled` | `false` | Turn the bridge on. Needs `url` and `token`. |
+| `url` | none | Home Assistant's address, `http://` or `https://`, for example `http://homeassistant.local:8123`. A trailing `/` is dropped. A login inside it is refused. |
+| `token` | none | A Home Assistant long-lived access token (a secret). Changing `url` to another host or port needs it sent again. |
+| `include` | `[]` | Patterns on the entity id (`*` any run of characters, `?` one character). When not empty, only matching entities are bridged. |
+| `exclude` | `[]` | Patterns on the entity id. A matching entity is never bridged, even when `include` matches it. |
+
+When enabled, no address or no token is refused when you save, and so is an address that is not a URL. `POST /api/v1/setup/test/homeassistant` takes the same body and answers `connected` with the Home Assistant version and the number of entities the patterns let in, or `bad credentials`, `refused`, `timed out` or `the address is not valid`. The token is never written to a log line, an API response or MQTT.
 
 ## Frigate
 

@@ -47,6 +47,14 @@ pub enum AssistantText {
     SpeakFailed,
     /// The button above the conversation that shows the turns before the oldest one shown.
     LoadOlder,
+    /// Teaching a shortcut from a turn: the button, the field's label, the save and cancel
+    /// buttons, the confirmation, and the trace row of a used shortcut.
+    Teach,
+    TeachMeans,
+    TeachSave,
+    TeachCancel,
+    Taught,
+    Shortcut,
 }
 
 /// A fixed word or sentence of the Assistant page.
@@ -113,6 +121,12 @@ pub fn assistant_text(lang: Lang, k: AssistantText) -> &'static str {
             "La réponse n'a pas pu être lue :",
         ),
         LoadOlder => ("Load older turns", "Afficher les échanges précédents"),
+        Teach => ("Teach", "Apprendre"),
+        TeachMeans => ("Means:", "Ça veut dire :"),
+        TeachSave => ("Teach", "Apprendre"),
+        TeachCancel => ("Cancel", "Annuler"),
+        Taught => ("Shortcut learned", "Raccourci appris"),
+        Shortcut => ("Shortcut", "Raccourci"),
     };
     match lang {
         Lang::En => en,
@@ -162,6 +176,12 @@ mod tests {
                 Listen,
                 SpeakFailed,
                 LoadOlder,
+                Teach,
+                TeachMeans,
+                TeachSave,
+                TeachCancel,
+                Taught,
+                Shortcut,
             ],
             assistant_text,
             &[Title, Simulation, Actions],
