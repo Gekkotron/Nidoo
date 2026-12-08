@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 use super::HUB_FILE;
-use super::fs::write_private_atomic;
+use super::fs::{write_private_atomic, write_private_atomic_as_dir_owner};
 
 pub const BUNDLED_FILE: &str = "bundled.json";
 
@@ -205,7 +205,7 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
         std::fs::write(&conf, MOSQUITTO_CONF).context("writing mosquitto.conf")?;
     }
     write_acl(&config)?;
-    write_private_atomic(&config.join("passwd"), passwd.as_bytes())
+    write_private_atomic_as_dir_owner(&config.join("passwd"), passwd.as_bytes())
         .context("writing the broker password file")?;
     write_private_atomic(
         &dir.join("bundled/db-password"),
@@ -272,7 +272,7 @@ fn add_missing_logins(dir: &Path, mut bundled: Bundled) -> anyhow::Result<InitOu
         passwd.push('\n');
     }
     add_acl_sections(&config, &names, own_login)?;
-    write_private_atomic(&passwd_path, passwd.as_bytes())
+    write_private_atomic_as_dir_owner(&passwd_path, passwd.as_bytes())
         .context("writing the broker password file")?;
     add_conf_lines(&config)?;
     write_bundled(dir, &bundled)?;
@@ -314,7 +314,7 @@ fn add_acl_sections(config: &Path, names: &[&str], own_login: bool) -> anyhow::R
     if current.as_deref() == Some(text.as_str()) {
         return Ok(());
     }
-    write_private_atomic(&path, text.as_bytes()).context("writing the broker ACL")
+    write_private_atomic_as_dir_owner(&path, text.as_bytes()).context("writing the broker ACL")
 }
 
 /// One login's section of the shipped ACL: its `user` line up to the next one, without the
@@ -401,7 +401,8 @@ fn write_acl(config: &Path) -> anyhow::Result<()> {
     if path.exists() {
         return Ok(());
     }
-    write_private_atomic(&path, MOSQUITTO_ACL.as_bytes()).context("writing the broker ACL")
+    write_private_atomic_as_dir_owner(&path, MOSQUITTO_ACL.as_bytes())
+        .context("writing the broker ACL")
 }
 
 /// The bundled broker's password file.
@@ -421,7 +422,8 @@ pub fn replace_passwd_line(dir: &Path, user: &str, password: &str) -> anyhow::Re
         .collect();
     passwd.push_str(&password_line(user, password)?);
     passwd.push('\n');
-    write_private_atomic(&path, passwd.as_bytes()).context("writing the broker password file")
+    write_private_atomic_as_dir_owner(&path, passwd.as_bytes())
+        .context("writing the broker password file")
 }
 
 fn password_line(user: &str, password: &str) -> anyhow::Result<String> {
