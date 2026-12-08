@@ -77,6 +77,7 @@ pub enum Family {
     WeatherAny,
     SolarCache,
     SolarOther,
+    HomeAssistant,
     GroupDefinition,
     GroupMigrated,
     GroupOther,
@@ -108,6 +109,7 @@ impl Family {
         Family::WeatherAny,
         Family::SolarCache,
         Family::SolarOther,
+        Family::HomeAssistant,
         Family::GroupDefinition,
         Family::GroupMigrated,
         Family::GroupOther,
@@ -171,6 +173,9 @@ impl Family {
             SolarCache => "<first discovery prefix>/solar/cache",
             SolarOther => {
                 "<first discovery prefix>/sensor/solar/<key>/config, <first discovery prefix>/solar/<key>, <first discovery prefix>/solar/availability"
+            }
+            HomeAssistant => {
+                "<first discovery prefix>/<component>/ha/<object id>/config, <first discovery prefix>/ha/<object id>/<field>, <first discovery prefix>/ha/<object id>/availability, <first discovery prefix>/ha/bridge/availability"
             }
             GroupDefinition => "<first discovery prefix>/group/<id>/definition",
             GroupMigrated => "<first discovery prefix>/group/_migrated",
@@ -294,6 +299,7 @@ fn classify_discovery(rest: &str) -> Option<Family> {
         }
         ["solar", "cache"] => Some(Family::SolarCache),
         ["sensor", "solar", _, "config"] | ["solar", _] => Some(Family::SolarOther),
+        [_, "ha", _, "config"] | ["ha", _, _] => Some(Family::HomeAssistant),
         ["group", "_migrated"] => Some(Family::GroupMigrated),
         ["group", _, "definition"] => Some(Family::GroupDefinition),
         [_, "group", _, "config"] | ["group", _] | ["group", _, "avail"] => {

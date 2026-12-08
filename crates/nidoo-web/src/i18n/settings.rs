@@ -25,6 +25,7 @@ pub enum SettingsText {
     HintBackup,
     HintAppearance,
     HintZigbee,
+    HintHomeAssistant,
     HintBroker,
     HintDatabase,
     HintMcp,
@@ -109,6 +110,7 @@ impl SettingsText {
         SettingsText::HintBackup,
         SettingsText::HintAppearance,
         SettingsText::HintZigbee,
+        SettingsText::HintHomeAssistant,
         SettingsText::HintBroker,
         SettingsText::HintDatabase,
         SettingsText::HintMcp,
@@ -237,6 +239,10 @@ pub fn settings_text(lang: Lang, k: SettingsText) -> &'static str {
         T::HintZigbee => (
             "Bridge, firmware updates and devices",
             "Passerelle, mises à jour du micrologiciel et appareils",
+        ),
+        T::HintHomeAssistant => (
+            "Bring in your Home Assistant devices",
+            "Importer vos appareils Home Assistant",
         ),
         T::HintBroker => ("MQTT connection", "Connexion MQTT"),
         T::HintDatabase => ("TimescaleDB connection", "Connexion à TimescaleDB"),
@@ -421,7 +427,7 @@ mod tests {
     #[test]
     fn all_lists_every_variant() {
         // The match in `settings_text` is exhaustive, so a new variant only needs listing here.
-        assert_eq!(SettingsText::ALL.len(), 80);
+        assert_eq!(SettingsText::ALL.len(), 81);
     }
 
     #[test]

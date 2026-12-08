@@ -39,7 +39,8 @@ pub struct RegistryConfig {
 impl RegistryConfig {
     /// The reserved sub-trees under a discovery prefix: `ui`, `automation`, `virtual`,
     /// `push` (the hub's notification topics, `nidoo/push/...`) and `weather` (the hub's weather
-    /// states and availability), `solar` (the hub's solar forecast states, availability and cache)
+    /// states and availability), `solar` (the hub's solar forecast states, availability and cache),
+    /// `ha` (the Home Assistant bridge's states, commands and availability),
     /// `network` (the hub's network presence definitions, states and availability) and
     /// `flow_labels` (the flow label catalog).
     pub fn default_reserved() -> Vec<String> {
@@ -50,6 +51,7 @@ impl RegistryConfig {
             "push".to_owned(),
             "weather".to_owned(),
             "solar".to_owned(),
+            "ha".to_owned(),
             "network".to_owned(),
             "flow_labels".to_owned(),
         ]

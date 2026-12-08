@@ -187,3 +187,46 @@ pub async fn frigate(cfg: &crate::config::FrigateConfig) -> TestResult {
         }
     }
 }
+
+/// Connects to Home Assistant, authenticates and counts the entities the bridge would publish,
+/// within ten seconds. `detail` holds `version` and `entities`. The token never shows.
+pub async fn homeassistant(
+    url: &str,
+    token: &str,
+    filter: &nidoo_ha::filter::Filter,
+) -> TestResult {
+    use crate::homeassistant::link::{self, LinkError};
+    use nidoo_ha::protocol::{HaState, Request};
+    use nidoo_ha::registry::Registries;
+    let attempt = async {
+        let (mut socket, version) = link::connect(url, token, Duration::from_secs(10)).await?;
+        let entities = link::ask(&mut socket, 1, &Request::EntityRegistry).await?;
+        let states = link::ask(&mut socket, 2, &Request::GetStates).await?;
+        let registries = Registries::from_lists(
+            &entities,
+            &serde_json::Value::Null,
+            &serde_json::Value::Null,
+        );
+        let count = states
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(HaState::from_value)
+                    .filter(|s| filter.bridged(&s.entity_id, registries.entities.get(&s.entity_id)))
+                    .count()
+            })
+            .unwrap_or(0);
+        Ok::<_, LinkError>((version, count))
+    };
+    match tokio::time::timeout(Duration::from_secs(10), attempt).await {
+        Err(_) | Ok(Err(LinkError::TimedOut)) => result(false, "timed out"),
+        Ok(Ok((version, entities))) => TestResult {
+            ok: true,
+            message: "connected".into(),
+            detail: Some(json!({ "version": version, "entities": entities })),
+        },
+        Ok(Err(LinkError::Refused)) => result(false, "bad credentials"),
+        Ok(Err(LinkError::BadAddress)) => result(false, "the address is not valid"),
+        Ok(Err(_)) => result(false, "refused"),
+    }
+}
