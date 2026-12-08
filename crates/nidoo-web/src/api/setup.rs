@@ -271,6 +271,11 @@ mod tests {
             decode_save_error(503, r#"{"error":"restarting"}"#),
             SaveError::Restarting
         ));
+        // The connection tests' rate limit: its message is shown as is.
+        assert!(
+            matches!(decode_save_error(429, r#"{"error":"Too many connection tests: wait a moment and try again"}"#),
+            SaveError::Api(e) if e.error.starts_with("Too many connection tests"))
+        );
         assert!(matches!(
             decode_save_error(503, r#"{"error":"database unreachable"}"#),
             SaveError::Api(_)
