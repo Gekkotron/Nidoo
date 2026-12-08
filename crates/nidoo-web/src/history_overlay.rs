@@ -2,7 +2,7 @@
 //! offers, grouping the picked ones into one panel per unit, colours, shared y scales and the
 //! values under the cursor. The component only renders what this computes.
 
-use nidoo_api::EntityView;
+use nidoo_api::{EntityView, HistoryFields, TrackData};
 use nidoo_core::energy::EnergyUnits;
 use nidoo_core::history::num_of;
 use nidoo_core::model::Kind;
@@ -55,7 +55,20 @@ pub fn overlay_path(ids: &[String], s: &PeriodState) -> String {
     path
 }
 
-/// Whether the picker offers this entity: it has a numeric series and is not an energy counter.
+/// The field a vacuum is drawn by: its headline is a word, its battery the number to compare.
+pub const BATTERY: &str = "battery";
+
+/// The field the page draws for an entity of `kind` in place of its headline series, which it
+/// does not have: a vacuum's battery.
+pub fn overlay_field(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Vacuum => Some(BATTERY),
+        _ => None,
+    }
+}
+
+/// Whether the picker offers this entity: it has a numeric series (or an [`overlay_field`]) and
+/// is not an energy counter.
 pub fn chartable(e: &EntityView) -> bool {
     match e.kind {
         Kind::Climate
@@ -63,11 +76,12 @@ pub fn chartable(e: &EntityView) -> bool {
         | Kind::Cover
         | Kind::Light
         | Kind::Switch
-        | Kind::BinarySensor => true,
+        | Kind::BinarySensor
+        | Kind::Vacuum => true,
         Kind::Sensor | Kind::Number | Kind::Generic => {
             num_of(&e.state.value).is_some() && EnergyUnits::factor(e.unit.as_deref()).is_none()
         }
-        Kind::AlarmPanel | Kind::Select | Kind::Button | Kind::Vacuum | Kind::MediaPlayer => false,
+        Kind::AlarmPanel | Kind::Select | Kind::Button | Kind::MediaPlayer => false,
     }
 }
 
@@ -88,17 +102,19 @@ pub struct SeriesInfo {
     pub id: String,
     pub key: PanelKey,
     pub discrete: bool,
+    /// The field drawn in place of the headline series; see [`overlay_field`].
+    pub field: Option<&'static str>,
 }
 
-/// Light, Switch, BinarySensor go to the on/off panel; a cover to `%`; anything else to its
-/// unit when it has one, a climate or water heater without one to `°C`. An unknown entity has
-/// no unit and is not discrete.
+/// Light, Switch, BinarySensor go to the on/off panel; a cover and a vacuum's battery to `%`;
+/// anything else to its unit when it has one, a climate or water heater without one to `°C`.
+/// An unknown entity has no unit and is not discrete.
 pub fn info_of(id: &str, e: Option<&EntityView>) -> SeriesInfo {
     let (key, discrete) = match e {
         None => (PanelKey::NoUnit, false),
         Some(e) => match e.kind {
             Kind::Light | Kind::Switch | Kind::BinarySensor => (PanelKey::OnOff, true),
-            Kind::Cover => (PanelKey::Unit("%".to_owned()), false),
+            Kind::Cover | Kind::Vacuum => (PanelKey::Unit("%".to_owned()), false),
             kind => match e.unit.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
                 Some(u) => (PanelKey::Unit(u.to_owned()), false),
                 // Their series is the current temperature, and AC units report no unit: they
@@ -114,7 +130,18 @@ pub fn info_of(id: &str, e: Option<&EntityView>) -> SeriesInfo {
         id: id.to_owned(),
         key,
         discrete,
+        field: e.and_then(|e| overlay_field(e.kind)),
     }
+}
+
+/// The points and bucket seconds of the number track of `field` in a fields reply.
+pub fn field_points(fields: &HistoryFields, field: &str) -> Option<(Vec<Pt>, i64)> {
+    fields.tracks.iter().find_map(|t| match &t.data {
+        TrackData::Number { window, points } if t.field.as_deref() == Some(field) => {
+            Some((points.clone(), *window))
+        }
+        _ => None,
+    })
 }
 
 /// One stacked panel: its key and which infos it draws.
