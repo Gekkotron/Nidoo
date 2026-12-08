@@ -131,6 +131,7 @@ fn short_routes() -> Router<Arc<Hub>> {
         .merge(super::sound::routes())
         .merge(super::stt::routes())
         .merge(super::backup::routes())
+        .merge(super::broker::routes())
         .route(
             "/assist/shortcuts",
             get(assist_shortcuts).put(teach_shortcut),

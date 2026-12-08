@@ -44,6 +44,8 @@ pub(crate) use ingest::history_num_of;
 
 /// Events kept for a slow WebSocket client before it starts missing some.
 const EVENT_CAPACITY: usize = 1024;
+/// The topic Mosquitto publishes its notice-level log lines on (connections are notices).
+const BROKER_LOG_FILTER: &str = "$SYS/broker/log/N";
 
 /// Why a request to the hub failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -362,6 +364,7 @@ pub struct Hub {
     spoken: broadcast::Sender<crate::sound::Spoken>,
     /// The setup context, set once at startup in Run mode; the settings MCP tools use it.
     pub(crate) setup: OnceLock<Arc<crate::setup::SetupCtx>>,
+    broker_clients: OnceLock<Arc<crate::broker::BrokerClients>>,
     /// The one backup job slot.
     pub(crate) backups: crate::backup::job::Backups,
 }
@@ -531,6 +534,7 @@ impl Hub {
             voice_asks: OnceLock::new(),
             spoken: broadcast::channel(64).0,
             setup: OnceLock::new(),
+            broker_clients: OnceLock::new(),
             backups: crate::backup::job::Backups::new(cfg),
         })
     }
@@ -553,6 +557,16 @@ impl Hub {
     /// Hands the setup context to the hub; the second call is a no-op.
     pub fn set_setup(&self, ctx: Arc<crate::setup::SetupCtx>) {
         let _ = self.setup.set(ctx);
+    }
+
+    /// Hands the broker connect-log tracker to the hub; the second call is a no-op.
+    pub fn set_broker_clients(&self, c: Arc<crate::broker::BrokerClients>) {
+        let _ = self.broker_clients.set(c);
+    }
+
+    /// The broker connect-log tracker, when the hub runs against the bundled broker.
+    pub fn broker_clients(&self) -> Option<&Arc<crate::broker::BrokerClients>> {
+        self.broker_clients.get()
     }
 
     /// Hands the speech facade to the hub; the second call is a no-op.

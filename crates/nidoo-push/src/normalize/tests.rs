@@ -56,6 +56,7 @@ fn v1_every_field() {
             actions: vec![act("disarm", "Disarm")],
             silent: true,
             cancel: false,
+            remove: false,
             ttl: 600,
             sent_at: NOW,
             source: "frigate".into(),
@@ -162,6 +163,30 @@ fn v1_cancel_drops_other_content() {
     );
 }
 
+#[test]
+fn v1_remove_is_a_cancel_that_also_leaves_the_history() {
+    for payload in [
+        json!({"v": 1, "id": "frigate-1", "cancel": true, "remove": true, "title": "T"}),
+        json!({"v": 1, "id": "frigate-1", "remove": true}),
+    ] {
+        let a = ok(payload.clone());
+        assert_eq!(
+            (a.id.as_str(), a.cancel, a.remove, a.title.as_str()),
+            ("frigate-1", true, true, ""),
+            "{payload}"
+        );
+    }
+    assert!(!ok(json!({"v": 1, "id": "x", "cancel": true})).remove);
+}
+
+#[test]
+fn v1_remove_reaches_the_phone_as_a_plain_cancel() {
+    let a = ok(json!({"v": 1, "id": "frigate-1", "remove": true}));
+    let data = to_fcm_data(&a);
+    assert_eq!(data.get("cancel").map(String::as_str), Some("true"));
+    assert!(!data.contains_key("remove"));
+}
+
 // ---------- rejections ----------
 
 #[test]
@@ -240,6 +265,7 @@ fn legacy_full_example() {
             actions: vec![act("disarm", "Désarmer"), act("ignore", "Ignorer")],
             silent: true,
             cancel: false,
+            remove: false,
             ttl: 900,
             sent_at: NOW,
             source: "jeedom".into(),

@@ -428,6 +428,12 @@ impl Hub {
         {
             self.on_acl_line(&String::from_utf8_lossy(payload));
         }
+        if !retain
+            && let Some(clients) = self.broker_clients.get()
+            && nidoo_watchdog::topic_matches(super::BROKER_LOG_FILTER, topic)
+        {
+            clients.on_line(&String::from_utf8_lossy(payload));
+        }
         self.capture_pictures(topic, payload);
         if !retain {
             let pressed = self.watched_button_topics().remove(topic);

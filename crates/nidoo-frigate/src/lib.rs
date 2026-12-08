@@ -5,7 +5,11 @@
 //!
 //! - the first time an event qualifies (usually `new`): an audible alert with the snapshot;
 //! - `end` with a clip: the same alert id again with `video_url`, sent silently, so the app
-//!   replaces the notification instead of ringing again.
+//!   replaces the notification instead of ringing again. Without a saved snapshot the picture
+//!   is the event's thumbnail, since the snapshot URL then answers 404;
+//! - `end` that Frigate will not keep (a false positive, or no clip and no saved snapshot):
+//!   Frigate deletes the event and its media, so the alert is removed (`remove: true`): the
+//!   phone drops the notification and the history forgets it.
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -14,6 +18,13 @@ use serde_json::{Map, Value, json};
 
 /// How many announced event ids the bridge remembers.
 const SEEN_CAP: usize = 500;
+
+/// How many events the bridge follows as in progress or just ended.
+const HEARD_CAP: usize = 500;
+
+/// Seconds after an event's `end` during which Frigate may still be writing it down: its
+/// snapshot and its `/api/events/<id>` can answer 404 although the event is kept.
+pub const END_GRACE: u64 = 120;
 
 /// What the bridge needs to know; an empty filter set means "all" (labels, cameras) or "any"
 /// (zones).
@@ -51,6 +62,15 @@ pub struct FrigateBridge {
     /// Events whose audible alert went out, oldest first.
     sent: VecDeque<String>,
     last_by_camera: HashMap<String, u64>,
+    /// Every event heard of lately, whether announced or not: when it was last heard, and
+    /// whether that was its `end`.
+    heard: HashMap<String, Heard>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Heard {
+    at: u64,
+    ended: bool,
 }
 
 /// `front_door` -> `Front Door`, like Python's `str.title()` after `_` and `-` become spaces.
@@ -102,6 +122,17 @@ fn flag(event: &Value, key: &str) -> bool {
     event.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// Frigate said it saved no snapshot. A missing or non-boolean `has_snapshot` is not that.
+fn no_snapshot(event: &Value) -> bool {
+    event.get("has_snapshot") == Some(&Value::Bool(false))
+}
+
+/// An ended event Frigate does not keep: a false positive, or one with neither a clip nor a
+/// saved snapshot. Its snapshot URL stops working once Frigate drops it.
+fn dropped_by_frigate(event: &Value) -> bool {
+    flag(event, "false_positive") || (!flag(event, "has_clip") && no_snapshot(event))
+}
+
 /// The event id as text; a missing, empty or zero id is no id.
 fn event_id(event: &Value) -> Option<String> {
     match event.get("id")? {
@@ -117,6 +148,36 @@ impl FrigateBridge {
             settings,
             sent: VecDeque::new(),
             last_by_camera: HashMap::new(),
+            heard: HashMap::new(),
+        }
+    }
+
+    /// Whether Frigate may still be working on event `id` at `now`: it is in progress as far
+    /// as the bridge heard, or it ended less than [`END_GRACE`] seconds ago. Frigate answers
+    /// 404 for the snapshot of such an event at times, so a 404 says nothing about it. An
+    /// event the bridge never heard of (before a restart, say) is not unsettled.
+    pub fn unsettled(&self, id: &str, now: u64) -> bool {
+        self.heard
+            .get(id)
+            .is_some_and(|heard| !heard.ended || now.saturating_sub(heard.at) < END_GRACE)
+    }
+
+    fn hear(&mut self, id: &str, ended: bool, now: u64) {
+        self.heard
+            .retain(|_, heard| !heard.ended || now.saturating_sub(heard.at) < END_GRACE);
+        self.heard.insert(id.to_owned(), Heard { at: now, ended });
+        // An `end` lost with the broker link would be followed forever: past the cap, the
+        // event silent the longest goes.
+        while self.heard.len() > HEARD_CAP {
+            let Some(oldest) = self
+                .heard
+                .iter()
+                .min_by_key(|(_, heard)| heard.at)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            self.heard.remove(&oldest);
         }
     }
 
@@ -170,7 +231,14 @@ impl FrigateBridge {
         if let Some(camera) = text(event, "camera") {
             payload.insert("camera".into(), json!(camera));
         }
-        payload.insert("image_url".into(), json!(format!("{base}/snapshot.jpg")));
+        // An ended event with a clip but no saved snapshot: the snapshot URL answers 404, the
+        // thumbnail is kept as long as the event.
+        let picture = if with_clip && no_snapshot(event) {
+            "thumbnail.jpg"
+        } else {
+            "snapshot.jpg"
+        };
+        payload.insert("image_url".into(), json!(format!("{base}/{picture}")));
         payload.insert("silent".into(), json!(silent));
         payload.insert("ttl".into(), json!(s.ttl));
         if let Some(raw) = text(event, "label")
@@ -193,6 +261,12 @@ impl FrigateBridge {
             payload.insert("video_url".into(), json!(format!("{base}/clip.mp4")));
         }
         Value::Object(payload)
+    }
+
+    /// Removes alert `frigate-<id>` from the phone and the history.
+    fn removal(id: &str) -> Value {
+        json!({"v": 1, "id": format!("frigate-{id}"), "channel": "camera", "cancel": true,
+            "remove": true})
     }
 
     fn remember(&mut self, id: &str) {
@@ -220,13 +294,24 @@ impl FrigateBridge {
         let id = event_id(event)?;
         let ended = kind == "end";
         let has_clip = flag(event, "has_clip");
+        self.hear(&id, ended, now);
+
+        let dropped = ended && dropped_by_frigate(event);
 
         if self.sent.contains(&id) {
+            if dropped {
+                self.sent.retain(|seen| *seen != id);
+                return Some(Self::removal(&id));
+            }
             if !ended || !has_clip {
                 return None;
             }
             self.sent.retain(|seen| *seen != id);
             return Some(self.alert(event, &id, true, true));
+        }
+        if dropped {
+            // Never announced, and nothing left to show.
+            return None;
         }
 
         if !self.qualifies(event) {

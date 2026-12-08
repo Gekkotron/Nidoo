@@ -352,7 +352,7 @@ fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Res
 /// Whether the hub could boot with `file` and `sections`: the check `main` runs before
 /// anything starts. Every write that leads to a restart runs it first, so a saved change can
 /// never leave a hub that refuses to start.
-pub(super) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), String> {
+pub(crate) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), String> {
     assemble(file, sections).validate_all()
 }
 

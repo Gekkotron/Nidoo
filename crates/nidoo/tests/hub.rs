@@ -2570,3 +2570,71 @@ async fn the_shutter_marker_is_never_an_override() {
             .all(|e| e.ui.show_as.is_none())
     );
 }
+
+#[tokio::test]
+async fn broker_log_filter_needs_a_tracker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, _rx) = hub();
+    assert!(
+        !hub.extra_filters()
+            .contains(&"$SYS/broker/log/N".to_owned())
+    );
+    hub.set_broker_clients(Arc::new(nidoo::broker::BrokerClients::load(
+        dir.path(),
+        "nidoo",
+        "nidoo",
+        1,
+    )));
+    assert!(
+        hub.extra_filters()
+            .contains(&"$SYS/broker/log/N".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn broker_log_filter_is_not_doubled_by_the_acl_watchdog() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config();
+    cfg.watchdog.acl.enabled = true;
+    cfg.watchdog.acl.source = nidoo::config::AclSource::Topic;
+    cfg.watchdog.acl.log_topic = "$SYS/broker/log/#".to_owned();
+    let (tx, _rx) = mpsc::channel(64);
+    let hub = Hub::new(&cfg, tx);
+    hub.set_broker_clients(Arc::new(nidoo::broker::BrokerClients::load(
+        dir.path(),
+        "nidoo",
+        "nidoo",
+        1,
+    )));
+    let filters = hub.extra_filters();
+    assert!(filters.contains(&"$SYS/broker/log/#".to_owned()));
+    assert!(!filters.contains(&"$SYS/broker/log/N".to_owned()));
+    hub.ingest_message(
+        "$SYS/broker/log/N",
+        b"New client connected from 10.0.0.2:4000 as z2m (p2, c1, k60, u'nidoo').",
+        false,
+    );
+    assert_eq!(
+        hub.broker_clients().unwrap().view_parts().2.len(),
+        1,
+        "the tracker still gets the line"
+    );
+}
+
+#[tokio::test]
+async fn retained_broker_log_lines_are_not_tracked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, _rx) = hub();
+    hub.set_broker_clients(Arc::new(nidoo::broker::BrokerClients::load(
+        dir.path(),
+        "nidoo",
+        "nidoo",
+        1,
+    )));
+    hub.ingest_message(
+        "$SYS/broker/log/N",
+        b"New client connected from 10.0.0.2:4000 as z2m (p2, c1, k60, u'nidoo').",
+        true,
+    );
+    assert!(hub.broker_clients().unwrap().view_parts().2.is_empty());
+}

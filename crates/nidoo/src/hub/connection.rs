@@ -81,11 +81,23 @@ impl Hub {
             // Always: the filters are fixed at (re)connect, and the alarm can be enabled later.
             .chain(std::iter::once(self.push.responses_topic()));
         let alarm = nidoo_alarm::topics::filters(&self.alarm.prefix);
+        let broker_log = self
+            .broker_clients
+            .get()
+            .filter(|_| {
+                !self.acl_watchdog.iter().any(|acl| {
+                    acl.topic.as_deref().is_some_and(|filter| {
+                        nidoo_watchdog::topic_matches(filter, super::BROKER_LOG_FILTER)
+                    })
+                })
+            })
+            .map(|_| super::BROKER_LOG_FILTER.to_owned());
         self.frigate
             .iter()
             .map(|(topic, _)| topic.clone())
             .chain(gateway)
             .chain(acl)
+            .chain(broker_log)
             .chain(climate)
             .chain(alarm)
             .chain(std::iter::once(
