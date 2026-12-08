@@ -782,6 +782,8 @@ mod fake_frigate {
                 .route("/api/events/1/clip.mp4", get(snapshot))
                 .route("/api/events/1/thumbnail.jpg", get(snapshot))
                 .route("/api/events/redirect/snapshot.jpg", get(redirect_to_config))
+                // An event Frigate has, whose snapshot answers 404 (no route).
+                .route("/api/events/live", get(|| async { "{}" }))
                 .route("/api/config/raw", get(config_raw))
                 .route("/api/config", get(camera_config))
                 .route("/api/front_door/latest.jpg", get(latest))
@@ -1155,13 +1157,16 @@ async fn media_proxy_gives_up_quickly_on_an_unreachable_frigate() {
     );
 }
 
-/// When Frigate answers `404` for an alert's snapshot, the event is gone: a clip-less Frigate
-/// alert showing it leaves the history. An alert with a clip, another source's alert, and an
-/// alert whose snapshot still loads all stay.
+/// A `404` for an alert's snapshot removes a clip-less Frigate alert only when Frigate also
+/// says the event itself is gone, and the bridge does not follow it as in progress. An alert
+/// with a clip, another source's alert, an alert whose snapshot still loads, one whose event
+/// Frigate still has and one whose event is in progress all stay.
 #[tokio::test]
 async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
     let fake = fake_frigate::Fake::start(false).await;
-    let mut server = Server::start_with(frigate_config(&fake, true)).await;
+    let mut cfg = frigate_config(&fake, true);
+    cfg.frigate.bridge = true;
+    let mut server = Server::start_with(cfg).await;
     let origin = fake.origin();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1181,6 +1186,10 @@ async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
         entry("frigate-clip", "clip", "frigate", true),
         entry("mcp-gone", "other", "mcp", false),
         entry("frigate-1", "1", "frigate", false),
+        // Frigate still has this event: its snapshot 404 is a live frame out of the cache.
+        entry("frigate-live", "live", "frigate", false),
+        // Frigate has not written this one down yet, but the bridge heard it start.
+        entry("frigate-busy", "busy", "frigate", false),
     ]);
     server
         .hub
@@ -1188,9 +1197,16 @@ async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
     server.hub.on_connected();
     server.hub.on_suback();
     tokio::time::sleep(Duration::from_millis(2_300)).await;
+    // Not announced again (it does not qualify), but the bridge follows it as in progress.
+    let started = json!({"type": "update", "before": {}, "after": {"id": "busy",
+        "camera": "front_door", "label": "person", "has_clip": false,
+        "false_positive": true}});
+    server
+        .hub
+        .ingest_message("frigate/events", started.to_string().as_bytes(), false);
     while server.publisher.try_recv().is_ok() {}
 
-    for event in ["gone", "clip", "other"] {
+    for event in ["gone", "clip", "other", "live", "busy"] {
         let response = server
             .get(&format!(
                 "/api/v1/media?url={origin}/api/events/{event}/snapshot.jpg"
@@ -1216,7 +1232,25 @@ async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
         .iter()
         .filter_map(|e| e["id"].as_str())
         .collect();
-    assert_eq!(ids, ["frigate-clip", "mcp-gone", "frigate-1"]);
+    assert_eq!(
+        ids,
+        [
+            "frigate-clip",
+            "mcp-gone",
+            "frigate-1",
+            "frigate-live",
+            "frigate-busy"
+        ]
+    );
+    // Frigate was asked about the event only for the clip-less Frigate alerts it could have
+    // dropped: not for the one in progress, nor for the other alerts.
+    let asked: Vec<String> = fake
+        .paths()
+        .await
+        .into_iter()
+        .filter(|p| p.starts_with("/api/events/") && p.matches('/').count() == 3)
+        .collect();
+    assert_eq!(asked, ["/api/events/gone", "/api/events/live"]);
 }
 
 fn live_config(fake: &fake_frigate::Fake) -> Config {

@@ -19,6 +19,13 @@ use serde_json::{Map, Value, json};
 /// How many announced event ids the bridge remembers.
 const SEEN_CAP: usize = 500;
 
+/// How many events the bridge follows as in progress or just ended.
+const HEARD_CAP: usize = 500;
+
+/// Seconds after an event's `end` during which Frigate may still be writing it down: its
+/// snapshot and its `/api/events/<id>` can answer 404 although the event is kept.
+pub const END_GRACE: u64 = 120;
+
 /// What the bridge needs to know; an empty filter set means "all" (labels, cameras) or "any"
 /// (zones).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +62,15 @@ pub struct FrigateBridge {
     /// Events whose audible alert went out, oldest first.
     sent: VecDeque<String>,
     last_by_camera: HashMap<String, u64>,
+    /// Every event heard of lately, whether announced or not: when it was last heard, and
+    /// whether that was its `end`.
+    heard: HashMap<String, Heard>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Heard {
+    at: u64,
+    ended: bool,
 }
 
 /// `front_door` -> `Front Door`, like Python's `str.title()` after `_` and `-` become spaces.
@@ -132,6 +148,36 @@ impl FrigateBridge {
             settings,
             sent: VecDeque::new(),
             last_by_camera: HashMap::new(),
+            heard: HashMap::new(),
+        }
+    }
+
+    /// Whether Frigate may still be working on event `id` at `now`: it is in progress as far
+    /// as the bridge heard, or it ended less than [`END_GRACE`] seconds ago. Frigate answers
+    /// 404 for the snapshot of such an event at times, so a 404 says nothing about it. An
+    /// event the bridge never heard of (before a restart, say) is not unsettled.
+    pub fn unsettled(&self, id: &str, now: u64) -> bool {
+        self.heard
+            .get(id)
+            .is_some_and(|heard| !heard.ended || now.saturating_sub(heard.at) < END_GRACE)
+    }
+
+    fn hear(&mut self, id: &str, ended: bool, now: u64) {
+        self.heard
+            .retain(|_, heard| !heard.ended || now.saturating_sub(heard.at) < END_GRACE);
+        self.heard.insert(id.to_owned(), Heard { at: now, ended });
+        // An `end` lost with the broker link would be followed forever: past the cap, the
+        // event silent the longest goes.
+        while self.heard.len() > HEARD_CAP {
+            let Some(oldest) = self
+                .heard
+                .iter()
+                .min_by_key(|(_, heard)| heard.at)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            self.heard.remove(&oldest);
         }
     }
 
@@ -248,6 +294,7 @@ impl FrigateBridge {
         let id = event_id(event)?;
         let ended = kind == "end";
         let has_clip = flag(event, "has_clip");
+        self.hear(&id, ended, now);
 
         let dropped = ended && dropped_by_frigate(event);
 

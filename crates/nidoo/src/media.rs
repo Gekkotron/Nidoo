@@ -193,6 +193,16 @@ impl MediaProxy {
         self.get(url, range, None).await.map(upstream)
     }
 
+    /// Whether Frigate says it has no event `id`: `GET /api/events/<id>` answers `404`. Any
+    /// other answer, or none, is not that. A `404` for an event's snapshot does not tell: a
+    /// live event answers it too when its best frame left the frame cache.
+    pub async fn event_gone(&self, id: &str) -> bool {
+        let url = format!("{}/api/events/{id}", self.base);
+        self.get(&url, None, Some(SHORT_TIMEOUT))
+            .await
+            .is_ok_and(|response| response.status() == reqwest::StatusCode::NOT_FOUND)
+    }
+
     /// The enabled camera ids from Frigate's `/api/config` (only the keys of `cameras` are
     /// kept), read again once they are older than [`CAMERAS_TTL`]. When a read fails the last
     /// list stays in use, and Frigate is left alone for [`CAMERAS_RETRY`].

@@ -294,3 +294,34 @@ fn remembers_at_most_the_last_events() {
     }
     assert_eq!(b.sent.len(), SEEN_CAP);
 }
+
+#[test]
+fn an_event_is_unsettled_while_in_progress_and_just_after_its_end() {
+    let mut b = bridge(|s| s.labels = set(&["car"]));
+    assert!(!b.unsettled("1696.5-abc", 1000), "never heard of");
+
+    // Filtered out, so never announced: still followed.
+    assert_eq!(handle(&mut b, new_event(json!({}))), None);
+    assert!(b.unsettled("1696.5-abc", 1000));
+    assert!(b.unsettled("1696.5-abc", 1000 + 100 * END_GRACE));
+
+    b.handle(&event("end", json!({"has_snapshot": true})), 2000);
+    assert!(b.unsettled("1696.5-abc", 2000 + END_GRACE - 1));
+    assert!(!b.unsettled("1696.5-abc", 2000 + END_GRACE));
+}
+
+#[test]
+fn follows_at_most_the_last_events_heard() {
+    let mut b = bridge(|_| {});
+    for i in 0..HEARD_CAP + 10 {
+        b.handle(&new_event(json!({"id": format!("e{i}")})), 1000 + i as u64);
+    }
+    assert_eq!(b.heard.len(), HEARD_CAP);
+    assert!(!b.unsettled("e0", 5000), "the one silent the longest went");
+    assert!(b.unsettled(&format!("e{}", HEARD_CAP + 9), 5000));
+
+    // Ended events are forgotten once their grace is over.
+    b.handle(&event("end", json!({"id": "e20"})), 6000);
+    b.handle(&new_event(json!({"id": "late"})), 6000 + END_GRACE);
+    assert!(!b.heard.contains_key("e20"));
+}

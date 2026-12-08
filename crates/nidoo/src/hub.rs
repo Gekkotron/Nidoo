@@ -1238,18 +1238,27 @@ impl Hub {
         self.push.submit(source, payload)
     }
 
-    /// Frigate answered `404` for `url`, fetched through the media proxy on `origin`. When it is
-    /// an event snapshot shown by a Frigate alert without a clip, Frigate no longer has the
-    /// event, so the alert has nothing left to show: it is removed from the phone and the
-    /// history. An alert with a clip keeps it, as does every other source's.
-    pub fn on_media_gone(&self, url: &str, origin: &str) {
-        let Some(event) = crate::media::snapshot_event(url) else {
-            return;
-        };
+    /// Frigate answered `404` for `url`, fetched through the media proxy on `origin`: the event
+    /// whose alert that may make pointless, if any. It is an event snapshot shown by a Frigate
+    /// alert without a clip, and the bridge does not follow the event as in progress or just
+    /// ended. An alert with a clip keeps it, as does every other source's.
+    ///
+    /// The `404` alone proves nothing: Frigate answers it for a live event whose best frame
+    /// left the frame cache, and while it writes an ended event down. The caller asks Frigate
+    /// for the event itself ([`MediaProxy::event_gone`]) before [`Self::remove_gone_event`].
+    pub fn gone_event_candidate(&self, url: &str, origin: &str) -> Option<String> {
+        let event = crate::media::snapshot_event(url)?;
+        if let Some((_, bridge)) = &self.frigate
+            && bridge
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unsettled(&event, clock::now())
+        {
+            return None;
+        }
         let id = format!("frigate-{event}");
         let shown = crate::media::proxied(url, origin);
-        let gone = self
-            .alerts
+        self.alerts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .find(&id)
@@ -1258,10 +1267,18 @@ impl Hub {
                     && alert.video_url.is_none()
                     && alert.image_url.is_some()
                     && (alert.image_url == shown || alert.image_url.as_deref() == Some(url))
-            });
-        if !gone {
+            })
+            .then_some(event)
+    }
+
+    /// Frigate confirmed it no longer has the event behind snapshot `url`: its alert has
+    /// nothing left to show, so it is removed from the phone and the history. The alert is
+    /// checked again, as it may have gained a clip while Frigate was asked.
+    pub fn remove_gone_event(&self, url: &str, origin: &str) {
+        let Some(event) = self.gone_event_candidate(url, origin) else {
             return;
-        }
+        };
+        let id = format!("frigate-{event}");
         tracing::info!(%id, "Frigate no longer has this event; removing its alert");
         let removal = serde_json::json!({"v": 1, "id": id, "channel": "camera", "cancel": true,
             "remove": true});
