@@ -70,6 +70,12 @@ The switch is also `PUT /api/v1/system/notify` in the [HTTP API](../reference/ht
 
 The restart push still goes out if the database is down at that moment, because the hub keeps the restart record until the database is back.
 
+## Broker logins
+
+With the broker that comes with Nidoo, the page also has a **Broker logins** panel. Each client of the broker has its own login (see [Security](security.md#the-broker)), but a client set up before those logins existed may still connect with the hub's. The panel lists them: client id, address and when it last connected. A client shows up when it connects, so restart the broker once (`docker compose restart mosquitto`) to see every one. When the list is empty, **Change the hub's password** closes the hub's login to everyone else; see [Moving the clients off the hub's login](security.md#moving-the-clients-off-the-hubs-login).
+
+The list comes from the broker's log. Without `log_dest topic` in `mosquitto.conf` the panel says the broker sends the hub no log; `init-bundled` adds that line on an upgrade.
+
 ## Sensor supervisor
 
 The sensor supervisor checks the numeric sensors of the house once an hour and tells you when one looks wrong. It runs one hour after the hub starts, then every hour. It needs the database. Without one it does nothing, and its card says **Needs the database**.

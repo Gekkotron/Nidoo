@@ -1,17 +1,75 @@
 # Written once by `nidoo init-bundled`; edit freely, it is never overwritten.
 # Mosquitto reads it at start and on SIGHUP: `docker compose kill -s HUP mosquitto`.
 #
-# Every user keeps full access, as before this file existed: the hub's own login,
-# and any login you added for Zigbee2MQTT or another client. Mosquitto logs a
-# harmless warning at start because these patterns name no %u or %c.
-pattern readwrite #
-pattern read $SYS/#
+# One login per client, each limited to its own topics. The passwords are in
+# data/bundled.json. A login you add yourself (a hand-made device, the gateway)
+# needs a `user` section of its own here, or the broker refuses all its topics.
+# The topics below use the default prefixes: if you changed the discovery, push,
+# alarm, climate or flow prefixes in the advanced settings, edit them to match.
+# A deny wins over every grant.
 
-# The phone app's login, which travels in the setup QR. A deny wins over the
-# grants above, so whoever reads the QR cannot send alerts to every phone,
-# change the alarm settings or the flow labels, or read the broker's own log.
+user nidoo
+# The hub: every topic, and the broker's own log for the ACL watchdog and the
+# list of clients that still use this login.
+topic readwrite #
+topic read $SYS/#
+
 user nidoo-app
+# The phone app's login, which travels in the setup QR: whoever reads the QR
+# cannot send alerts to every phone, change the alarm settings or the flow
+# labels, or read the broker's own log.
+topic readwrite #
 topic deny nidoo/push/notification/#
 topic deny nidoo/alarm/settings
 topic deny nidoo/flow_labels
 topic deny $SYS/#
+
+user nidoo-z2m
+# Zigbee2MQTT: its own tree, and its discovery under the hub's prefix. It reads
+# the prefix to tidy its old discovery, but never the hub's own documents. The
+# climate denies name the engine's documents only: a thermostat's discovery is
+# under nidoo/climate/ too.
+topic readwrite zigbee2mqtt/#
+topic read homeassistant/status
+topic read nidoo/#
+topic write nidoo/+/+/config
+topic write nidoo/+/+/+/config
+topic deny nidoo/push/#
+topic deny nidoo/automation/#
+topic deny nidoo/alarm/#
+topic deny nidoo/climate/house
+topic deny nidoo/climate/zone/#
+topic deny nidoo/flow_labels
+topic deny nidoo/virtual/#
+topic deny nidoo/ui/+/+/#
+topic deny nidoo/+/group/#
+topic deny nidoo/+/network/#
+topic deny nidoo/+/solar/#
+topic deny nidoo/alarm_control_panel/alarm/#
+
+user nidoo-sound
+# nidoo-sound: its own tree, the speaker names the hub keeps, and the
+# discovery of its speakers, under the hub's prefix or under `homeassistant`,
+# its own default (`NIDOO_SOUND_DISCOVERY_PREFIX`).
+topic readwrite nidoo-sound/#
+topic read nidoo/status
+topic read homeassistant/status
+topic read nidoo/ui/+
+topic write nidoo/+/+/+/config
+topic write homeassistant/+/+/+/config
+topic deny nidoo/push/#
+topic deny nidoo/automation/#
+topic deny nidoo/alarm/#
+topic deny nidoo/climate/house
+topic deny nidoo/climate/zone/#
+topic deny nidoo/flow_labels
+topic deny nidoo/virtual/#
+topic deny nidoo/ui/+/+/#
+topic deny nidoo/+/group/#
+topic deny nidoo/+/network/#
+topic deny nidoo/+/solar/#
+topic deny nidoo/alarm_control_panel/alarm/#
+
+user nidoo-frigate
+# Frigate: its own tree only (its `mqtt.topic_prefix`, `frigate` by default).
+topic readwrite frigate/#

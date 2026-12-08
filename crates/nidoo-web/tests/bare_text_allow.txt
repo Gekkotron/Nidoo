@@ -21,3 +21,6 @@ text: (max-width: 719px), (hover: none) and (pointer: coarse)  # media query, no
 text: run {}  # CSS class list
 text: alarm_control_panel  # MQTT component name shown as code, not translated
 text: voice_key: \"{key}\"  # a secrets.yaml line to paste into the satellite firmware, YAML not text
+text: log_dest topic  # mosquitto.conf option shown in <code>, the same in both languages
+text: docker compose restart mosquitto  # shell command shown in <code>, the same in both languages
+text: docker compose kill -s HUP mosquitto  # shell command shown in <code>, the same in both languages

@@ -33,6 +33,9 @@ fn bundled(app: bool) -> Bundled {
         db_name: "nidoo".into(),
         app_mqtt_user: app.then(|| "nidoo-app".into()),
         app_mqtt_password: app.then(|| "ap".into()),
+        logins: Default::default(),
+        pending_mqtt_password: None,
+        pending_since: None,
     }
 }
 

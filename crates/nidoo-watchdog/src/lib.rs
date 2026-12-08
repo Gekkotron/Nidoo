@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod acl;
+pub mod clients;
 mod gateway;
 pub mod supervisor;
 mod tail;

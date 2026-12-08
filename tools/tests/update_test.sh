@@ -174,6 +174,12 @@ test_reloads_the_bundled_broker() {
   assert_log "$ALL"
   [ "$(grep -n -Fx -- "$HUP" "$LOG" | cut -d: -f1)" -gt "$(grep -n -Fx -- "$ALL" "$LOG" | cut -d: -f1)" ] \
     || fail "the reload must come after the rebuild"
+  setup
+  mkdir -p "$T/repo/data"
+  echo '{}' > "$T/repo/data/bundled.json"
+  STUB_SOUND=running run_update
+  [ "$(grep -n -Fx -- "$HUP" "$LOG" | cut -d: -f1)" -lt "$(grep -n -Fx -- "$SOUND_UP" "$LOG" | cut -d: -f1)" ] \
+    || fail "the reload must come before nidoo-sound restarts"
 }
 
 test_no_reload_without_the_bundled_broker() {
