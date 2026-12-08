@@ -1155,6 +1155,70 @@ async fn media_proxy_gives_up_quickly_on_an_unreachable_frigate() {
     );
 }
 
+/// When Frigate answers `404` for an alert's snapshot, the event is gone: a clip-less Frigate
+/// alert showing it leaves the history. An alert with a clip, another source's alert, and an
+/// alert whose snapshot still loads all stay.
+#[tokio::test]
+async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
+    let fake = fake_frigate::Fake::start(false).await;
+    let mut server = Server::start_with(frigate_config(&fake, true)).await;
+    let origin = fake.origin();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let entry = |id: &str, event: &str, source: &str, clip: bool| {
+        let mut e = json!({"v": 1, "id": id, "channel": "camera", "title": "Front",
+            "sent_at": now, "source": source,
+            "image_url": format!("{origin}/api/events/{event}/snapshot.jpg")});
+        if clip {
+            e["video_url"] = json!(format!("{origin}/api/events/{event}/clip.mp4"));
+        }
+        e
+    };
+    let history = json!([
+        entry("frigate-gone", "gone", "frigate", false),
+        entry("frigate-clip", "clip", "frigate", true),
+        entry("mcp-gone", "other", "mcp", false),
+        entry("frigate-1", "1", "frigate", false),
+    ]);
+    server
+        .hub
+        .ingest_message(HISTORY_TOPIC, history.to_string().as_bytes(), true);
+    server.hub.on_connected();
+    server.hub.on_suback();
+    tokio::time::sleep(Duration::from_millis(2_300)).await;
+    while server.publisher.try_recv().is_ok() {}
+
+    for event in ["gone", "clip", "other"] {
+        let response = server
+            .get(&format!(
+                "/api/v1/media?url={origin}/api/events/{event}/snapshot.jpg"
+            ))
+            .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{event}");
+    }
+    let response = server
+        .get(&format!("/api/v1/media?url={}", fake.snapshot_url()))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let mut last = None;
+    while let Ok(publish) = server.publisher.try_recv() {
+        if publish.topic == HISTORY_TOPIC {
+            last = Some(publish.payload);
+        }
+    }
+    let list: Value = serde_json::from_str(&last.expect("a history publish")).expect("json");
+    let ids: Vec<&str> = list
+        .as_array()
+        .expect("array")
+        .iter()
+        .filter_map(|e| e["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["frigate-clip", "mcp-gone", "frigate-1"]);
+}
+
 fn live_config(fake: &fake_frigate::Fake) -> Config {
     let mut cfg = frigate_config(fake, true);
     cfg.frigate.live = true;

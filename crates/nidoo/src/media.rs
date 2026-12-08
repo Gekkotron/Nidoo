@@ -93,6 +93,16 @@ pub fn is_event_media(url: &str) -> bool {
     )
 }
 
+/// The event id of an event snapshot URL (`/api/events/<id>/snapshot.jpg`, query allowed).
+pub fn snapshot_event(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let segments: Vec<&str> = parsed.path_segments()?.collect();
+    match segments.as_slice() {
+        ["api", "events", id, "snapshot.jpg"] if !id.is_empty() => Some((*id).to_owned()),
+        _ => None,
+    }
+}
+
 /// Why a media fetch did not reach Frigate.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MediaError {
@@ -495,6 +505,23 @@ mod tests {
             "nope",
         ] {
             assert!(!is_event_media(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn snapshot_event_reads_the_event_id() {
+        assert_eq!(
+            snapshot_event("http://h:8971/api/events/1796.9-snz5yh/snapshot.jpg?h=1").as_deref(),
+            Some("1796.9-snz5yh")
+        );
+        for other in [
+            "http://h:8971/api/events/1/clip.mp4",
+            "http://h:8971/api/events/1/thumbnail.jpg",
+            "http://h:8971/api/events//snapshot.jpg",
+            "http://h:8971/api/front/latest.jpg",
+            "nope",
+        ] {
+            assert_eq!(snapshot_event(other), None, "{other}");
         }
     }
 

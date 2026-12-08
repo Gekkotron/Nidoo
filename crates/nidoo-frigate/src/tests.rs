@@ -69,6 +69,93 @@ fn updates_and_clipless_end_send_nothing_more() {
     );
 }
 
+fn removal() -> Option<Value> {
+    Some(
+        json!({"v": 1, "id": "frigate-1696.5-abc", "channel": "camera", "cancel": true,
+        "remove": true}),
+    )
+}
+
+#[test]
+fn end_without_clip_or_snapshot_removes_the_alert() {
+    let mut b = bridge(|_| {});
+    handle(&mut b, new_event(json!({})));
+    let end = event("end", json!({"has_clip": false, "has_snapshot": false}));
+    assert_eq!(handle(&mut b, end.clone()), removal());
+    // Once: a repeated end sends nothing more.
+    assert_eq!(handle(&mut b, end), None);
+}
+
+#[test]
+fn end_as_a_false_positive_removes_the_alert() {
+    let mut b = bridge(|_| {});
+    handle(&mut b, new_event(json!({})));
+    let end = event(
+        "end",
+        json!({"has_clip": true, "has_snapshot": true, "false_positive": true}),
+    );
+    assert_eq!(handle(&mut b, end), removal());
+}
+
+#[test]
+fn end_keeps_the_alert_unless_frigate_says_the_snapshot_is_gone() {
+    // A saved snapshot, or no word on it: the picture may still be there, keep the alert.
+    for after in [
+        json!({"has_clip": false, "has_snapshot": true}),
+        json!({"has_clip": false}),
+        json!({"has_clip": false, "has_snapshot": null}),
+    ] {
+        let mut b = bridge(|_| {});
+        handle(&mut b, new_event(json!({})));
+        assert_eq!(handle(&mut b, event("end", after.clone())), None, "{after}");
+    }
+}
+
+#[test]
+fn end_with_clip_but_no_snapshot_shows_the_thumbnail() {
+    let mut b = bridge(|_| {});
+    handle(&mut b, new_event(json!({})));
+    let a = handle(
+        &mut b,
+        event("end", json!({"has_clip": true, "has_snapshot": false})),
+    )
+    .expect("alert");
+    assert_eq!(
+        a["image_url"],
+        format!("{URL}/api/events/1696.5-abc/thumbnail.jpg")
+    );
+    assert_eq!(
+        a["video_url"],
+        format!("{URL}/api/events/1696.5-abc/clip.mp4")
+    );
+    assert_eq!(a["silent"], true);
+}
+
+#[test]
+fn end_with_clip_and_snapshot_keeps_the_snapshot() {
+    let mut b = bridge(|_| {});
+    handle(&mut b, new_event(json!({})));
+    let a = handle(
+        &mut b,
+        event("end", json!({"has_clip": true, "has_snapshot": true})),
+    )
+    .expect("alert");
+    assert_eq!(
+        a["image_url"],
+        format!("{URL}/api/events/1696.5-abc/snapshot.jpg")
+    );
+}
+
+#[test]
+fn event_qualifying_only_at_end_without_media_sends_nothing() {
+    let mut b = bridge(|s| s.zones = set(&["porch"]));
+    let end = event(
+        "end",
+        json!({"has_clip": false, "has_snapshot": false, "entered_zones": ["porch"]}),
+    );
+    assert_eq!(handle(&mut b, end), None);
+}
+
 #[test]
 fn end_of_an_event_never_announced_is_ignored_when_filtered_out() {
     let mut b = bridge(|s| s.labels = set(&["car"]));

@@ -63,6 +63,11 @@ impl History {
     }
 
     pub fn apply(&mut self, alert: &Alert, now: u64) {
+        if alert.remove {
+            self.entries.retain(|e| e["id"] != alert.id.as_str());
+            self.trim(now);
+            return;
+        }
         let index = self.position(&alert.id);
         match (alert.cancel, index) {
             // A cancel resolves the alert in place.

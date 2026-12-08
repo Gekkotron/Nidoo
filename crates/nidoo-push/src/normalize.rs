@@ -50,6 +50,9 @@ pub struct Alert {
     pub actions: Vec<Action>,
     pub silent: bool,
     pub cancel: bool,
+    /// A cancel that also deletes the alert from the history (v1 `remove: true`), for an alert
+    /// whose content is gone, such as a Frigate event Frigate dropped. Always with `cancel`.
+    pub remove: bool,
     pub ttl: u32,
     pub sent_at: u64,
     pub source: String,
@@ -73,6 +76,7 @@ impl Default for Alert {
             actions: Vec::new(),
             silent: false,
             cancel: false,
+            remove: false,
             ttl: DEFAULT_TTL,
             sent_at: 0,
             source: String::new(),
@@ -272,11 +276,13 @@ fn normalize_v1(
         Some(Value::String(c)) if CHANNELS.contains(&c.as_str()) => c.clone(),
         _ => "misc".to_string(),
     };
-    if payload.get("cancel") == Some(&Value::Bool(true)) {
+    let remove = payload.get("remove") == Some(&Value::Bool(true));
+    if remove || payload.get("cancel") == Some(&Value::Bool(true)) {
         return Ok(Alert {
             id,
             channel,
             cancel: true,
+            remove,
             sent_at,
             source: source.into(),
             ..Alert::default()
@@ -304,6 +310,7 @@ fn normalize_v1(
         actions: actions_from(payload.get("actions"), "id", "label"),
         silent: payload.get("silent") == Some(&Value::Bool(true)),
         cancel: false,
+        remove: false,
         ttl: ttl(payload.get("ttl")),
         sent_at,
         source: source.into(),
@@ -369,6 +376,7 @@ fn normalize_legacy(source: &str, payload: &Map<String, Value>, sent_at: u64) ->
         actions: legacy_actions(data.get("actions")),
         silent: truthy(data.get("silent")),
         cancel: false,
+        remove: false,
         ttl: ttl(payload.get("ttl")),
         sent_at,
         source: source.into(),

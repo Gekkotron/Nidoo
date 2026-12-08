@@ -1238,6 +1238,38 @@ impl Hub {
         self.push.submit(source, payload)
     }
 
+    /// Frigate answered `404` for `url`, fetched through the media proxy on `origin`. When it is
+    /// an event snapshot shown by a Frigate alert without a clip, Frigate no longer has the
+    /// event, so the alert has nothing left to show: it is removed from the phone and the
+    /// history. An alert with a clip keeps it, as does every other source's.
+    pub fn on_media_gone(&self, url: &str, origin: &str) {
+        let Some(event) = crate::media::snapshot_event(url) else {
+            return;
+        };
+        let id = format!("frigate-{event}");
+        let shown = crate::media::proxied(url, origin);
+        let gone = self
+            .alerts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .find(&id)
+            .is_some_and(|alert| {
+                alert.source.as_deref() == Some("frigate")
+                    && alert.video_url.is_none()
+                    && alert.image_url.is_some()
+                    && (alert.image_url == shown || alert.image_url.as_deref() == Some(url))
+            });
+        if !gone {
+            return;
+        }
+        tracing::info!(%id, "Frigate no longer has this event; removing its alert");
+        let removal = serde_json::json!({"v": 1, "id": id, "channel": "camera", "cancel": true,
+            "remove": true});
+        if let Err(rejected) = self.notify("frigate", &removal) {
+            tracing::warn!(?rejected, "a Frigate alert removal was rejected");
+        }
+    }
+
     /// The push alerts, newest first, as the retained `<prefix>/history` holds them.
     pub fn alerts(&self) -> Vec<AlertView> {
         self.alerts
