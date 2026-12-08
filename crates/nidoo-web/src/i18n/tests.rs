@@ -131,10 +131,12 @@ fn listed(k: Key) -> bool {
         | Key::NetworkPresence
         | Key::AssistantVoice
         | Key::AssistantListening
+        | Key::AssistantShortcuts
         | Key::Sound
         | Key::System
         | Key::Backup
         | Key::Zigbee2mqtt
+        | Key::HomeAssistant
         | Key::Broker
         | Key::AiAssistants
         | Key::About
@@ -197,7 +199,7 @@ fn all_is_complete() {
     for &k in Key::ALL {
         assert!(listed(k));
     }
-    assert_eq!(Key::ALL.len(), 147);
+    assert_eq!(Key::ALL.len(), 149);
 }
 #[test]
 fn every_key_differs_between_languages() {
@@ -206,6 +208,7 @@ fn every_key_differs_between_languages() {
         Key::AmbActions,
         Key::AmbZone,
         Key::Zigbee2mqtt,
+        Key::HomeAssistant,
         Key::ModeAuto,
         Key::Mode,
         Key::Pause,

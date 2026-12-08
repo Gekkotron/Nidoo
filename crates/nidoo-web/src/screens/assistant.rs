@@ -11,12 +11,13 @@ use leptos::task::spawn_local;
 use nidoo_api::SpeechRequest;
 use nidoo_assist::pending::PENDING_TTL_S;
 use nidoo_assist::view::{
-    AssistRequest, AssistTurn, AssistTurns, PendingReply, Question, QuestionKind, Trace,
+    AssistRequest, AssistTurn, AssistTurns, OutcomeKind, PendingReply, Question, QuestionKind,
+    TeachShortcut, Trace,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::api::assist::{get_turns, mark_wrong, post_assist};
+use crate::api::assist::{get_turns, mark_wrong, post_assist, teach};
 use crate::api::tts;
 use crate::components::toast::Toasts;
 use crate::i18n::{
@@ -368,10 +369,32 @@ pub fn chip_window_ms(at: u64, now_ms: f64) -> f64 {
     ((at as f64 * 1000.0 + window) - now_ms).clamp(0.0, window)
 }
 
+/// Whether a turn can be taught a shortcut: a typed sentence the assistant did not understand,
+/// or one the user marked wrong. A tapped answer or a simulation has nothing to teach.
+pub fn can_teach(turn: &AssistTurn) -> bool {
+    !turn.simulate
+        && !turn.trace.tapped
+        && (turn.outcome == OutcomeKind::NotUnderstood || turn.wrong)
+}
+
+/// `text` in the page language's quotes.
+fn quoted(lang: Lang, text: &str) -> String {
+    match lang {
+        Lang::Fr => format!("« {text} »"),
+        Lang::En => format!("\"{text}\""),
+    }
+}
+
 /// The rows of the trace panel: label and value, the empty ones left out.
 pub fn trace_rows(lang: Lang, trace: &Trace) -> Vec<(&'static str, String)> {
     let t = |k| assistant_text(lang, k);
     let mut rows = Vec::new();
+    if let Some(s) = &trace.shortcut {
+        rows.push((
+            t(AssistantText::Shortcut),
+            format!("{} → {}", quoted(lang, &s.phrase), quoted(lang, &s.means)),
+        ));
+    }
     let mut push = |k, v: Option<String>| {
         if let Some(v) = v.filter(|v| !v.is_empty()) {
             rows.push((t(k), v));
@@ -782,6 +805,37 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
             }
         });
     };
+    // The Teach form: the turn it is open on, what the user typed, the hub's refusal, and the
+    // turns taught so far (page-local).
+    let teaching = RwSignal::new(None::<String>);
+    let means = RwSignal::new(String::new());
+    let teach_error = RwSignal::new(None::<String>);
+    let taught = RwSignal::new(Vec::<String>::new());
+    let save_teach = move |turn: AssistTurn| {
+        let sentence = means.get_untracked().trim().to_owned();
+        if sentence.is_empty() {
+            return;
+        }
+        let req = TeachShortcut {
+            lang: turn.trace.lang.unwrap_or_else(|| lang_untracked().core()),
+            phrase: turn.text,
+            means: sentence,
+        };
+        let id = turn.id;
+        spawn_local(async move {
+            match teach(&req).await {
+                Ok(_) => {
+                    taught.try_update(|ids| ids.push(id));
+                    let _ = teaching.try_set(None);
+                    let _ = teach_error.try_set(None);
+                }
+                // The hub's message, as it sent it, in the language of the request.
+                Err(err) => {
+                    let _ = teach_error.try_set(Some(err.error));
+                }
+            }
+        });
+    };
 
     view! {
         <div class="assist" class:assist--panel=compact>
@@ -994,6 +1048,9 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
                         let rows = trace_rows(lang(), &turn.trace);
                         let id = turn.id.clone();
                         let wrong = turn.wrong;
+                        let teachable = can_teach(&turn);
+                        let turn_id = turn.id.clone();
+                        let for_save = turn.clone();
                         view! {
                             <dl class="assist__rows">
                                 {rows
@@ -1014,6 +1071,62 @@ pub fn AssistChat(#[prop(optional)] compact: bool) -> impl IntoView {
                                     t(AssistantText::Wrong)
                                 }}
                             </button>
+                            {move || taught.with(|ids| ids.contains(&turn_id)).then(|| view! {
+                                <p class="assist__taught">{t(AssistantText::Taught)}</p>
+                            })}
+                            {move || (teachable && !taught.with(|ids| ids.contains(&for_save.id))).then(|| {
+                                let open_id = for_save.id.clone();
+                                let shown_id = for_save.id.clone();
+                                let save_turn = for_save.clone();
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="assist__teach"
+                                        on:click={move |_| {
+                                            means.set(String::new());
+                                            teach_error.set(None);
+                                            teaching.set(Some(open_id.clone()));
+                                        }}
+                                    >
+                                        {t(AssistantText::Teach)}
+                                    </button>
+                                    {move || (teaching.get().as_deref() == Some(shown_id.as_str())).then(|| {
+                                        let save_turn = save_turn.clone();
+                                        view! {
+                                            <form
+                                                class="assist__teach-form"
+                                                on:submit={move |ev: web_sys::SubmitEvent| {
+                                                    ev.prevent_default();
+                                                    save_teach(save_turn.clone());
+                                                }}
+                                            >
+                                                <label>
+                                                    <span>{t(AssistantText::TeachMeans)}</span>
+                                                    <input
+                                                        type="text"
+                                                        class="assist__teach-input"
+                                                        prop:value=move || means.get()
+                                                        on:input=move |ev| means.set(event_target_value(&ev))
+                                                    />
+                                                </label>
+                                                {move || teach_error.get().map(|message| view! {
+                                                    <p class="assist__teach-error" role="alert">{message}</p>
+                                                })}
+                                                <button type="submit" class="assist__teach-save">
+                                                    {t(AssistantText::TeachSave)}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="assist__teach-cancel"
+                                                    on:click={move |_| teaching.set(None)}
+                                                >
+                                                    {t(AssistantText::TeachCancel)}
+                                                </button>
+                                            </form>
+                                        }
+                                    })}
+                                }
+                            })}
                         }
                             .into_any()
                     }

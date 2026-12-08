@@ -11,8 +11,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nidoo_api::{
-    FrigateInput, FrigateView, PushInput, PushView, Secret, SecretView, SolcastInput, SolcastView,
-    TestResult,
+    FrigateInput, FrigateView, HomeAssistantInput, HomeAssistantView, PushInput, PushView, Secret,
+    SecretView, SolcastInput, SolcastView, TestResult,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::backup;
-use crate::config::FrigateConfig;
+use crate::config::{FrigateConfig, HomeAssistantConfig};
 use crate::setup::SetupCtx;
 use crate::setup::routes::{RESTART_DELAY, RouteState, error};
 use crate::setup::sections::{
@@ -37,6 +37,7 @@ pub(super) fn routes() -> Router<RouteState> {
         )
         .route("/api/v1/setup/test/solcast", post(test_solcast))
         .route("/api/v1/setup/test/frigate", post(test_frigate))
+        .route("/api/v1/setup/test/homeassistant", post(test_homeassistant))
 }
 
 /// A refusal with a fixed message, shared by the HTTP handlers and the MCP tools. The message
@@ -122,6 +123,16 @@ fn view(section: &str, s: &Sections) -> Value {
                 ttl: f.ttl,
                 topic_prefix: f.topic_prefix.clone(),
                 live: f.live,
+            })
+        }
+        "homeassistant" => {
+            let h = &s.homeassistant;
+            to(&HomeAssistantView {
+                enabled: h.enabled,
+                url: h.url.as_deref().map(secret::without_userinfo),
+                token: set(&h.token),
+                include: h.include.clone(),
+                exclude: h.exclude.clone(),
             })
         }
         "push" => {
@@ -237,6 +248,53 @@ fn frigate_candidate(old: &FrigateConfig, input: FrigateInput) -> Result<Frigate
     Ok(cfg)
 }
 
+/// The Home Assistant config a request would save, on top of the stored one.
+fn homeassistant_candidate(
+    old: &HomeAssistantConfig,
+    input: HomeAssistantInput,
+) -> Result<HomeAssistantConfig, ApiError> {
+    let url = input
+        .url
+        .map(|u| u.trim().trim_end_matches('/').to_owned())
+        .filter(|u| !u.is_empty());
+    if let Some(url) = &url {
+        // A login inside the address would be shown back by every read.
+        if secret::split_userinfo(url).is_some() {
+            return Err(unprocessable("Put the token in its own field"));
+        }
+        if crate::media::origin_of(url).is_none() {
+            return Err(unprocessable("The Home Assistant address is not valid"));
+        }
+        let old_address = old.url.as_deref().map(address_of);
+        secret::require_for_new_address(
+            old_address.as_deref(),
+            &address_of(url),
+            &input.token,
+            old.token.is_some(),
+        )
+        .map_err(|_| unprocessable("Enter the token for the new address"))?;
+    }
+    let list = |l: Vec<String>| -> Vec<String> {
+        l.into_iter()
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .collect()
+    };
+    let cfg = HomeAssistantConfig {
+        enabled: input.enabled,
+        url,
+        token: secret::apply(old.token.clone(), input.token),
+        include: list(input.include),
+        exclude: list(input.exclude),
+    };
+    if cfg.enabled && cfg.link().is_none() {
+        return Err(unprocessable(
+            "Enter the Home Assistant address and token first",
+        ));
+    }
+    Ok(cfg)
+}
+
 /// Applies `body` to the `section` of `next`.
 fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Result<(), ApiError> {
     match section {
@@ -260,6 +318,10 @@ fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Res
             };
         }
         "frigate" => next.frigate = frigate_candidate(&next.frigate, parse(body, section)?)?,
+        "homeassistant" => {
+            next.homeassistant =
+                homeassistant_candidate(&next.homeassistant, parse(body, section)?)?;
+        }
         "push" => {
             let input: PushInput = parse(body, section)?;
             if let Secret::Set(key) = &input.service_account
@@ -290,7 +352,7 @@ fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Res
 /// Whether the hub could boot with `file` and `sections`: the check `main` runs before
 /// anything starts. Every write that leads to a restart runs it first, so a saved change can
 /// never leave a hub that refuses to start.
-pub(super) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), String> {
+pub(crate) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), String> {
     assemble(file, sections).validate_all()
 }
 
@@ -435,6 +497,24 @@ async fn test_frigate(State(s): State<RouteState>, Json(body): Json<Value>) -> R
         return failed("Enter the Frigate address");
     }
     Json(probe::frigate(&cfg).await).into_response()
+}
+
+async fn test_homeassistant(State(s): State<RouteState>, Json(body): Json<Value>) -> Response {
+    let input: HomeAssistantInput = match parse(body, "homeassistant") {
+        Ok(v) => v,
+        Err(e) => return e.into_response(),
+    };
+    let old = s.ctx.sections.lock().await.homeassistant.clone();
+    let mut cfg = match homeassistant_candidate(&old, input) {
+        Ok(cfg) => cfg,
+        Err(e) => return e.into_response(),
+    };
+    // A test runs whether or not the bridge is switched on.
+    cfg.enabled = true;
+    let Some((url, token)) = cfg.link() else {
+        return failed("Enter the Home Assistant address and token");
+    };
+    Json(probe::homeassistant(&url, &token, &cfg.filter()).await).into_response()
 }
 
 #[cfg(test)]

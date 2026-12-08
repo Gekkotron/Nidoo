@@ -5,8 +5,10 @@ use leptos::prelude::*;
 mod alarm;
 mod ambiances;
 mod assist_settings;
+mod assist_shortcuts;
 mod assistant;
 mod backup;
+mod broker;
 pub mod climate;
 mod dashboards;
 pub mod devices;
@@ -36,8 +38,10 @@ mod weather;
 pub use alarm::*;
 pub use ambiances::*;
 pub use assist_settings::*;
+pub use assist_shortcuts::*;
 pub use assistant::*;
 pub use backup::*;
+pub use broker::*;
 pub use dashboards::*;
 pub use home::*;
 pub use mobile::*;
@@ -261,10 +265,12 @@ pub enum Key {
     NetworkPresence,
     AssistantVoice,
     AssistantListening,
+    AssistantShortcuts,
     Sound,
     System,
     Backup,
     Zigbee2mqtt,
+    HomeAssistant,
     Broker,
     AiAssistants,
     About,
@@ -413,10 +419,12 @@ impl Key {
         Key::NetworkPresence,
         Key::AssistantVoice,
         Key::AssistantListening,
+        Key::AssistantShortcuts,
         Key::Sound,
         Key::System,
         Key::Backup,
         Key::Zigbee2mqtt,
+        Key::HomeAssistant,
         Key::Broker,
         Key::AiAssistants,
         Key::About,
@@ -584,10 +592,12 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
         Key::NetworkPresence => ("Network presence", "Présence réseau"),
         Key::AssistantVoice => ("Voice", "Voix"),
         Key::AssistantListening => ("Listening", "Écoute"),
+        Key::AssistantShortcuts => ("Shortcuts", "Raccourcis"),
         Key::Sound => ("Sound", "Son"),
         Key::System => ("System", "Système"),
         Key::Backup => ("Backup", "Sauvegarde"),
         Key::Zigbee2mqtt => ("Zigbee2MQTT", "Zigbee2MQTT"),
+        Key::HomeAssistant => ("Home Assistant", "Home Assistant"),
         Key::Broker => ("Broker", "Broker MQTT"),
         Key::AiAssistants => ("AI assistants (MCP)", "Assistants IA (MCP)"),
         Key::About => ("About", "À propos"),

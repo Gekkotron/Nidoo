@@ -19,9 +19,8 @@ const ALLOWED_UNDOCUMENTED: &[(&str, &str)] = &[("ANY", "/api/{*rest}")];
 /// Path prefix of each file that registers routes, relative to `src`.
 fn prefix_for(rel: &str) -> Option<&'static str> {
     match rel {
-        "http/api.rs" | "http/tts.rs" | "http/sound.rs" | "http/stt.rs" | "http/backup.rs" => {
-            Some("/api/v1")
-        }
+        "http/api.rs" | "http/tts.rs" | "http/sound.rs" | "http/stt.rs" | "http/backup.rs"
+        | "http/broker.rs" => Some("/api/v1"),
         "http/mod.rs" | "setup/routes.rs" | "setup/settings.rs" | "setup/restore_routes.rs" => {
             Some("")
         }

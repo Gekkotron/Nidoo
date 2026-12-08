@@ -308,3 +308,56 @@ fn a_mark_on_the_newest_turn_of_the_page_keeps_nothing() {
     ));
     assert_eq!(ids(&list), ["c"]);
 }
+
+fn a_turn(outcome: nidoo_assist::view::OutcomeKind) -> AssistTurn {
+    AssistTurn {
+        id: "t".into(),
+        at: 0,
+        client: "c".into(),
+        text: "ouvre la porte".into(),
+        simulate: false,
+        outcome,
+        reply: String::new(),
+        question: None,
+        trace: Trace::default(),
+        wrong: false,
+    }
+}
+
+#[test]
+fn teach_is_offered_on_a_miss_or_a_wrong_turn() {
+    use nidoo_assist::view::OutcomeKind::*;
+    assert!(can_teach(&a_turn(NotUnderstood)));
+    let mut wrong = a_turn(Acted);
+    wrong.wrong = true;
+    assert!(can_teach(&wrong));
+    assert!(!can_teach(&a_turn(Acted)));
+    let mut tapped = a_turn(NotUnderstood);
+    tapped.trace.tapped = true;
+    assert!(!can_teach(&tapped));
+    let mut simulated = a_turn(NotUnderstood);
+    simulated.simulate = true;
+    assert!(!can_teach(&simulated));
+}
+
+#[test]
+fn a_used_shortcut_is_the_first_trace_row() {
+    let trace = Trace {
+        words: vec!["a".into()],
+        shortcut: Some(nidoo_assist::view::ShortcutTrace {
+            phrase: "bonne nuit".into(),
+            means: "éteins tout".into(),
+        }),
+        ..Trace::default()
+    };
+    let fr = trace_rows(Lang::Fr, &trace);
+    assert_eq!(
+        fr[0],
+        ("Raccourci", "« bonne nuit » → « éteins tout »".into())
+    );
+    let en = trace_rows(Lang::En, &trace);
+    assert_eq!(
+        en[0],
+        ("Shortcut", "\"bonne nuit\" → \"éteins tout\"".into())
+    );
+}

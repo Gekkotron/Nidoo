@@ -1828,3 +1828,101 @@ async fn setup_writes_are_refused_while_a_restore_runs() {
     assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
 }
+
+// ---- the Home Assistant section ---------------------------------------------------------
+
+const HA_TOKEN: &str = "ha-long-lived-secret";
+
+fn ha_sections() -> Sections {
+    let mut s = Sections::default();
+    s.homeassistant.enabled = true;
+    s.homeassistant.url = Some("http://192.0.2.7:8123".into());
+    s.homeassistant.token = Some(HA_TOKEN.into());
+    s.homeassistant.include = vec!["light.*".into()];
+    s
+}
+
+#[tokio::test]
+async fn ha_section_shows_the_token_as_a_set_flag() {
+    let s = serve_settings(Mode::Run, located(), ha_sections(), None, None).await;
+    let (code, text) = s.sget("/homeassistant").await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(!text.contains(HA_TOKEN), "{text}");
+    let view: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        view,
+        json!({"enabled": true, "url": "http://192.0.2.7:8123", "token": {"set": true},
+               "include": ["light.*"], "exclude": []})
+    );
+}
+
+#[tokio::test]
+async fn ha_new_address_needs_the_token() {
+    let s = serve_settings(Mode::Run, located(), ha_sections(), Some(DEAD_DB), None).await;
+    let (code, body) = s
+        .sput(
+            "/homeassistant",
+            json!({"enabled": true, "url": "http://evil.example:8123"}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"], "Enter the token for the new address");
+    assert!(!s.dir.path().join("settings-cache.json").exists());
+}
+
+#[tokio::test]
+async fn ha_bad_input_is_refused() {
+    let s = serve_settings(
+        Mode::Run,
+        located(),
+        Sections::default(),
+        Some(DEAD_DB),
+        None,
+    )
+    .await;
+    for (body, message) in [
+        (
+            json!({"enabled": true, "url": "http://u:p@ha.local:8123", "token": "t"}),
+            "Put the token in its own field",
+        ),
+        (
+            json!({"enabled": true, "url": "not an address", "token": "t"}),
+            "The Home Assistant address is not valid",
+        ),
+        (
+            json!({"enabled": true, "url": "http://ha.local:8123"}),
+            "Enter the Home Assistant address and token first",
+        ),
+    ] {
+        let (code, reply) = s.sput("/homeassistant", body.clone()).await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(reply["error"], message, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn ha_test_counts_the_entities_or_reports_a_bad_token() {
+    let ha = crate::homeassistant::FakeHa::start(crate::homeassistant::world()).await;
+    let s = serve_settings(Mode::Run, located(), Sections::default(), None, None).await;
+    let (code, body) = s
+        .post(
+            "/test/homeassistant",
+            json!({"url": ha.url, "token": crate::homeassistant::TOKEN}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], true, "{body}");
+    // The light and the sensor; HA's MQTT switch and the vacuum stay out.
+    assert_eq!(body["detail"]["entities"], 2);
+    assert_eq!(body["detail"]["version"], "2026.11.1");
+    let (_, body) = s
+        .post(
+            "/test/homeassistant",
+            json!({"url": ha.url, "token": "wrong"}),
+        )
+        .await;
+    assert_eq!(
+        body,
+        json!({"ok": false, "message": "bad credentials", "detail": null})
+    );
+}

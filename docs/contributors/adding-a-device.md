@@ -121,6 +121,21 @@ Vacuum wire format:
 - Commands are published on `command_topic` as `start`, `pause`, `stop`, `return_to_base` or `locate`. Each payload can be overridden (`payload_start` and so on).
 - A fan speed is published as the plain speed name on `set_fan_speed_topic`.
 
+Room buttons and a map, on the vacuum's sheet:
+
+- Each `button` of the vacuum's device (same first `device.identifiers` entry) shows as a button in the vacuum's sheet, labelled with its own `name` ("Clean kitchen"). A tap publishes its `payload_press`. Roborock2Mqtt publishes one per room with `payload_press: "segment_clean [16]"`. Buttons with an `entity_category`, or with `enabled_by_default: false`, are left out. The buttons stay entities of their own, so flows and the assistant still reach them.
+- An `image` entity (or a `camera`) on a device with exactly one vacuum folds into that vacuum. It leaves the room lists, and the vacuum's sheet shows its picture. Publish the picture as PNG or JPEG bytes on `image_topic`, retained, with `content_type` (`image/png`), or base64 with `image_encoding: "b64"`, at most 5 MiB. While the vacuum is `cleaning` or `returning`, an open sheet reloads it every 5 s.
+
+```json
+{
+  "unique_id": "roborock_40313ca8b964_map",
+  "name": "Map",
+  "device": { "identifiers": ["roborock_40313ca8b964"], "name": "Roborock" },
+  "image_topic": "roborock/map",
+  "content_type": "image/png"
+}
+```
+
 A second example is Suez2Mqtt (https://github.com/Gekkotron/Suez2Mqtt). It reads a water meter from the Suez cloud and publishes `sensor` entities with `device_class: water`. It publishes no availability topic, so its availability shows `unknown`.
 
 A device whose firmware already speaks MQTT but publishes no discovery needs no bridge at all: publish its discovery once, retained, by hand. WaterHeaterController (https://github.com/Gekkotron/WaterHeaterController) works this way; [WaterHeaterController](../users/water-heater-controller.md) holds its one-line `mosquitto_pub`. Its `water_heater` entity derives everything from the firmware's `water-heater/data` JSON with templates: the tank temperature, a mode of `heat` or `off`, and the card attributes below.

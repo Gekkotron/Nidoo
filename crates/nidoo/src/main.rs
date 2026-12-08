@@ -190,6 +190,18 @@ async fn run() -> anyhow::Result<ExitCode> {
                 });
             }
             hub.set_setup(Arc::clone(&setup_ctx));
+            // Before the broker link, so the first (re)connect already subscribes to its log.
+            if let Some(stored) = nidoo::setup::bundled::load(&data_dir)
+                && cfg.mqtt.user.as_deref() == Some(stored.mqtt_user.as_str())
+            {
+                hub.set_broker_clients(Arc::new(nidoo::broker::BrokerClients::load(
+                    &data_dir,
+                    &stored.mqtt_user,
+                    &cfg.mqtt.client_id,
+                    nidoo::clock::now() as i64,
+                )));
+                nidoo::broker::rotate::resume_at_boot(&setup_ctx).await;
+            }
             let mut history_tasks = Vec::new();
             if cfg.history.enabled() {
                 match History::start(&cfg.history, hub.zone()) {
@@ -219,6 +231,7 @@ async fn run() -> anyhow::Result<ExitCode> {
             );
             let weather = hub.start_weather();
             let solar = hub.start_solar();
+            let homeassistant = hub.start_homeassistant();
             let outage_watch = hub.start_outage_watch();
             let system = hub.start_system();
             let supervisor = hub.start_supervisor();
@@ -257,6 +270,7 @@ async fn run() -> anyhow::Result<ExitCode> {
                 ("network", network),
                 ("weather", weather),
                 ("solar", solar),
+                ("home assistant", homeassistant),
                 ("outage watch", outage_watch),
                 ("system", system),
                 ("supervisor", supervisor),
@@ -323,12 +337,23 @@ async fn run() -> anyhow::Result<ExitCode> {
                     data_dir.join(bundled::BUNDLED_FILE).display()
                 ),
                 InitOutcome::Kept => println!("bundled credentials already exist; nothing changed"),
-                InitOutcome::AppLoginAdded => println!(
-                    "added the phone app's broker login ({}) and the broker ACL; reload \
-                     Mosquitto with `docker compose kill -s HUP mosquitto`, then scan the \
-                     setup QR again on each phone",
-                    bundled::APP_MQTT_USER
-                ),
+                InitOutcome::LoginsAdded { app } => {
+                    println!(
+                        "added the broker logins {} and their ACL sections; their passwords \
+                         are in {}. Reload Mosquitto with `docker compose kill -s HUP \
+                         mosquitto`. Each client keeps working on the hub's login until you \
+                         give it its own",
+                        bundled::CLIENT_LOGINS.join(", "),
+                        data_dir.join(bundled::BUNDLED_FILE).display()
+                    );
+                    if app {
+                        println!(
+                            "the phone app has its own login too ({}): scan the setup QR \
+                             again on each phone",
+                            bundled::APP_MQTT_USER
+                        );
+                    }
+                }
                 InitOutcome::HubConfigured => {
                     println!("this hub is already set up; no bundled credentials created")
                 }

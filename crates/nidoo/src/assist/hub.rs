@@ -9,10 +9,12 @@ use nidoo_api::{already_there, area_views, entity_views};
 use nidoo_assist::plan::plan_heard;
 use nidoo_assist::plan::{Action, Plan};
 use nidoo_assist::reply::{self, ActionResult, temp};
+use nidoo_assist::shortcut;
 use nidoo_assist::view::{
-    ActionTrace, AssistRequest, AssistTurn, AssistTurns, OutcomeKind, PendingReply, Question,
-    QuestionKind,
+    ActionTrace, AssistRequest, AssistShortcut, AssistTurn, AssistTurns, OutcomeKind, PendingReply,
+    Question, QuestionKind, ShortcutTrace,
 };
+use nidoo_assist::voice::{Sensitive, voice_gate};
 use nidoo_assist::{HeatRange, House, Pending, PendingAnswer, answer_text_in, plan_request};
 use nidoo_climate::doc::{Override, OverrideOrigin, Setpoint};
 use nidoo_core::flow::Lang;
@@ -40,6 +42,11 @@ const MAX_SLOTS: usize = 256;
 pub struct AssistState {
     pending: Mutex<HashMap<String, Slot>>,
     pub(crate) log: Mutex<TurnLog>,
+    /// The learned shortcuts, newest first.
+    pub(crate) shortcuts: Mutex<Vec<AssistShortcut>>,
+    /// Held across a read-modify-publish of the shortcuts; the payloads this hub published
+    /// and has not yet seen come back from the broker, oldest first.
+    pub(crate) teach: Mutex<std::collections::VecDeque<String>>,
 }
 
 #[derive(Debug)]
@@ -138,6 +145,20 @@ fn new_id() -> String {
     let mut bytes = [0u8; 8];
     let _ = getrandom::getrandom(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The security-sensitive actions a satellite may do: none yet. The first intent enabled for
+/// voice adds its setting and reads it here.
+const VOICE_ALLOWED: &[Sensitive] = &[];
+
+/// A sentence heard by a satellite (a `satellite:` client) may come from anyone in earshot, or
+/// from a TV: its plan goes through the voice gate. A typed one, or one sent over MCP, does not.
+fn gate_heard(client: &str, plan: Plan, house: &House) -> Plan {
+    if client.starts_with("satellite:") {
+        voice_gate(plan, house, VOICE_ALLOWED)
+    } else {
+        plan
+    }
 }
 
 /// The French text, or the English one.
@@ -426,13 +447,71 @@ pub(crate) fn reason_fr(english: &str) -> &'static str {
     }
 }
 
+/// What the assistant needs of the house to plan: owned, so that a [`House`] can borrow it.
+pub(crate) struct HouseData {
+    areas: Vec<nidoo_api::AreaView>,
+    entities: Vec<nidoo_api::EntityView>,
+    zones: Vec<nidoo_climate::view::ZoneView>,
+    outdoor: Option<String>,
+    stale_after_min: u32,
+    range: HeatRange,
+    /// The room of the satellite that spoke, if a satellite did.
+    pub(crate) speaker_room: Option<String>,
+}
+
+impl HouseData {
+    pub(crate) fn house(&self, lang: Lang, now: u64) -> House<'_> {
+        House {
+            areas: &self.areas,
+            entities: &self.entities,
+            zones: &self.zones,
+            outdoor_entity: self.outdoor.as_deref(),
+            stale_after_min: self.stale_after_min,
+            range: self.range,
+            now,
+            lang,
+        }
+    }
+}
+
 impl Hub {
+    /// The live house, as the assistant plans against it; `client` names the satellite whose
+    /// room picks the player and the speakers, when it is one.
+    pub(crate) fn house_data(&self, client: Option<&str>) -> HouseData {
+        let (areas, entities, speaker_room) = {
+            let reg = self.read();
+            let speaker_room = client
+                .and_then(|c| c.strip_prefix("satellite:"))
+                .and_then(|sid| crate::sound::room_of(&reg, sid));
+            (area_views(&reg), entity_views(&reg), speaker_room)
+        };
+        let climate = self.climate_view().ok();
+        let zones = climate
+            .as_ref()
+            .map(|c| c.zones.clone())
+            .unwrap_or_default();
+        let (outdoor, stale_after_min) = climate
+            .map(|c| (c.house.outdoor_entity, c.house.stale_after_min))
+            .unwrap_or((None, 60));
+        let (min, max) = self.home_settings().assist_range();
+        HouseData {
+            areas,
+            entities,
+            zones,
+            outdoor,
+            stale_after_min,
+            range: HeatRange { min, max },
+            speaker_room,
+        }
+    }
+
     /// Answers one request from the assistant page: plans it, executes it unless simulated,
     /// and logs the turn.
     ///
     /// A turn from a `satellite:` client (speech input) may come from anyone in earshot, or
-    /// from a TV: a future security-sensitive intent (alarm, locks, garage or entrance doors,
-    /// covers that open the house) must refuse it unless that intent is enabled for voice.
+    /// from a TV: a plan that touches an alarm, a lock, a garage or an entrance door is refused
+    /// unless that intent is enabled for voice ([`voice_gate`]). Shutters and windows are not
+    /// part of this: voice moves them exactly like a typed sentence.
     pub async fn assist(self: &Arc<Self>, req: AssistRequest) -> Result<AssistTurn, HubError> {
         self.assist_at(req, clock::now()).await
     }
@@ -454,35 +533,14 @@ impl Hub {
             )));
         }
         // A satellite heard the sentence: its room picks the player and the speakers.
-        let (areas, entities, speaker_room) = {
-            let reg = self.read();
-            let speaker_room = client
-                .strip_prefix("satellite:")
-                .and_then(|sid| crate::sound::room_of(&reg, sid));
-            (area_views(&reg), entity_views(&reg), speaker_room)
-        };
-        let climate = self.climate_view().ok();
-        let zones = climate
-            .as_ref()
-            .map(|c| c.zones.clone())
-            .unwrap_or_default();
-        let (outdoor, stale_after_min) = climate
-            .map(|c| (c.house.outdoor_entity, c.house.stale_after_min))
-            .unwrap_or((None, 60));
-        let (min, max) = self.home_settings().assist_range();
         let lang = req.lang();
-        let house = House {
-            areas: &areas,
-            entities: &entities,
-            zones: &zones,
-            outdoor_entity: outdoor.as_deref(),
-            stale_after_min,
-            range: HeatRange { min, max },
-            now,
-            lang,
-        };
+        let data = self.house_data(Some(&client));
+        let speaker_room = data.speaker_room.clone();
+        let house = data.house(lang, now);
         let text = req.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
         let mut simulate = req.simulate;
+        let mut tapped_answer = req.reply.is_some();
+        let mut used_shortcut = None;
         let (said, plan) = match (&req.reply, text) {
             (Some(reply), _) => {
                 let (id, answer) = match reply {
@@ -527,18 +585,36 @@ impl Hub {
                 {
                     Some((pending, answer, asked_simulated)) => {
                         simulate |= asked_simulated;
+                        tapped_answer = true;
                         answered(&pending, answer, &house)
                     }
-                    None => plan_heard(text, &house, speaker_room.as_deref()),
+                    None => {
+                        let learned = self.assist_shortcuts();
+                        match shortcut::find(&learned, lang, text) {
+                            Some(s) => {
+                                used_shortcut = Some(ShortcutTrace {
+                                    phrase: s.phrase.clone(),
+                                    means: s.means.clone(),
+                                });
+                                plan_heard(&s.means, &house, speaker_room.as_deref())
+                            }
+                            None => plan_heard(text, &house, speaker_room.as_deref()),
+                        }
+                    }
                 };
                 (text.to_owned(), plan)
             }
             (None, None) => return Err(HubError::Rejected("text or reply is required".into())),
         };
+        // An answer is gated too: a question asked by voice resolves to the same plan.
+        let plan = gate_heard(&client, plan, &house);
         let turn = self
             .run_plan(plan, &client, said, simulate, &house, now)
             .await;
         let mut turn = turn;
+        turn.trace.lang = Some(lang);
+        turn.trace.tapped = tapped_answer;
+        turn.trace.shortcut = used_shortcut;
         turn.trace.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
         self.assist.turns().push(turn.clone());
         // The open pages show it as it happens, a turn heard by a satellite included.
@@ -827,6 +903,39 @@ mod tests {
             room: vec![],
             outdoor: true,
         }))
+    }
+
+    /// The fixture house's siren, turned on: what a future alarm intent would do.
+    fn siren_on() -> Plan {
+        Plan::Act {
+            actions: vec![Action::Switch {
+                entity: "switch_sirene".into(),
+                command: Command::TurnOn {
+                    brightness: None,
+                    color: None,
+                    effect: None,
+                },
+            }],
+            done: nidoo_assist::Done::Mute {
+                area: "garage".into(),
+                on: false,
+            },
+            trace: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_satellite_turn_goes_through_the_voice_gate() {
+        let f = nidoo_assist::fixture::house();
+        let refused = gate_heard("satellite:0123456789ab", siren_on(), &f.house());
+        assert!(
+            matches!(&refused, Plan::Answer { reply, .. } if reply.contains("voix")),
+            "{refused:?}"
+        );
+        // Typed on the web or sent over MCP: the gate is for voice only.
+        for client in ["0123456789abcdef", "mcp"] {
+            assert_eq!(gate_heard(client, siren_on(), &f.house()), siren_on());
+        }
     }
 
     #[test]

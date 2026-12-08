@@ -28,6 +28,8 @@ The key is the only field with a screen. The topics and limits keep these defaul
 
 Producers publish an alert (a v1 or legacy payload) on `nidoo/push/notification/<source>`; the hub normalises it, adds it to its history and sends it through FCM to every app install registered on `nidoo/push/tokens/<installId>`. Sends that fail for a transient reason are retried from memory every `retry_interval` seconds, up to `max_retries` times; a dead token is cleared on the broker. Parts of the hub that raise alerts themselves hand them to the same path in process, without the broker. Camera alerts from Frigate are one such part; see [Cameras (Frigate)](cameras.md).
 
+A v1 payload with the same `id` and `cancel: true` withdraws an alert: the app dismisses the notification and the history keeps the entry, marked resolved. Adding `remove: true` (which implies `cancel`) deletes the entry from the history as well, for an alert whose content no longer exists. The app receives it as a plain cancel.
+
 | Topic | Direction | Retained | Content |
 | --- | --- | --- | --- |
 | `nidoo/push/notification/<source>` | producer → hub | no | v1 or legacy payload |
