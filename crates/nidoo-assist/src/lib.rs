@@ -11,6 +11,7 @@ pub mod pending;
 pub mod plan;
 pub mod reply;
 pub mod room;
+pub mod shortcut;
 pub mod text;
 pub mod view;
 pub mod voice;

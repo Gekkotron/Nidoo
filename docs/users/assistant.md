@@ -1,7 +1,7 @@
 ---
 title: Assistant
 sidebar_position: 19
-description: Short French or English sentences typed on the Assistant page switch lights, open shutters, turn TVs and plugs on and off, send the robot vacuum to a room, control the music and the speakers' volume, set heating setpoints and read temperatures, with safety checks, a Simulation switch and a Wrong button.
+description: Short French or English sentences typed on the Assistant page switch lights, open shutters, turn TVs and plugs on and off, send the robot vacuum to a room, control the music and the speakers' volume, set heating setpoints and read temperatures, with safety checks, a Simulation switch, a Wrong button and learned shortcuts that map a phrase to a sentence.
 ---
 
 The **Assistant** understands short French or English sentences about the house and acts on them or answers, with a one-line reply. Open it from **Assistant** in the sidebar, or from the round button in the bottom-right corner of every page, which opens the conversation as a small chat panel over the page you are on.
@@ -141,9 +141,21 @@ Every reply names the room, what was done and the value, for example "Chambre L�
 
 The **Simulation** switch under the field plans and replies but sends nothing to the house; replies start with "Simulation :". It is the safe way to try phrasings. The page remembers it per browser.
 
-The panel next to the conversation, **How it understood**, shows the selected turn: the normalised words, the intent, the room and how it was found, the devices, the value and its arithmetic ("19 − 1 = 18 °C", or "mesure 18 > consigne 15,5 : 18 + 1 = 19 °C" when the reading was the start), the safety check, each action with its result, and the time taken. **Wrong** (« Faux » in French) marks a turn as wrongly understood, so it can be found in the log later; the turn then shows **Marked wrong**.
+The panel next to the conversation, **How it understood**, shows the selected turn: the normalised words, the intent, the room and how it was found, the devices, the value and its arithmetic ("19 − 1 = 18 °C", or "mesure 18 > consigne 15,5 : 18 + 1 = 19 °C" when the reading was the start), the safety check, each action with its result, and the time taken. **Wrong** (« Faux » in French) marks a turn as wrongly understood, so it can be found in the log later; the turn then shows **Marked wrong**. A typed or heard turn that was not understood, or that is marked Wrong, also shows **Teach** (« Apprendre ») to teach the assistant a phrase; see [Shortcuts](#shortcuts).
 
 With the history database, turns are kept 90 days: **Load older turns**, at the top of the conversation, shows the previous ones, back to where you last cleared it. Without it, the hub keeps the last 100 turns in memory and the page says history is not kept.
+
+## Shortcuts
+
+A shortcut is a phrase the assistant has learned. It stands for a sentence the assistant already understands, so « il fait sombre dans le salon » can mean « allume la lumière du salon ».
+
+**Teaching one.** On the Assistant page, open a turn that was not understood, or that you marked **Wrong**, and press **Teach** (« Apprendre »). Type the sentence it should mean in the **Means:** field (« Ça veut dire : »), then press **Teach**. If the assistant does not understand that sentence, the hub refuses it and the message shows under the field. On success the turn shows **Shortcut learned** (« Raccourci appris »). Teaching runs nothing: say the phrase again to use it. **Teach** is on the full Assistant page only, not in the floating panel, and not on answers you tapped or on Simulation turns. The shortcut takes the language of the turn it was taught from.
+
+**Managing them.** Open **Settings → Assistant → Shortcuts** (« Réglages → Assistant → Raccourcis »). There is one tab per language, French and English. Each row shows the phrase, the sentence it means and the date it was taught, with **Delete**, which asks for confirmation. **+ Add** takes a phrase, the sentence it means and **Teach**, with the same checks as on the Assistant page. Teaching the same phrase again replaces the old shortcut. The hub keeps at most 200.
+
+**Hearing one.** A shortcut matches the whole sentence, ignoring case, accents, punctuation and "?". Every other word counts, so a longer sentence that contains the phrase does not match, and a shortcut only matches in its own language. When it matches, the sentence it means runs exactly as if you had said it: its questions, confirmations, refusals and safety checks still apply, and a satellite's room still applies. A sentence that answers an open question is still an answer first. A shortcut is tried before the usual rules, so it overrides how the rules read that phrase. A shortcut never leads to another shortcut. The **How it understood** panel shows a **Shortcut** (« Raccourci ») row with the phrase and the sentence it stood for.
+
+The phone app and the satellites use the same shortcuts, since they send their text to the hub. They are stored on the message broker as a retained document, so they survive a restart of the hub and do not need the history database.
 
 ## Voice
 

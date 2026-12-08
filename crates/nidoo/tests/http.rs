@@ -2800,6 +2800,38 @@ async fn assist_overlong_client_is_422() {
 }
 
 #[tokio::test]
+async fn assist_shortcut_routes() {
+    let server = Server::start_with_flows().await;
+    let url = server.url("/api/v1/assist/shortcuts");
+    let body = json!({ "lang": "fr", "phrase": "il fait sombre", "means": "allume la led" });
+    let resp = server.client.put(&url).json(&body).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let taught: Value = resp.json().await.unwrap();
+    assert_eq!(taught["phrase"], "il fait sombre");
+    assert_eq!(taught["means"], "allume la led");
+    assert_eq!(taught["lang"], "fr");
+    let id = taught["id"].as_str().unwrap().to_owned();
+
+    let listed: Value = server
+        .get("/api/v1/assist/shortcuts")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["shortcuts"][0]["id"], id.as_str());
+
+    let bad = json!({ "lang": "fr", "phrase": "x", "means": "fais-moi un café" });
+    let resp = server.client.put(&url).json(&bad).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let one = format!("{url}/{id}");
+    let resp = server.client.delete(&one).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let resp = server.client.delete(&one).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn assist_turns_lists() {
     let server = Server::start().await;
     let posted: Value = post_assist(

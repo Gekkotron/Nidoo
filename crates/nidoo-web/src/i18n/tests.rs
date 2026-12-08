@@ -131,6 +131,7 @@ fn listed(k: Key) -> bool {
         | Key::NetworkPresence
         | Key::AssistantVoice
         | Key::AssistantListening
+        | Key::AssistantShortcuts
         | Key::Sound
         | Key::System
         | Key::Backup

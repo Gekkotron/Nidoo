@@ -74,6 +74,8 @@ pub enum HubError {
     UnknownAmbiance(String),
     #[error("unknown assistant turn `{0}`")]
     UnknownTurn(String),
+    #[error("unknown shortcut `{0}`")]
+    UnknownShortcut(String),
     /// The flow cannot be saved or run: it does not validate, or names something the house
     /// does not have.
     #[error("invalid flow: {0}")]
@@ -655,6 +657,10 @@ impl Hub {
         }
         if topic == crate::home::topic(&self.ui_prefix) {
             self.ingest_home(payload);
+            return Vec::new();
+        }
+        if topic == Self::shortcuts_topic(&self.ui_prefix) {
+            self.ingest_shortcuts(payload);
             return Vec::new();
         }
         if topic == crate::shutter_mark::marker_topic(&self.ui_prefix) {

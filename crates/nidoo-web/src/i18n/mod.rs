@@ -5,6 +5,7 @@ use leptos::prelude::*;
 mod alarm;
 mod ambiances;
 mod assist_settings;
+mod assist_shortcuts;
 mod assistant;
 mod backup;
 pub mod climate;
@@ -36,6 +37,7 @@ mod weather;
 pub use alarm::*;
 pub use ambiances::*;
 pub use assist_settings::*;
+pub use assist_shortcuts::*;
 pub use assistant::*;
 pub use backup::*;
 pub use dashboards::*;
@@ -261,6 +263,7 @@ pub enum Key {
     NetworkPresence,
     AssistantVoice,
     AssistantListening,
+    AssistantShortcuts,
     Sound,
     System,
     Backup,
@@ -414,6 +417,7 @@ impl Key {
         Key::NetworkPresence,
         Key::AssistantVoice,
         Key::AssistantListening,
+        Key::AssistantShortcuts,
         Key::Sound,
         Key::System,
         Key::Backup,
@@ -586,6 +590,7 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
         Key::NetworkPresence => ("Network presence", "Présence réseau"),
         Key::AssistantVoice => ("Voice", "Voix"),
         Key::AssistantListening => ("Listening", "Écoute"),
+        Key::AssistantShortcuts => ("Shortcuts", "Raccourcis"),
         Key::Sound => ("Sound", "Son"),
         Key::System => ("System", "Système"),
         Key::Backup => ("Backup", "Sauvegarde"),

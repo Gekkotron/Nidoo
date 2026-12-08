@@ -24,7 +24,7 @@ Spec: `docs/superpowers/specs/2026-11-02-assist-design.md`. Plan: `docs/superpow
 - [x] **P3** Speech out: Phonon (weights CC BY-NC: download, never bundle). Spec: `docs/superpowers/specs/2026-11-03-assist-tts-design.md`. The hub speaks on request; Assist does not speak its replies until the satellites exist.
 - [ ] **P3** Satellites: ESP32-S3 boards streaming 16 kHz audio over MQTT.
 - [ ] **P3** LLM fallback behind the same plan and safety layer, with tiny tools (the spike: 15/16 with three purpose-built tools, 0/3 with the raw MCP tools).
-- [ ] **P3** Learned shortcuts shared with the Android app; English sentences.
+- [x] **P3** Learned shortcuts shared with the Android app; English sentences. Spec: `docs/superpowers/specs/2026-12-07-assist-learned-shortcuts-design.md`. Shortcuts live on the hub, so the phone (which sends its text to the hub) shares them; English sentences had already shipped.
 - [ ] **P3** The floating button opens the conversation as a panel over the page instead of navigating.
 
 ## Sound (`nidoo-sound`): future ideas
