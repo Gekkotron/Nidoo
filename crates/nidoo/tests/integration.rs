@@ -12,6 +12,7 @@ mod backup_db;
 mod backup_ftp;
 mod backup_job;
 mod backup_restore;
+mod broker_http;
 mod climate_hub;
 mod config;
 mod dashboards;

@@ -166,4 +166,24 @@ impl SetupCtx {
         *held = next;
         Ok(())
     }
+
+    /// Saves a new broker password in `hub.json` and restarts the hub so it reconnects with it:
+    /// the write `PUT /setup/mqtt` makes, for a password the broker already accepts.
+    pub(crate) async fn write_mqtt_password(
+        self: &Arc<Self>,
+        password: &str,
+    ) -> std::io::Result<Written> {
+        let sections = self.sections.lock().await;
+        self.write_unless_restarting(
+            routes::RESTART_DELAY,
+            |f| {
+                if let Some(mqtt) = f.mqtt.as_mut() {
+                    mqtt.password = Some(password.to_owned());
+                }
+            },
+            |_, _| true,
+            |after| settings::check_boot(after, &sections),
+        )
+        .await
+    }
 }
