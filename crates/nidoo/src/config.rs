@@ -76,6 +76,10 @@ impl fmt::Debug for MqttConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TopicsConfig {
+    /// The Home Assistant discovery prefixes the hub subscribes to (`<prefix>/#`). The first
+    /// is also where the hub publishes its own discovery. A stored `["nidoo"]`, the default up
+    /// to v0.1.36, reads as [`DEFAULT_DISCOVERY_PREFIXES`].
+    #[serde(deserialize_with = "discovery_prefixes")]
     pub discovery_prefixes: Vec<String>,
     pub ui_prefix: String,
     pub z2m_base: String,
@@ -88,13 +92,35 @@ pub struct TopicsConfig {
 impl Default for TopicsConfig {
     fn default() -> Self {
         Self {
-            discovery_prefixes: vec!["nidoo".into()],
+            discovery_prefixes: default_discovery_prefixes(),
             ui_prefix: "nidoo/ui".into(),
             z2m_base: "zigbee2mqtt".into(),
             automation_prefix: "nidoo/automation".into(),
             flow_labels: "nidoo/flow_labels".into(),
         }
     }
+}
+
+/// The discovery prefixes a hub reads unless told otherwise: its own, then Home Assistant's,
+/// where Zigbee2MQTT and most bridges publish out of the box.
+pub const DEFAULT_DISCOVERY_PREFIXES: [&str; 2] = ["nidoo", "homeassistant"];
+
+/// The default up to v0.1.36. Every hub set up before then stores it, so it is read as
+/// [`DEFAULT_DISCOVERY_PREFIXES`]: those hubs pick up `homeassistant/` discovery on upgrade.
+const LEGACY_DISCOVERY_PREFIXES: [&str; 1] = ["nidoo"];
+
+fn default_discovery_prefixes() -> Vec<String> {
+    DEFAULT_DISCOVERY_PREFIXES.map(str::to_owned).to_vec()
+}
+
+/// `discovery_prefixes` as stored, with the legacy default upgraded.
+fn discovery_prefixes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let prefixes = Vec::<String>::deserialize(d)?;
+    Ok(if prefixes == LEGACY_DISCOVERY_PREFIXES {
+        default_discovery_prefixes()
+    } else {
+        prefixes
+    })
 }
 
 const ADVANCED: &str = "advanced";
@@ -128,9 +154,42 @@ fn first_or_ok(problems: Vec<ConfigProblem>) -> Result<(), String> {
 }
 
 impl TopicsConfig {
-    /// Checks `flow_labels`: a plain topic (no wildcard) outside the flow definitions' prefix.
+    /// Checks `discovery_prefixes`: at least one, each a plain topic (no wildcard, no
+    /// surrounding `/` or space) listed once; and `flow_labels`: a plain topic (no wildcard)
+    /// outside the flow definitions' prefix.
     pub fn problems(&self) -> Vec<ConfigProblem> {
         let mut out = Vec::new();
+        if self.discovery_prefixes.is_empty() {
+            out.push(problem(
+                ADVANCED,
+                "[topics] discovery_prefixes must list at least one prefix",
+            ));
+        }
+        for (i, prefix) in self.discovery_prefixes.iter().enumerate() {
+            if prefix.is_empty() {
+                out.push(problem(
+                    ADVANCED,
+                    "[topics] a discovery prefix must not be empty",
+                ));
+            } else if prefix.contains(['+', '#'])
+                || prefix.trim() != prefix
+                || prefix.starts_with('/')
+                || prefix.ends_with('/')
+            {
+                out.push(problem(
+                    ADVANCED,
+                    format!(
+                        "[topics] discovery prefix `{prefix}` must be a plain topic: no `+`, `#`, \
+                         space or `/` at either end"
+                    ),
+                ));
+            } else if self.discovery_prefixes[..i].contains(prefix) {
+                out.push(problem(
+                    ADVANCED,
+                    format!("[topics] discovery prefix `{prefix}` is listed twice"),
+                ));
+            }
+        }
         let topic = self.flow_labels.trim();
         if topic.trim_matches('/').is_empty() {
             out.push(problem(ADVANCED, "[topics] flow_labels must not be empty"));

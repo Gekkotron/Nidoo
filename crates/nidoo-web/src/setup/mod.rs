@@ -2,6 +2,7 @@
 
 pub mod connection;
 pub mod devices;
+pub mod discovery;
 pub mod done;
 pub mod repair;
 pub mod restore;
