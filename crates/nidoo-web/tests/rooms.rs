@@ -18,6 +18,10 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
 
+#[path = "support/fetch_stub.rs"]
+mod fetch_stub;
+use fetch_stub::FetchStub;
+
 fn entity(id: &str, name: &str, kind: Kind, area: &str) -> EntityView {
     EntityView {
         id: id.into(),
@@ -303,7 +307,109 @@ async fn sidebar_lists_rooms_with_counts() {
         let count = link.query_selector(".sidebar__count").unwrap().unwrap();
         assert_eq!(count.text_content().as_deref(), Some("1"));
     }
-    assert_eq!(rooms.query_selector_all("a").unwrap().length(), 2);
+    // c has no entity at all: a room still empty is listed, so a room just made shows.
+    let empty = rooms
+        .query_selector("a[href=\"/rooms/c\"] .sidebar__count")
+        .unwrap()
+        .expect("the empty room");
+    assert_eq!(empty.text_content().as_deref(), Some("0"));
+    assert_eq!(rooms.query_selector_all("a").unwrap().length(), 3);
+}
+
+/// Types `name` into the open "New room" field and submits its form.
+async fn add_room(host: &web_sys::Element, name: &str) {
+    let open: web_sys::HtmlElement = host
+        .query_selector(".sidebar__new-room")
+        .unwrap()
+        .expect("the New room button")
+        .unchecked_into();
+    open.click();
+    tick().await;
+    let field: web_sys::HtmlInputElement = host
+        .query_selector(".new-room__field")
+        .unwrap()
+        .expect("the room name field")
+        .unchecked_into();
+    field.set_value(name);
+    field
+        .dispatch_event(&web_sys::Event::new("input").unwrap())
+        .unwrap();
+    let submit: web_sys::HtmlElement = host
+        .query_selector(".new-room__add")
+        .unwrap()
+        .expect("the Add button")
+        .unchecked_into();
+    submit.click();
+    for _ in 0..6 {
+        gloo_timers::future::TimeoutFuture::new(15).await;
+        tick().await;
+    }
+}
+
+#[wasm_bindgen_test]
+async fn new_room_from_the_sidebar_is_listed_and_opened() {
+    let stub = FetchStub::install();
+    let made = AreaView {
+        entity_count: 0,
+        primary_count: 0,
+        name: "Attic".into(),
+        ..area("attic", 0)
+    };
+    stub.reply(
+        "POST",
+        "/api/v1/areas",
+        201,
+        &serde_json::to_string(&made).unwrap(),
+    );
+    let m = mount("/dashboards/house").await;
+    add_room(&m.host, "  Attic ").await;
+    let post = stub
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST" && r.url == "/api/v1/areas")
+        .expect("the room was declared");
+    assert_eq!(post.body, r#"{"name":"Attic"}"#);
+    let link = m
+        .host
+        .query_selector(".sidebar__rooms a[href=\"/rooms/attic\"]")
+        .unwrap()
+        .expect("the new room in the sidebar");
+    assert_eq!(link.get_attribute("aria-current").as_deref(), Some("page"));
+    assert_eq!(
+        web_sys::window().unwrap().location().pathname().unwrap(),
+        "/rooms/attic"
+    );
+    assert!(m.host.query_selector(".new-room").unwrap().is_none());
+}
+
+#[wasm_bindgen_test]
+async fn new_room_refused_by_the_hub_says_why_and_stays_open() {
+    let stub = FetchStub::install();
+    stub.reply(
+        "POST",
+        "/api/v1/areas",
+        422,
+        r#"{"error":"a room named `Room a` already exists"}"#,
+    );
+    let m = mount("/dashboards/house").await;
+    add_room(&m.host, "Room a").await;
+    assert_eq!(
+        texts(&m.host, ".new-room__problem"),
+        ["a room named `Room a` already exists"]
+    );
+    assert!(m.host.query_selector(".new-room__field").unwrap().is_some());
+}
+
+#[wasm_bindgen_test]
+async fn new_room_with_a_blank_name_asks_for_one_and_sends_nothing() {
+    let stub = FetchStub::install();
+    let m = mount("/dashboards/house").await;
+    add_room(&m.host, "   ").await;
+    assert_eq!(
+        texts(&m.host, ".new-room__problem"),
+        ["A room needs a name"]
+    );
+    assert!(stub.requests().iter().all(|r| r.method != "POST"));
 }
 
 #[wasm_bindgen_test]

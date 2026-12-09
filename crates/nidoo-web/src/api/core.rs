@@ -325,6 +325,13 @@ pub async fn rename_area(id: &str, name: &str) -> Result<Vec<nidoo_api::AreaView
     read_json(response).await
 }
 
+/// Declares a room named `name`; the hub answers with it (its id made from the name).
+pub async fn create_area(name: &str) -> Result<nidoo_api::AreaView, ApiError> {
+    let body = serde_json::json!({ "name": name });
+    let response = check(Request::post("/api/v1/areas").json(&body), None).await?;
+    read_json(response).await
+}
+
 /// The body of a room-group edit: absent fields are left out, `Some(None)` clears the name.
 // Reserved: a full area editor is not built yet, so nothing calls this.
 pub async fn set_areas(doc: AreasDocument) -> Result<Vec<nidoo_api::AreaView>, ApiError> {
