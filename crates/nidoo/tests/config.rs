@@ -1,7 +1,7 @@
 #![allow(clippy::result_large_err)] // figment::Jail closures return figment::Error
 
 use figment::Jail;
-use nidoo::config::Config;
+use nidoo::config::{Config, TopicsConfig};
 
 #[test]
 fn defaults_match_spec() {
@@ -11,7 +11,7 @@ fn defaults_match_spec() {
         assert_eq!(cfg.mqtt.client_id, "nidoo");
         assert!(!cfg.mqtt.send_ha_birth);
         assert_eq!(cfg.mqtt.ha_status_topic, "homeassistant/status");
-        assert_eq!(cfg.topics.discovery_prefixes, vec!["nidoo".to_string()]);
+        assert_eq!(cfg.topics.discovery_prefixes, ["nidoo", "homeassistant"]);
         assert_eq!(cfg.topics.ui_prefix, "nidoo/ui");
         assert_eq!(cfg.topics.z2m_base, "zigbee2mqtt");
         assert_eq!(cfg.topics.automation_prefix, "nidoo/automation");
@@ -76,6 +76,63 @@ fn env_list_and_explicit_path() {
         );
         Ok(())
     });
+}
+
+/// Every hub set up up to v0.1.36 stores `["nidoo"]`, the default then: it reads as the new
+/// default, so Zigbee2MQTT's `homeassistant/` discovery shows up after the upgrade.
+#[test]
+fn the_old_default_discovery_prefix_reads_as_both() {
+    Jail::expect_with(|jail| {
+        jail.create_file("nidoo.toml", "[topics]\ndiscovery_prefixes = [\"nidoo\"]\n")?;
+        let cfg = Config::load(None)?;
+        assert_eq!(cfg.topics.discovery_prefixes, ["nidoo", "homeassistant"]);
+        Ok(())
+    });
+    // The stored `advanced` row goes through the same field.
+    let topics: TopicsConfig =
+        serde_json::from_value(serde_json::json!({"discovery_prefixes": ["nidoo"]})).unwrap();
+    assert_eq!(topics.discovery_prefixes, ["nidoo", "homeassistant"]);
+}
+
+#[test]
+fn other_discovery_prefix_lists_stay_as_written() {
+    for list in [
+        vec!["homeassistant"],
+        vec!["homeassistant", "nidoo"],
+        vec!["nidoo", "homeassistant"],
+        vec!["nidoo", "tasmota/discovery"],
+    ] {
+        let topics: TopicsConfig =
+            serde_json::from_value(serde_json::json!({"discovery_prefixes": list})).unwrap();
+        assert_eq!(topics.discovery_prefixes, list);
+    }
+    let topics: TopicsConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(topics.discovery_prefixes, ["nidoo", "homeassistant"]);
+}
+
+#[test]
+fn discovery_prefixes_must_be_plain_distinct_topics() {
+    let with = |list: &[&str]| TopicsConfig {
+        discovery_prefixes: list.iter().map(|p| (*p).to_owned()).collect(),
+        ..TopicsConfig::default()
+    };
+    assert!(TopicsConfig::default().problems().is_empty());
+    assert!(with(&["ha", "tasmota/discovery"]).problems().is_empty());
+    for bad in [
+        &[][..],
+        &[""],
+        &["nidoo", "home/#"],
+        &["home+"],
+        &[" nidoo"],
+        &["nidoo/"],
+        &["/nidoo"],
+        &["nidoo", "nidoo"],
+    ] {
+        let problems = with(bad).problems();
+        assert_eq!(problems.len(), 1, "{bad:?}: {problems:?}");
+        assert_eq!(problems[0].section, "advanced");
+        assert!(problems[0].message.contains("discovery"), "{problems:?}");
+    }
 }
 
 #[test]

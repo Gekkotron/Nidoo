@@ -33,6 +33,7 @@ use crate::screens::speech_input::AssistListeningPage;
 use crate::screens::system_settings::{self, SystemSettingsPage};
 use crate::screens::wake_up_settings::WakeUpSettingsPage;
 use crate::setup::connection::{DatabaseForm, MqttForm};
+use crate::setup::discovery::DiscoveryForm;
 use crate::setup::services::basic::WeatherForm;
 use crate::setup::services::keys::{FrigateForm, HomeAssistantForm, PushForm, SolcastForm};
 use crate::setup::welcome::LocationForm;
@@ -982,8 +983,8 @@ fn AppearancePage() -> impl IntoView {
     }
 }
 
-/// The Zigbee2MQTT sub-page: the bridge, the firmware updates waiting, the counts and the way
-/// to the devices list.
+/// The Zigbee2MQTT sub-page: the bridge, the discovery prefixes, the firmware updates waiting,
+/// the counts and the way to the devices list.
 #[component]
 pub fn ZigbeePage() -> impl IntoView {
     let house = expect_context::<House>();
@@ -1022,6 +1023,10 @@ pub fn ZigbeePage() -> impl IntoView {
                 </div>
             </dl>
         </Panel>
+        <section class="sheet__panel">
+            <h2 class="sheet__heading">{move || setup_text(lang(), SetupText::DiscoveryTitle)}</h2>
+            <DiscoveryForm applying_target="/settings/zigbee2mqtt".to_owned() />
+        </section>
         <Panel title=T::UpdatesAvailable>
             {move || {
                 let pending = house.devices.with(|ds| pending_updates(ds));

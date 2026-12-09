@@ -92,6 +92,34 @@ impl Device {
     }
 }
 
+/// Zigbee2MQTT's default discovery topic.
+const Z2M_DEFAULT_DISCOVERY: &str = "homeassistant";
+
+/// The discovery topic a `bridge/info` `config` names, `None` when its discovery is off. 2.x
+/// writes `homeassistant: {enabled, discovery_topic}`; 1.x writes `homeassistant: true` and
+/// `advanced.homeassistant_discovery_topic`.
+fn discovery_topic(config: &Value) -> Option<String> {
+    let named = |topic: Option<&Value>| {
+        topic
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(Z2M_DEFAULT_DISCOVERY)
+            .to_owned()
+    };
+    match config.get("homeassistant")? {
+        Value::Bool(true) => Some(named(
+            config
+                .get("advanced")
+                .and_then(|a| a.get("homeassistant_discovery_topic")),
+        )),
+        ha @ Value::Object(_) if ha.get("enabled").and_then(Value::as_bool) == Some(true) => {
+            Some(named(ha.get("discovery_topic")))
+        }
+        _ => None,
+    }
+}
+
 /// Zigbee2MQTT bridge status.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BridgeInfo {
@@ -100,6 +128,10 @@ pub struct BridgeInfo {
     pub coordinator: Option<String>,
     pub permit_join: bool,
     pub state: Availability,
+    /// Where Zigbee2MQTT publishes its Home Assistant discovery; `None` while its discovery is
+    /// off or `bridge/info` has not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery_topic: Option<String>,
 }
 
 impl BridgeInfo {
@@ -121,6 +153,9 @@ impl BridgeInfo {
         }
         if let Some(permit_join) = info.get("permit_join").and_then(Value::as_bool) {
             self.permit_join = permit_join;
+        }
+        if let Some(config) = info.get("config") {
+            self.discovery_topic = discovery_topic(config);
         }
     }
 
