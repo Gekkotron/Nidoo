@@ -2100,6 +2100,61 @@ async fn ha_test_counts_the_entities_or_reports_a_bad_token() {
     );
 }
 
+#[tokio::test]
+async fn ha_test_without_a_token_is_a_failed_test() {
+    let s = serve_settings(Mode::Run, located(), Sections::default(), None, None).await;
+    // The switch on, as the page sends it, and no token yet.
+    let (code, body) = s
+        .post(
+            "/test/homeassistant",
+            json!({"enabled": true, "url": "http://192.0.2.7:8123"}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"ok": false, "message": "Enter the Home Assistant address and token",
+               "detail": null})
+    );
+}
+
+#[tokio::test]
+async fn ha_bridge_under_home_assistants_own_prefix_is_refused() {
+    let clash = "The Home Assistant bridge cannot publish under the homeassistant discovery \
+                 prefix: Home Assistant would show every entity twice. Put nidoo first in the \
+                 discovery prefixes";
+    // Turning the bridge on while `homeassistant` comes first.
+    let mut first = Sections::default();
+    first.advanced.topics.discovery_prefixes = vec!["homeassistant".into(), "nidoo".into()];
+    let s = serve_settings(Mode::Run, located(), first, Some(DEAD_DB), None).await;
+    let (code, reply) = s
+        .sput(
+            "/homeassistant",
+            json!({"enabled": true, "url": "http://192.0.2.7:8123", "token": "t"}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    assert_eq!(reply["error"], clash);
+    // Putting `homeassistant` first while the bridge is on.
+    let s = serve_settings(Mode::Run, located(), ha_sections(), Some(DEAD_DB), None).await;
+    let (code, reply) = s
+        .sput(
+            "/advanced",
+            json!({"topics": {"discovery_prefixes": ["homeassistant", "nidoo"]}}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    assert_eq!(reply["error"], clash);
+    // The default order (nidoo first) passes the check and reaches the dead database.
+    let (code, _) = s
+        .sput(
+            "/advanced",
+            json!({"topics": {"discovery_prefixes": ["nidoo", "homeassistant"]}}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+}
+
 // ---- the connection tests' rate limit ---------------------------------------------------
 
 /// Sends a test to a closed port and returns the status and `Retry-After`.
