@@ -46,8 +46,8 @@ pub fn speech_input_text(lang: Lang, k: SpeechInputText) -> &'static str {
             "Ce hub a été construit sans l’écoute vocale.",
         ),
         NotInstalled => (
-            "Recognition model not installed: about 490 MB to download, 670 MB on disk.",
-            "Modèle de reconnaissance non installé : environ 490 Mo à télécharger, 670 Mo sur le disque.",
+            "Recognition model not installed: about 670 MB to download.",
+            "Modèle de reconnaissance non installé : environ 670 Mo à télécharger.",
         ),
         Download => ("Download", "Télécharger"),
         Cancel => ("Cancel", "Annuler"),

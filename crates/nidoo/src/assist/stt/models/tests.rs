@@ -50,24 +50,6 @@ fn sha(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// A `.tar.bz2` holding `top/<name>` for each member, plus an extra file.
-fn archive(top: &str, members: &[(&str, &[u8])]) -> Vec<u8> {
-    let enc = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
-    let mut tar = tar::Builder::new(enc);
-    let mut add = |path: String, body: &[u8]| {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(body.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        tar.append_data(&mut header, path, body).unwrap();
-    };
-    for (name, body) in members {
-        add(format!("{top}/{name}"), body);
-    }
-    add(format!("{top}/test_wavs/en.wav"), b"not kept");
-    tar.into_inner().unwrap().finish().unwrap()
-}
-
 fn file(name: &str, body: &[u8]) -> PinnedFile {
     PinnedFile {
         name: name.into(),
@@ -77,21 +59,47 @@ fn file(name: &str, body: &[u8]) -> PinnedFile {
 }
 
 fn pinned(base: &str) -> Vec<Pinned> {
+    let at = |place: Place, name: &str, body: &[u8]| Pinned {
+        url: format!("{base}/{name}"),
+        place,
+        file: file(name, body),
+    };
     vec![
-        Pinned {
-            url: format!("{base}/model.tar.bz2"),
-            top: Some("model-v1".into()),
-            files: vec![
-                file("encoder.int8.onnx", b"enc"),
-                file("tokens.txt", b"tok"),
-            ],
-        },
-        Pinned {
-            url: format!("{base}/silero_vad.onnx"),
-            top: None,
-            files: vec![file("silero_vad.onnx", b"vad")],
-        },
+        at(Place::Model, "encoder.int8.onnx", b"enc"),
+        at(Place::Model, "tokens.txt", b"tok"),
+        at(Place::Vad, "silero_vad.onnx", b"vad"),
     ]
+}
+
+/// Everything `pinned` asks for, as served.
+fn good() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("/encoder.int8.onnx", b"enc".to_vec()),
+        ("/tokens.txt", b"tok".to_vec()),
+        ("/silero_vad.onnx", b"vad".to_vec()),
+    ]
+}
+
+/// `good`, with `path` served as `body` instead (or not at all, for `None`).
+fn with(path: &str, body: Option<&[u8]>) -> Vec<(&'static str, Vec<u8>)> {
+    good()
+        .into_iter()
+        .filter_map(|(p, b)| match p == path {
+            true => body.map(|b| (p, b.to_vec())),
+            false => Some((p, b)),
+        })
+        .collect()
+}
+
+/// Runs a download of `pinned` from `files` into `dir`, to its end.
+async fn download(dir: &Path, files: Vec<(&'static str, Vec<u8>)>) -> DownloadView {
+    let (base, _) = serve(files).await;
+    let models = SttModels::with_free(plenty);
+    let (model_dir, vad) = layout(dir);
+    models
+        .start(dir, model_dir, vad, pinned(&base), || {})
+        .unwrap();
+    wait_done(&models).await
 }
 
 fn plenty(_: &Path) -> Option<u64> {
@@ -119,16 +127,8 @@ fn layout(dir: &Path) -> (PathBuf, PathBuf) {
 }
 
 #[tokio::test]
-async fn download_keeps_only_listed_members() {
-    let body = archive(
-        "model-v1",
-        &[("encoder.int8.onnx", b"enc"), ("tokens.txt", b"tok")],
-    );
-    let (base, _) = serve(vec![
-        ("/model.tar.bz2", body),
-        ("/silero_vad.onnx", b"vad".to_vec()),
-    ])
-    .await;
+async fn download_installs_every_file() {
+    let (base, _) = serve(good()).await;
     let dir = tempfile::tempdir().unwrap();
     let models = SttModels::with_free(plenty);
     let done = Arc::new(AtomicUsize::new(0));
@@ -147,43 +147,67 @@ async fn download_keeps_only_listed_members() {
         .unwrap();
     let view = wait_done(&models).await;
     assert_eq!(view.state, JobState::Done, "{view:?}");
+    assert_eq!((view.done, view.total), (9, 9), "{view:?}");
     assert_eq!(
         std::fs::read(model_dir.join("encoder.int8.onnx")).unwrap(),
         b"enc"
     );
     assert_eq!(std::fs::read(model_dir.join("tokens.txt")).unwrap(), b"tok");
-    assert!(!model_dir.join("test_wavs").exists());
     assert_eq!(std::fs::read(&vad).unwrap(), b"vad");
     assert_eq!(done.load(Ordering::SeqCst), 1);
     let left: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(left.len(), 2, "no part file or staging left: {left:?}");
+    assert_eq!(left.len(), 2, "no staging left: {left:?}");
+}
+
+#[tokio::test]
+async fn download_replaces_an_old_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (model_dir, _) = layout(dir.path());
+    std::fs::create_dir_all(&model_dir).unwrap();
+    std::fs::write(model_dir.join("stale.onnx"), b"old").unwrap();
+    let view = download(dir.path(), good()).await;
+    assert_eq!(view.state, JobState::Done, "{view:?}");
+    assert!(!model_dir.join("stale.onnx").exists());
+    assert!(model_dir.join("tokens.txt").is_file());
 }
 
 #[tokio::test]
 async fn wrong_hash_fails_and_leaves_nothing() {
-    let body = archive(
-        "model-v1",
-        &[("encoder.int8.onnx", b"ENC"), ("tokens.txt", b"tok")],
-    );
-    let (base, _) = serve(vec![
-        ("/model.tar.bz2", body),
-        ("/silero_vad.onnx", b"vad".to_vec()),
-    ])
-    .await;
     let dir = tempfile::tempdir().unwrap();
-    let models = SttModels::with_free(plenty);
-    let (model_dir, vad) = layout(dir.path());
-    models
-        .start(dir.path(), model_dir.clone(), vad, pinned(&base), || {})
-        .unwrap();
-    let view = wait_done(&models).await;
+    let view = download(dir.path(), with("/encoder.int8.onnx", Some(b"ENC"))).await;
     assert_eq!(view.state, JobState::Failed);
     assert!(view.error.unwrap().contains("encoder.int8.onnx"));
-    assert!(!model_dir.exists());
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_bigger_file_is_cut_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let view = download(dir.path(), with("/tokens.txt", Some(b"tokens!"))).await;
+    assert_eq!(view.state, JobState::Failed);
+    assert!(view.error.unwrap().contains("bigger than expected"));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_late_failure_installs_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (model_dir, _) = layout(dir.path());
+    std::fs::create_dir_all(&model_dir).unwrap();
+    std::fs::write(model_dir.join("tokens.txt"), b"old").unwrap();
+    let view = download(dir.path(), with("/silero_vad.onnx", None)).await;
+    assert_eq!(view.state, JobState::Failed);
+    assert!(view.error.unwrap().contains("silero_vad.onnx"));
+    assert_eq!(std::fs::read(model_dir.join("tokens.txt")).unwrap(), b"old");
+    assert!(!model_dir.join("encoder.int8.onnx").exists());
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(left, ["model"], "no staging left");
 }
 
 #[tokio::test]
@@ -202,7 +226,7 @@ async fn not_enough_space_is_refused_before_any_byte() {
 }
 
 #[tokio::test]
-async fn cancel_removes_the_part_file() {
+async fn cancel_removes_the_staging_folder() {
     // A server that sends the headers and a few bytes, then nothing.
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -212,7 +236,7 @@ async fn cancel_removes_the_part_file() {
         let mut buf = [0u8; 1024];
         let _ = sock.read(&mut buf).await;
         let _ = sock
-            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000000\r\n\r\nBZh9")
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000000\r\n\r\nen")
             .await;
         tokio::time::sleep(Duration::from_secs(30)).await;
     });
@@ -247,12 +271,8 @@ async fn cancel_removes_the_part_file() {
 #[test]
 fn the_pinned_models_are_the_spec_ones() {
     let all = pinned_models();
-    assert_eq!(all.len(), 2);
-    assert_eq!(
-        all[0].url,
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"
-    );
-    let names: Vec<&str> = all[0].files.iter().map(|f| f.name.as_str()).collect();
+    let model: Vec<&Pinned> = all.iter().filter(|p| p.place == Place::Model).collect();
+    let names: Vec<&str> = model.iter().map(|p| p.file.name.as_str()).collect();
     assert_eq!(
         names,
         [
@@ -262,8 +282,24 @@ fn the_pinned_models_are_the_spec_ones() {
             "tokens.txt"
         ]
     );
+    // One commit of the Hugging Face mirror: an address whose bytes can never change.
+    for p in &model {
+        assert_eq!(
+            p.url,
+            format!(
+                "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/{}",
+                p.file.name
+            )
+        );
+    }
     assert_eq!(
-        all[1].files[0].sha256,
+        model[2].file.sha256,
+        "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3"
+    );
+    let vad: Vec<&Pinned> = all.iter().filter(|p| p.place == Place::Vad).collect();
+    assert_eq!(vad.len(), 1);
+    assert_eq!(
+        vad[0].file.sha256,
         "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
     );
 }

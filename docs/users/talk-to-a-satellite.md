@@ -31,7 +31,7 @@ A Mac can listen too: see [A Mac as a satellite](mac-satellite.md).
    still acts, and the answer stays in the history.
 2. **The model.** In Settings → Assistant → **Listening**, press
    **Download**. The hub fetches the recognition model (Parakeet, about
-   490 MB, 670 MB on disk) and an end-of-phrase detector, checks every file,
+   670 MB) and an end-of-phrase detector, checks every file,
    and loads them (about 1 GB of memory, a couple of seconds).
 3. **The key.** Press **Create key** and copy the line it shows
    (`voice_key: "…"`) into the satellite's `secrets.yaml`, then flash the

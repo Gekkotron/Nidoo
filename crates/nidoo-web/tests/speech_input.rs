@@ -103,7 +103,7 @@ async fn not_installed_offers_the_download_with_its_size() {
     let m = mount();
     settle().await;
     assert!(
-        text(&m.host).contains("about 490 MB to download"),
+        text(&m.host).contains("about 670 MB to download"),
         "{}",
         text(&m.host)
     );

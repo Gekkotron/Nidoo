@@ -25,7 +25,9 @@ the house asks something back they just answer, without the wake word again.
   word. Music via Sendspin kept working.
 - Listener: Rust, `sherpa-onnx` crate 2.0.1 (static prebuilt libs fetched by
   its build script), **Parakeet TDT 0.6B v3 int8** (NeMo transducer, CC-BY-4.0,
-  ~490 MB archive from the sherpa-onnx `asr-models` release) and **Silero VAD**
+  ~490 MB archive from the sherpa-onnx `asr-models` release; since T-443 the
+  same files come from Hugging Face commit `2bda32ec`, because that archive was
+  re-uploaded with other bytes on 2026-11-07) and **Silero VAD**
   to find the end of the phrase.
 - Owner's voice, 3/3: wake word detected (0.91–0.93), « Allume la lumière du
   salon. » transcribed exactly, the assistant acted.
