@@ -43,8 +43,8 @@ use dashboards::{
     delete_dashboard, get_dashboard, list_dashboards, put_dashboard, reorder_dashboards,
 };
 use entities::{
-    alert_action, alerts, clear_override, command, delete_virtual, entity_picture, ignored,
-    push_status, put_virtual, rename_area, set_areas, set_override, snapshot,
+    alert_action, alerts, clear_override, command, create_area, delete_virtual, entity_picture,
+    ignored, push_status, put_virtual, rename_area, set_areas, set_override, snapshot,
 };
 use flows::{
     delete_flow, edit_flow_labels, flow_labels, flows, flows_config, get_flow, put_flow, run_flow,
@@ -91,7 +91,7 @@ fn short_routes() -> Router<Arc<Hub>> {
             patch(set_override).delete(clear_override),
         )
         .route("/entities/{id}/picture", get(entity_picture))
-        .route("/areas", put(set_areas))
+        .route("/areas", put(set_areas).post(create_area))
         .route("/areas/{id}", patch(rename_area))
         .route("/ignored", get(ignored))
         .route("/alerts", get(alerts))

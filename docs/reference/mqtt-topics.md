@@ -8,7 +8,7 @@ The table lists every topic the hub reads or writes, with its default prefix. "I
 
 | Topic | Direction | Retained | Payload | Moved by | Backed up |
 | --- | --- | --- | --- | --- | --- |
-| `<discovery prefix>/<component>/[<node_id>/]<object_id>/config`, default `nidoo/…` | in | yes (by the publisher) | Home Assistant discovery JSON; an empty payload removes the entity | `[topics] discovery_prefixes` | — |
+| `<discovery prefix>/<component>/[<node_id>/]<object_id>/config`, default `nidoo/…` and `homeassistant/…` | in | yes (by the publisher) | Home Assistant discovery JSON; an empty payload removes the entity | `[topics] discovery_prefixes` | — |
 | Device state topics named by the discovery configs | in | by the device | Device state; subscribed on demand | discovery | — |
 | Device command topics named by the discovery configs | out | only when the config says `"retain": true` | The device's command payload | discovery | — |
 | `<z2m_base>/bridge/devices`, `/info`, `/state` | in | yes (by Zigbee2MQTT) | Zigbee2MQTT device list, bridge info and state | `[topics] z2m_base` | — |

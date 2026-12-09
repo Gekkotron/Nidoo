@@ -67,6 +67,7 @@ fn snapshot(ids: &[&str]) -> Snapshot {
             coordinator: None,
             permit_join: true,
             state: Availability::Online,
+            discovery_topic: None,
         },
         areas: vec![area("salon")],
         devices: vec![device("d1")],
@@ -149,6 +150,7 @@ fn bridge_changed_updates_bridge_only() {
         coordinator: Some("c".into()),
         permit_join: false,
         state: Availability::Offline,
+        discovery_topic: Some("homeassistant".into()),
     };
     s.apply(WsEvent::BridgeChanged(bridge.clone()));
     assert_eq!(s.bridge, bridge);

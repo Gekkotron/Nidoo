@@ -108,12 +108,19 @@ impl FakePlayer {
     }
 
     fn hello(buffer_capacity: u32) -> Value {
+        Self::hello_with_formats(
+            buffer_capacity,
+            json!([{"codec":"pcm","channels":2,"sample_rate":48000,"bit_depth":16}]),
+        )
+    }
+
+    fn hello_with_formats(buffer_capacity: u32, formats: Value) -> Value {
         json!({"type":"client/hello","payload":{
             "name":"Test satellite",
             "device_info":{"product_name":"XIAO","manufacturer":"Seeed"},
             "supported_roles":["player@v1"],
             "player@v1_support":{
-                "supported_formats":[{"codec":"pcm","channels":2,"sample_rate":48000,"bit_depth":16}],
+                "supported_formats":formats,
                 "buffer_capacity":buffer_capacity
             },
             "supported_pair_methods":{"pairing_psk":{}},
@@ -268,8 +275,13 @@ async fn start() -> (Harness, FakePlayer) {
 
 /// Hello, `Connected`, activation for playback and the first `client/state`.
 async fn start_ready(buffer_capacity: u32, commands: &[&str]) -> (Harness, FakePlayer) {
+    start_ready_with(FakePlayer::hello(buffer_capacity), commands).await
+}
+
+/// [`start_ready`] with a given `client/hello`.
+async fn start_ready_with(hello: Value, commands: &[&str]) -> (Harness, FakePlayer) {
     let (mut h, mut p) = start().await;
-    p.send_json(FakePlayer::hello(buffer_capacity)).await;
+    p.send_json(hello).await;
     assert!(matches!(h.event().await, PlayerEvent::Connected(_)));
     h.cmds
         .send(PlayerCmd::Activate { playback: true })
@@ -455,6 +467,155 @@ async fn buffer_capacity_is_respected() {
     };
     assert_eq!(i64::from_be_bytes(b[0..8].try_into().unwrap()), 1_060_000);
     p.expect_quiet().await;
+}
+
+/// The formats ESPHome's sendspin component lists by default at 48 kHz, 16 bit.
+fn esphome_formats() -> Value {
+    let f = |codec: &str, channels: u8| json!({"codec":codec,"channels":channels,"sample_rate":48000,"bit_depth":16});
+    json!([
+        f("flac", 2),
+        f("flac", 1),
+        f("opus", 2),
+        f("opus", 1),
+        f("pcm", 2),
+        f("pcm", 1)
+    ])
+}
+
+/// A 20 ms stereo chunk of a tone, s16le.
+fn tone_chunk(start: usize) -> Vec<u8> {
+    let mut pcm = Vec::with_capacity(3840);
+    for i in start..start + 960 {
+        let v = ((i as f64 / 48_000.0 * 440.0 * std::f64::consts::TAU).sin() * 10_000.0) as i16;
+        pcm.extend_from_slice(&v.to_le_bytes());
+        pcm.extend_from_slice(&(v / 2).to_le_bytes());
+    }
+    pcm
+}
+
+#[tokio::test]
+async fn flac_first_player_gets_flac_that_decodes_to_the_pcm() {
+    let (h, mut p) = start_ready_with(
+        FakePlayer::hello_with_formats(400_000, esphome_formats()),
+        &[],
+    )
+    .await;
+    h.cmds
+        .send(PlayerCmd::StreamStart(PCM_48K_STEREO_16))
+        .await
+        .unwrap();
+    let s = p.recv_json().await;
+    assert_eq!(s["type"], "stream/start");
+    let player = &s["payload"]["player"];
+    assert_eq!(player["codec"], "flac");
+    assert_eq!(
+        (
+            &player["sample_rate"],
+            &player["channels"],
+            &player["bit_depth"]
+        ),
+        (&json!(48000), &json!(2), &json!(16))
+    );
+    let header = base64::engine::general_purpose::STANDARD
+        .decode(player["codec_header"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(&header[..8], b"fLaC\x80\x00\x00\x22");
+    assert_eq!(header.len(), 42);
+
+    let mut pcm = Vec::new();
+    for i in 0..4 {
+        let chunk = tone_chunk(i * 960);
+        pcm.extend_from_slice(&chunk);
+        h.cmds
+            .send(PlayerCmd::Audio {
+                timestamp_us: 1_000_000 + i as i64 * 20_000,
+                data: bytes::Bytes::from(chunk),
+            })
+            .await
+            .unwrap();
+    }
+    let mut stream = header;
+    for i in 0..4i64 {
+        let Got::Binary(4, b) = p.recv().await else {
+            panic!("expected an audio chunk")
+        };
+        assert_eq!(
+            i64::from_be_bytes(b[0..8].try_into().unwrap()),
+            1_000_000 + i * 20_000
+        );
+        assert!(b.len() - 12 < 3840 * 3 / 4, "{} bytes", b.len() - 12);
+        stream.extend_from_slice(&b[12..]);
+    }
+    let mut reader = claxon::FlacReader::new(std::io::Cursor::new(stream)).unwrap();
+    let decoded: Vec<u8> = reader
+        .samples()
+        .flat_map(|s| (s.unwrap() as i16).to_le_bytes())
+        .collect();
+    assert_eq!(decoded, pcm);
+}
+
+#[tokio::test]
+async fn pcm_first_player_keeps_pcm_and_unknown_codecs_are_skipped() {
+    let formats = json!([
+        {"codec":"opus","channels":2,"sample_rate":48000,"bit_depth":16},
+        {"codec":"pcm","channels":2,"sample_rate":48000,"bit_depth":16},
+        {"codec":"flac","channels":2,"sample_rate":48000,"bit_depth":16}
+    ]);
+    let (h, mut p) = start_ready_with(FakePlayer::hello_with_formats(400_000, formats), &[]).await;
+    h.cmds
+        .send(PlayerCmd::StreamStart(PCM_48K_STEREO_16))
+        .await
+        .unwrap();
+    let s = p.recv_json().await;
+    assert_eq!(s["payload"]["player"]["codec"], "pcm");
+    assert!(s["payload"]["player"].get("codec_header").is_none());
+}
+
+#[tokio::test]
+async fn flac_buffer_counts_encoded_bytes_and_frees_by_playing_time() {
+    // Silence encodes to a few bytes a chunk: the whole buffer is a handful of chunks.
+    let (h, mut p) =
+        start_ready_with(FakePlayer::hello_with_formats(400, esphome_formats()), &[]).await;
+    h.cmds
+        .send(PlayerCmd::StreamStart(PCM_48K_STEREO_16))
+        .await
+        .unwrap();
+    assert_eq!(p.recv_json().await["payload"]["player"]["codec"], "flac");
+    for i in 0..40 {
+        h.cmds
+            .send(PlayerCmd::Audio {
+                timestamp_us: 1_000_000 + i * 20_000,
+                data: bytes::Bytes::from(vec![0; 3840]),
+            })
+            .await
+            .unwrap();
+    }
+    let mut sent = Vec::new();
+    loop {
+        tokio::select! {
+            got = p.recv() => {
+                let Got::Binary(4, b) = got else { panic!("expected an audio chunk") };
+                sent.push(b.len() + 1);
+            }
+            _ = tokio::time::sleep(QUIET) => break,
+        }
+    }
+    let total: usize = sent.iter().sum();
+    assert!(
+        sent.len() > 3 && sent.len() < 40 && total <= 400,
+        "{} chunks, {total} bytes",
+        sent.len()
+    );
+
+    // The first chunk has finished playing: room again.
+    h.clock.set(1_020_000);
+    let Got::Binary(4, b) = p.recv().await else {
+        panic!("expected an audio chunk")
+    };
+    assert_eq!(
+        i64::from_be_bytes(b[0..8].try_into().unwrap()),
+        1_000_000 + sent.len() as i64 * 20_000
+    );
 }
 
 #[tokio::test]

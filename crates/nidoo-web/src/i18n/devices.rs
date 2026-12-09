@@ -54,6 +54,10 @@ pub enum DeviceText {
     DragToReorder,
     RoomName,
     NoRoom,
+    /// The button that declares a room.
+    NewRoom,
+    /// Submits a new room's name.
+    AddRoom,
     FirmwareUpdate,
     Entities,
     Zigbee2mqttDevices,
@@ -170,6 +174,8 @@ impl DeviceText {
         DeviceText::DragToReorder,
         DeviceText::RoomName,
         DeviceText::NoRoom,
+        DeviceText::NewRoom,
+        DeviceText::AddRoom,
         DeviceText::FirmwareUpdate,
         DeviceText::Entities,
         DeviceText::Zigbee2mqttDevices,
@@ -303,6 +309,8 @@ pub fn device_text(lang: Lang, k: DeviceText) -> &'static str {
         ),
         T::RoomName => ("Room name", "Nom de la pièce"),
         T::NoRoom => ("No room", "Sans pièce"),
+        T::NewRoom => ("New room", "Nouvelle pièce"),
+        T::AddRoom => ("Add", "Ajouter"),
         T::FirmwareUpdate => (
             "Firmware update available",
             "Mise à jour du firmware disponible",

@@ -27,6 +27,8 @@ pub enum Boot {
     /// A complete file with a restore pending: the database is open and migrated, and only the
     /// setup and restore screens are served.
     Restore(Arc<SetupCtx>),
+    /// The settings fail validation: only the setup screens are served, nothing else starts.
+    Repair(Arc<SetupCtx>),
     Run {
         cfg: Box<Config>,
         ctx: Arc<SetupCtx>,
@@ -84,6 +86,18 @@ pub async fn resolve(data_dir: &Path) -> anyhow::Result<Boot> {
     }
     let sections = load_or_cached(db.as_ref(), data_dir).await;
     let cfg = assemble(&file, &sections);
+    if let Err(problems) = cfg.validate_all() {
+        let ctx = SetupCtx::new(
+            data_dir.to_path_buf(),
+            Mode::Repair,
+            file,
+            db,
+            sections,
+            restart,
+        )
+        .with_problems(problems);
+        return Ok(Boot::Repair(Arc::new(ctx)));
+    }
     let ctx = Arc::new(SetupCtx::new(
         data_dir.to_path_buf(),
         Mode::Run,

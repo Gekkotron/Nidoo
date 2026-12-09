@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use figment::Figment;
 use figment::providers::{Env, Format, Serialized, Toml};
+use nidoo_api::ConfigProblem;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -75,6 +76,10 @@ impl fmt::Debug for MqttConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TopicsConfig {
+    /// The Home Assistant discovery prefixes the hub subscribes to (`<prefix>/#`). The first
+    /// is also where the hub publishes its own discovery. A stored `["nidoo"]`, the default up
+    /// to v0.1.36, reads as [`DEFAULT_DISCOVERY_PREFIXES`].
+    #[serde(deserialize_with = "discovery_prefixes")]
     pub discovery_prefixes: Vec<String>,
     pub ui_prefix: String,
     pub z2m_base: String,
@@ -87,7 +92,7 @@ pub struct TopicsConfig {
 impl Default for TopicsConfig {
     fn default() -> Self {
         Self {
-            discovery_prefixes: vec!["nidoo".into()],
+            discovery_prefixes: default_discovery_prefixes(),
             ui_prefix: "nidoo/ui".into(),
             z2m_base: "zigbee2mqtt".into(),
             automation_prefix: "nidoo/automation".into(),
@@ -96,25 +101,119 @@ impl Default for TopicsConfig {
     }
 }
 
+/// The discovery prefixes a hub reads unless told otherwise: its own, then Home Assistant's,
+/// where Zigbee2MQTT and most bridges publish out of the box.
+pub const DEFAULT_DISCOVERY_PREFIXES: [&str; 2] = ["nidoo", "homeassistant"];
+
+/// The default up to v0.1.36. Every hub set up before then stores it, so it is read as
+/// [`DEFAULT_DISCOVERY_PREFIXES`]: those hubs pick up `homeassistant/` discovery on upgrade.
+const LEGACY_DISCOVERY_PREFIXES: [&str; 1] = ["nidoo"];
+
+fn default_discovery_prefixes() -> Vec<String> {
+    DEFAULT_DISCOVERY_PREFIXES.map(str::to_owned).to_vec()
+}
+
+/// `discovery_prefixes` as stored, with the legacy default upgraded.
+fn discovery_prefixes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let prefixes = Vec::<String>::deserialize(d)?;
+    Ok(if prefixes == LEGACY_DISCOVERY_PREFIXES {
+        default_discovery_prefixes()
+    } else {
+        prefixes
+    })
+}
+
+const ADVANCED: &str = "advanced";
+const CLIMATE: &str = "climate";
+const WEATHER: &str = "weather";
+const LOCATION: &str = "location";
+const SOLCAST: &str = "solcast";
+
+fn problem(section: &str, message: impl Into<String>) -> ConfigProblem {
+    ConfigProblem {
+        section: section.to_owned(),
+        message: message.into(),
+    }
+}
+
+/// The messages, one per line.
+pub fn joined(problems: &[ConfigProblem]) -> String {
+    problems
+        .iter()
+        .map(|p| p.message.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn first_or_ok(problems: Vec<ConfigProblem>) -> Result<(), String> {
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(joined(&problems))
+    }
+}
+
 impl TopicsConfig {
-    /// Checks `flow_labels`: a plain topic (no wildcard) outside the flow definitions' prefix.
-    pub fn validate(&self) -> Result<(), String> {
+    /// Checks `discovery_prefixes`: at least one, each a plain topic (no wildcard, no
+    /// surrounding `/` or space) listed once; and `flow_labels`: a plain topic (no wildcard)
+    /// outside the flow definitions' prefix.
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
+        if self.discovery_prefixes.is_empty() {
+            out.push(problem(
+                ADVANCED,
+                "[topics] discovery_prefixes must list at least one prefix",
+            ));
+        }
+        for (i, prefix) in self.discovery_prefixes.iter().enumerate() {
+            if prefix.is_empty() {
+                out.push(problem(
+                    ADVANCED,
+                    "[topics] a discovery prefix must not be empty",
+                ));
+            } else if prefix.contains(['+', '#'])
+                || prefix.trim() != prefix
+                || prefix.starts_with('/')
+                || prefix.ends_with('/')
+            {
+                out.push(problem(
+                    ADVANCED,
+                    format!(
+                        "[topics] discovery prefix `{prefix}` must be a plain topic: no `+`, `#`, \
+                         space or `/` at either end"
+                    ),
+                ));
+            } else if self.discovery_prefixes[..i].contains(prefix) {
+                out.push(problem(
+                    ADVANCED,
+                    format!("[topics] discovery prefix `{prefix}` is listed twice"),
+                ));
+            }
+        }
         let topic = self.flow_labels.trim();
         if topic.trim_matches('/').is_empty() {
-            return Err("[topics] flow_labels must not be empty".to_owned());
+            out.push(problem(ADVANCED, "[topics] flow_labels must not be empty"));
         }
         if topic.contains(['+', '#']) {
-            return Err(format!(
-                "[topics] flow_labels `{topic}` must not contain `+` or `#`"
+            out.push(problem(
+                ADVANCED,
+                format!("[topics] flow_labels `{topic}` must not contain `+` or `#`"),
             ));
         }
         let automation = self.automation_prefix.trim().trim_end_matches('/');
         if topic == automation || topic.starts_with(&format!("{automation}/")) {
-            return Err(format!(
-                "[topics] flow_labels `{topic}` must not sit under automation_prefix `{automation}`"
+            out.push(problem(
+                ADVANCED,
+                format!(
+                    "[topics] flow_labels `{topic}` must not sit under automation_prefix `{automation}`"
+                ),
             ));
         }
-        Ok(())
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 }
 
@@ -390,11 +489,15 @@ pub struct WatchdogConfig {
 }
 
 impl WatchdogConfig {
-    /// Rejects a watchdog that is on but has nothing to read.
-    pub fn validate(&self) -> Result<(), String> {
+    /// Flags a watchdog that is on but has nothing to read.
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
         let blank = |s: &str| s.trim().is_empty();
         if self.gateway.enabled && blank(self.gateway.prefix.trim_matches('/')) {
-            return Err("[watchdog.gateway] is enabled but prefix is empty".to_owned());
+            out.push(problem(
+                ADVANCED,
+                "[watchdog.gateway] is enabled but prefix is empty",
+            ));
         }
         let acl = &self.acl;
         if acl.enabled {
@@ -405,18 +508,25 @@ impl WatchdogConfig {
                         .as_ref()
                         .is_none_or(|p| p.as_os_str().is_empty()) =>
                 {
-                    return Err(
-                        "[watchdog.acl] source = \"file\" needs log_file (the Mosquitto log path)"
-                            .to_owned(),
-                    );
+                    out.push(problem(
+                        ADVANCED,
+                        "[watchdog.acl] source = \"file\" needs log_file (the Mosquitto log path)",
+                    ));
                 }
                 AclSource::Topic if blank(&acl.log_topic) => {
-                    return Err("[watchdog.acl] source = \"topic\" needs log_topic".to_owned());
+                    out.push(problem(
+                        ADVANCED,
+                        "[watchdog.acl] source = \"topic\" needs log_topic",
+                    ));
                 }
                 _ => {}
             }
         }
-        Ok(())
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 }
 
@@ -564,33 +674,48 @@ impl Default for WeatherConfig {
 impl WeatherConfig {
     /// While enabled: a city, a two-letter country when given, and at least 10 minutes between
     /// fetches (Open-Meteo's free tier is for light use).
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
         if !self.enabled {
-            return Ok(());
+            return out;
         }
         if self.city.trim().is_empty() {
-            return Err("[weather] city is required when weather is enabled".to_owned());
+            out.push(problem(
+                LOCATION,
+                "[weather] city is required when weather is enabled",
+            ));
         }
         if let Some(country) = &self.country
             && !(country.len() == 2 && country.chars().all(|c| c.is_ascii_alphabetic()))
         {
-            return Err(format!(
-                "[weather] country `{country}` must be two letters, such as `FR`"
+            out.push(problem(
+                LOCATION,
+                format!("[weather] country `{country}` must be two letters, such as `FR`"),
             ));
         }
         if self.refresh_minutes < 10 {
-            return Err(format!(
-                "[weather] refresh_minutes is {}: it must be at least 10",
-                self.refresh_minutes
+            out.push(problem(
+                WEATHER,
+                format!(
+                    "[weather] refresh_minutes is {}: it must be at least 10",
+                    self.refresh_minutes
+                ),
             ));
         }
         if self.refresh_minutes > 1440 {
-            return Err(format!(
-                "[weather] refresh_minutes is {}: it must be at most 1440 (one day)",
-                self.refresh_minutes
+            out.push(problem(
+                WEATHER,
+                format!(
+                    "[weather] refresh_minutes is {}: it must be at most 1440 (one day)",
+                    self.refresh_minutes
+                ),
             ));
         }
-        Ok(())
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 }
 
@@ -648,33 +773,47 @@ impl SolcastConfig {
     /// While enabled: at least one site, every id non-empty and made of letters, digits, `-` and
     /// `_` (it goes into a URL path), a daily limit covering one call per site, and a readable,
     /// non-empty key file.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
         if !self.enabled {
-            return Ok(());
+            return out;
         }
         if self.sites.is_empty() {
-            return Err("[solcast] sites needs at least one rooftop resource id".to_owned());
+            out.push(problem(
+                SOLCAST,
+                "[solcast] sites needs at least one rooftop resource id",
+            ));
         }
         if self.sites.iter().any(|s| s.trim().is_empty()) {
-            return Err("[solcast] sites has an empty id".to_owned());
+            out.push(problem(SOLCAST, "[solcast] sites has an empty id"));
         }
         if self.sites.iter().any(|s| {
             !s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         }) {
-            return Err(
-                "[solcast] sites has an id with characters other than letters, digits, - and _"
-                    .to_owned(),
-            );
-        }
-        if (self.daily_limit as usize) < self.sites.len() {
-            return Err(format!(
-                "[solcast] daily_limit is {}: it must be at least the number of sites ({})",
-                self.daily_limit,
-                self.sites.len()
+            out.push(problem(
+                SOLCAST,
+                "[solcast] sites has an id with characters other than letters, digits, - and _",
             ));
         }
-        self.read_key().map(|_| ())
+        if (self.daily_limit as usize) < self.sites.len() {
+            out.push(problem(
+                SOLCAST,
+                format!(
+                    "[solcast] daily_limit is {}: it must be at least the number of sites ({})",
+                    self.daily_limit,
+                    self.sites.len()
+                ),
+            ));
+        }
+        if let Err(message) = self.read_key() {
+            out.push(problem(SOLCAST, message));
+        }
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 
     /// The API key: `api_key` when set, otherwise the trimmed content of the key file.
@@ -721,26 +860,39 @@ pub struct FlowsConfig {
 }
 
 impl FlowsConfig {
-    /// Rejects a lone coordinate and coordinates outside the globe.
-    pub fn validate(&self) -> Result<(), String> {
+    /// Flags a lone coordinate and coordinates outside the globe.
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
         match (self.latitude, self.longitude) {
-            (None, None) => Ok(()),
-            (Some(_), None) => Err(
-                "[flows] latitude is set but longitude is missing: set both or neither".to_owned(),
-            ),
-            (None, Some(_)) => Err(
-                "[flows] longitude is set but latitude is missing: set both or neither".to_owned(),
-            ),
+            (None, None) => {}
+            (Some(_), None) => out.push(problem(
+                LOCATION,
+                "[flows] latitude is set but longitude is missing: set both or neither",
+            )),
+            (None, Some(_)) => out.push(problem(
+                LOCATION,
+                "[flows] longitude is set but latitude is missing: set both or neither",
+            )),
             (Some(lat), Some(lon)) => {
                 if !(-90.0..=90.0).contains(&lat) {
-                    return Err(format!("[flows] latitude {lat} is outside -90..=90"));
+                    out.push(problem(
+                        LOCATION,
+                        format!("[flows] latitude {lat} is outside -90..=90"),
+                    ));
                 }
                 if !(-180.0..=180.0).contains(&lon) {
-                    return Err(format!("[flows] longitude {lon} is outside -180..=180"));
+                    out.push(problem(
+                        LOCATION,
+                        format!("[flows] longitude {lon} is outside -180..=180"),
+                    ));
                 }
-                Ok(())
             }
         }
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 
     /// The house (latitude, longitude), Paris when neither is configured.
@@ -798,18 +950,26 @@ impl Default for ClimateConfig {
 impl ClimateConfig {
     /// An enabled engine needs a prefix to keep its documents under: not empty, not only `/`,
     /// and free of the MQTT wildcards `+` and `#`.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
         if !self.enabled {
-            return Ok(());
+            return out;
         }
         let prefix = self.prefix.trim();
         if prefix.chars().all(|c| c == '/') {
-            return Err("[climate] is enabled but prefix is empty".to_owned());
+            out.push(problem(CLIMATE, "[climate] is enabled but prefix is empty"));
         }
         if prefix.contains(['+', '#']) {
-            return Err("[climate] prefix must not contain the MQTT wildcards + or #".to_owned());
+            out.push(problem(
+                CLIMATE,
+                "[climate] prefix must not contain the MQTT wildcards + or #",
+            ));
         }
-        Ok(())
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 }
 
@@ -832,15 +992,23 @@ impl Default for AlarmConfig {
 impl AlarmConfig {
     /// The engine always listens on its prefix, so it is always checked: not empty, not only `/`,
     /// and free of the MQTT wildcards `+` and `#`.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn problems(&self) -> Vec<ConfigProblem> {
+        let mut out = Vec::new();
         let prefix = self.prefix.trim();
         if prefix.chars().all(|c| c == '/') {
-            return Err("[alarm] prefix is empty".to_owned());
+            out.push(problem(ADVANCED, "[alarm] prefix is empty"));
         }
         if prefix.contains(['+', '#']) {
-            return Err("[alarm] prefix must not contain the MQTT wildcards + or #".to_owned());
+            out.push(problem(
+                ADVANCED,
+                "[alarm] prefix must not contain the MQTT wildcards + or #",
+            ));
         }
-        Ok(())
+        out
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        first_or_ok(self.problems())
     }
 }
 
@@ -957,16 +1125,16 @@ pub fn merge_env(mut figment: Figment, keep: fn(&str) -> bool) -> Figment {
 }
 
 impl Config {
-    /// Runs every section validator, first error wins.
-    pub fn validate_all(&self) -> Result<(), String> {
-        self.topics.validate()?;
-        self.flows.validate()?;
-        self.watchdog.validate()?;
-        self.climate.validate()?;
-        self.alarm.validate()?;
-        self.weather.validate()?;
-        self.solcast.validate()?;
-        Ok(())
+    /// Runs every section check and keeps going: every problem, each tagged with its section.
+    pub fn validate_all(&self) -> Result<(), Vec<ConfigProblem>> {
+        let mut out = self.topics.problems();
+        out.extend(self.flows.problems());
+        out.extend(self.watchdog.problems());
+        out.extend(self.climate.problems());
+        out.extend(self.alarm.problems());
+        out.extend(self.weather.problems());
+        out.extend(self.solcast.problems());
+        if out.is_empty() { Ok(()) } else { Err(out) }
     }
 
     /// The `NIDOO_*` env layer for non-string fields; string fields are
@@ -1197,5 +1365,81 @@ mod topics_config_tests {
             ..Config::default()
         };
         assert!(cfg.validate_all().is_err());
+    }
+
+    fn tagged(problems: &[ConfigProblem]) -> Vec<(&str, &str)> {
+        problems
+            .iter()
+            .map(|p| (p.section.as_str(), p.message.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn solcast_reports_every_problem() {
+        let cfg = SolcastConfig {
+            enabled: true,
+            sites: vec![String::new(), "a b".to_owned()],
+            daily_limit: 1,
+            api_key: Some(" ".to_owned()),
+            ..SolcastConfig::default()
+        };
+        let problems = cfg.problems();
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(problems.iter().all(|p| p.section == "solcast"));
+        assert!(problems[0].message.contains("an empty id"));
+        assert!(problems[1].message.contains("characters"));
+        assert!(
+            problems[2]
+                .message
+                .contains("must be at least the number of sites (2)")
+        );
+        assert!(problems[3].message.contains("the API key is empty"));
+    }
+
+    #[test]
+    fn weather_city_is_a_location_problem() {
+        let cfg = WeatherConfig {
+            enabled: true,
+            city: String::new(),
+            refresh_minutes: 5,
+            ..WeatherConfig::default()
+        };
+        let problems = cfg.problems();
+        let got = tagged(&problems);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].0, "location");
+        assert!(got[0].1.starts_with("[weather] city is required"));
+        assert_eq!(got[1].0, "weather");
+        assert!(got[1].1.starts_with("[weather] refresh_minutes is 5"));
+    }
+
+    #[test]
+    fn validate_all_reports_every_section() {
+        let mut cfg = Config::default();
+        cfg.alarm.prefix = "#".to_owned();
+        cfg.climate.enabled = true;
+        cfg.climate.prefix = "/".to_owned();
+        cfg.flows.latitude = Some(95.0);
+        cfg.flows.longitude = Some(0.0);
+        let problems = cfg.validate_all().unwrap_err();
+        let sections: Vec<&str> = problems.iter().map(|p| p.section.as_str()).collect();
+        assert_eq!(
+            sections,
+            ["location", "climate", "advanced"],
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn watchdog_reports_gateway_and_acl() {
+        let mut cfg = WatchdogConfig::default();
+        cfg.gateway.enabled = true;
+        cfg.gateway.prefix = String::new();
+        cfg.acl.enabled = true;
+        cfg.acl.source = AclSource::Topic;
+        cfg.acl.log_topic = String::new();
+        let problems = cfg.problems();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems.iter().all(|p| p.section == "advanced"));
     }
 }

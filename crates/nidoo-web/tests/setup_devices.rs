@@ -148,6 +148,71 @@ async fn choosing_a_room_moves_every_entity_of_the_device() {
 }
 
 #[wasm_bindgen_test]
+async fn a_room_made_in_the_step_is_offered_in_the_room_select() {
+    let stub = FetchStub::install();
+    stub.reply(
+        "POST",
+        "/api/v1/areas",
+        201,
+        &serde_json::to_string(&area("salle_de_bain", "Salle de bain")).unwrap(),
+    );
+    let house = House::new();
+    house.devices.set(vec![device("d1", "Lamp", &["e1"])]);
+    house.entities.set(
+        [("e1".to_owned(), entity("e1", "d1"))]
+            .into_iter()
+            .collect(),
+    );
+    house.areas.set(vec![area("kitchen", "Kitchen")]);
+    let (host, _step) = mount(house, 5000);
+    tick().await;
+    let open: web_sys::HtmlElement = host
+        .query_selector(".devices__new-room")
+        .unwrap()
+        .expect("the New room button")
+        .unchecked_into();
+    open.click();
+    tick().await;
+    let field: web_sys::HtmlInputElement = host
+        .query_selector(".new-room__field")
+        .unwrap()
+        .expect("the room name field")
+        .unchecked_into();
+    field.set_value("Salle de bain");
+    field
+        .dispatch_event(&web_sys::Event::new("input").unwrap())
+        .unwrap();
+    let add: web_sys::HtmlElement = host
+        .query_selector(".new-room__add")
+        .unwrap()
+        .expect("the Add button")
+        .unchecked_into();
+    add.click();
+    for _ in 0..6 {
+        TimeoutFuture::new(15).await;
+        tick().await;
+    }
+    let post = stub
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST")
+        .expect("the room was declared");
+    assert_eq!(post.url, "/api/v1/areas");
+    assert_eq!(post.body, r#"{"name":"Salle de bain"}"#);
+    let options: Vec<String> = {
+        let list = host
+            .query_selector_all("select.devices__room option")
+            .unwrap();
+        (0..list.length())
+            .map(|i| list.item(i).unwrap().text_content().unwrap())
+            .collect()
+    };
+    assert_eq!(options, ["No room", "Kitchen", "Salle de bain"]);
+    // The form closed back to its button, ready for another room.
+    assert!(host.query_selector(".devices__new-room").unwrap().is_some());
+}
+
+#[wasm_bindgen_test]
 async fn a_failed_entity_move_is_reported_and_the_select_reverts() {
     let stub = FetchStub::install();
     let house = House::new();
@@ -199,8 +264,9 @@ async fn a_failed_entity_move_is_reported_and_the_select_reverts() {
         TimeoutFuture::new(15).await;
         tick().await;
     }
+    // The step's own alert, not the discovery block's.
     let alert = host
-        .query_selector("[role=alert]")
+        .query_selector(".setup__body > [role=alert]")
         .unwrap()
         .unwrap()
         .text_content()
@@ -345,4 +411,63 @@ async fn devices_has_a_back_button_to_the_database() {
     back.click();
     tick().await;
     assert_eq!(step.get_untracked(), SetupStep::Database);
+}
+
+/// The step opens on the discovery prefixes: a Zigbee2MQTT topic the hub does not read is
+/// flagged, and the Add button puts it in the field, which turns the warning into a check.
+#[wasm_bindgen_test]
+async fn the_step_flags_a_z2m_discovery_topic_left_out_and_adds_it() {
+    let stub = FetchStub::install();
+    stub.reply(
+        "GET",
+        "/api/v1/settings/advanced",
+        200,
+        r#"{"topics":{"discovery_prefixes":["nidoo"],"ui_prefix":"nidoo/ui"}}"#,
+    );
+    let house = House::new();
+    house
+        .bridge
+        .update(|b| b.discovery_topic = Some("homeassistant".into()));
+    let (host, _step) = mount(house, 60_000);
+    for _ in 0..50 {
+        tick().await;
+        if host.query_selector(".discovery__add").unwrap().is_some() {
+            break;
+        }
+        TimeoutFuture::new(10).await;
+    }
+    let text = host.text_content().unwrap();
+    assert!(
+        text.contains(
+            "Zigbee2MQTT publishes its discovery under homeassistant, which is not in this list"
+        ),
+        "{text}"
+    );
+    let input: web_sys::HtmlInputElement = host
+        .query_selector("#discovery-prefixes")
+        .unwrap()
+        .expect("prefixes field")
+        .unchecked_into();
+    assert_eq!(input.value(), "nidoo");
+    let save: web_sys::HtmlButtonElement = host
+        .query_selector(".discovery__save")
+        .unwrap()
+        .expect("save button")
+        .unchecked_into();
+    assert!(save.disabled(), "nothing changed yet");
+    let add: web_sys::HtmlButtonElement = host
+        .query_selector(".discovery__add")
+        .unwrap()
+        .expect("add button")
+        .unchecked_into();
+    add.click();
+    tick().await;
+    assert_eq!(input.value(), "nidoo, homeassistant");
+    assert!(host.query_selector(".discovery__add").unwrap().is_none());
+    assert!(
+        host.text_content()
+            .unwrap()
+            .contains("Zigbee2MQTT publishes its discovery under homeassistant: the hub reads it.")
+    );
+    assert!(!save.disabled());
 }

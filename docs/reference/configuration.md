@@ -23,7 +23,7 @@ Two places, split by what the hub needs before it can reach anything:
 
 The documents the hub keeps on the broker (home settings, alarm, climate schedules, flows, groups, dashboards, ambiances) are not part of this: they are edited on their own screens and routes.
 
-You read and change the section rows with **Settings**, with `GET`/`PUT /api/v1/settings/{section}` ([HTTP API](http-api.md#setup-and-settings)) or with the `get_settings` and `set_settings` MCP tools ([MCP tools](mcp-tools.md#home-settings)). A change is checked the way the hub checks its settings at start, then saved, and the hub restarts to apply it. The exceptions are `mobile` and `backup`, which are stored without a restart, and the `system` section's sensor supervisor fields (see [System](#system)). A value it could not start with is refused with the reason, and nothing is saved.
+You read and change the section rows with **Settings**, with `GET`/`PUT /api/v1/settings/{section}` ([HTTP API](http-api.md#setup-and-settings)) or with the `get_settings` and `set_settings` MCP tools ([MCP tools](mcp-tools.md#home-settings)). A change is checked the way the hub checks its settings at start, then saved, and the hub restarts to apply it. The exceptions are `mobile` and `backup`, which are stored without a restart, and the `system` section's sensor supervisor fields (see [System](#system)). A value it could not start with is refused with the reason, and nothing is saved. If a stored section fails that check when the hub starts, the hub does not exit: it starts in [repair mode](../users/system-health.md#repair-mode), lists every problem by section, and runs normally once they are fixed.
 
 The folder is `./data` by default. `nidoo --data <dir>` (or `NIDOO_DATA_DIR`) picks another one; in the Docker image it is `/data`, mounted from `./data`.
 
@@ -253,13 +253,13 @@ Where the hub looks for discovery and where it keeps its own retained documents.
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `discovery_prefixes` | `["nidoo"]` | Home Assistant discovery prefixes the hub subscribes to (`<prefix>/#`). The first one is also where the hub publishes the discovery of its own virtual entities and groups. |
+| `discovery_prefixes` | `["nidoo", "homeassistant"]` | Home Assistant discovery prefixes the hub subscribes to (`<prefix>/#`). The first one is also where the hub publishes the discovery of its own virtual entities and groups. At least one; each a plain topic, listed once, with no `+`, `#`, space or `/` at either end. Edited on Settings → Zigbee2MQTT and in the setup's Devices step. |
 | `ui_prefix` | `"nidoo/ui"` | Entity overrides (`<ui_prefix>/<id>`), rooms (`<ui_prefix>/_areas`), the type table (`<ui_prefix>/_types`) and dashboards (`<ui_prefix>/dashboards/<id>`). |
 | `z2m_base` | `"zigbee2mqtt"` | Zigbee2MQTT base topic. The one in `hub.json` (the MQTT step's Advanced field) wins when it is set. |
 | `automation_prefix` | `"nidoo/automation"` | Flow definitions: one retained JSON document per flow at `<automation_prefix>/<flow id>`. |
 | `flow_labels` | `"nidoo/flow_labels"` | The flow label catalog: one retained JSON document with every label and choice. It must not contain `+` or `#`, and must not sit under `automation_prefix`. |
 
-Until Zigbee2MQTT publishes under `nidoo`, list the Home Assistant prefix next to it so the discovery topics it still retains under `homeassistant/` are picked up too: `"discovery_prefixes": ["nidoo", "homeassistant"]`.
+Up to v0.1.36 the default was `["nidoo"]`, and every hub set up before then stores it. A stored `["nidoo"]` is read as the new default, so those hubs pick up the discovery Zigbee2MQTT publishes under `homeassistant/`, its own default, after the upgrade. To read only `nidoo`, list another prefix next to it.
 
 ### `commands`
 
