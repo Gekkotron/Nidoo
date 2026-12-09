@@ -102,6 +102,15 @@ pub enum SetupText {
     /// Shown when no device appeared; `{base}` is the Zigbee2MQTT base topic.
     NoDevicesYet,
     BackToMqtt,
+    /// The discovery prefixes block (Devices step, Zigbee2MQTT settings); `{topic}` is the
+    /// discovery topic Zigbee2MQTT reports.
+    DiscoveryTitle,
+    DiscoveryLead,
+    DiscoveryPrefixes,
+    DiscoveryInvalid,
+    DiscoveryZ2mMissing,
+    DiscoveryZ2mListed,
+    DiscoveryAdd,
     Skip,
     /// Shown when moving a device to a room failed for some of its entities; `{error}` is the hub's text.
     RoomMoveIncomplete,
@@ -305,6 +314,28 @@ pub fn setup_text(lang: Lang, k: SetupText) -> &'static str {
             "Aucun appareil pour l'instant. Vérifiez que Zigbee2MQTT publie sur ce broker sous {base}",
         ),
         SetupText::BackToMqtt => ("Back to MQTT settings", "Retour aux réglages MQTT"),
+        SetupText::DiscoveryTitle => ("Discovery topics", "Sujets de découverte"),
+        SetupText::DiscoveryLead => (
+            "The hub finds devices in the Home Assistant discovery published under these prefixes. Zigbee2MQTT and most bridges use homeassistant by default.",
+            "Le hub trouve les appareils dans la découverte Home Assistant publiée sous ces préfixes. Zigbee2MQTT et la plupart des passerelles utilisent homeassistant par défaut.",
+        ),
+        SetupText::DiscoveryPrefixes => (
+            "Prefixes, separated by commas",
+            "Préfixes, séparés par des virgules",
+        ),
+        SetupText::DiscoveryInvalid => (
+            "List at least one prefix, without + or #.",
+            "Indiquez au moins un préfixe, sans + ni #.",
+        ),
+        SetupText::DiscoveryZ2mMissing => (
+            "Zigbee2MQTT publishes its discovery under {topic}, which is not in this list: its devices will have no entities.",
+            "Zigbee2MQTT publie sa découverte sous {topic}, absent de cette liste : ses appareils n'auront aucune entité.",
+        ),
+        SetupText::DiscoveryZ2mListed => (
+            "Zigbee2MQTT publishes its discovery under {topic}: the hub reads it.",
+            "Zigbee2MQTT publie sa découverte sous {topic} : le hub la lit.",
+        ),
+        SetupText::DiscoveryAdd => ("Add {topic}", "Ajouter {topic}"),
         SetupText::Skip => ("Skip", "Passer"),
         SetupText::RoomMoveIncomplete => (
             "The move is incomplete, some entities were not moved: {error}",
@@ -580,6 +611,13 @@ mod tests {
                 SetupText::DeviceFoundOne,
                 SetupText::NoDevicesYet,
                 SetupText::BackToMqtt,
+                SetupText::DiscoveryTitle,
+                SetupText::DiscoveryLead,
+                SetupText::DiscoveryPrefixes,
+                SetupText::DiscoveryInvalid,
+                SetupText::DiscoveryZ2mMissing,
+                SetupText::DiscoveryZ2mListed,
+                SetupText::DiscoveryAdd,
                 SetupText::Skip,
                 SetupText::RoomMoveIncomplete,
                 SetupText::ServicesTitle,

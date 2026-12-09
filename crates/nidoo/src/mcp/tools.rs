@@ -132,8 +132,8 @@ impl NidooMcp {
         ))
     }
 
-    /// The Zigbee2MQTT bridge (version, coordinator, permit join, online or not) and the
-    /// state of the link to the MQTT broker.
+    /// The Zigbee2MQTT bridge (version, coordinator, permit join, online or not, the discovery
+    /// topic it publishes under) and the state of the link to the MQTT broker.
     #[tool(name = "bridge_info", annotations(read_only_hint = true))]
     async fn bridge_info(&self) -> Json<BridgeStatus> {
         let snapshot = self.hub.snapshot();

@@ -264,8 +264,9 @@ async fn a_failed_entity_move_is_reported_and_the_select_reverts() {
         TimeoutFuture::new(15).await;
         tick().await;
     }
+    // The step's own alert, not the discovery block's.
     let alert = host
-        .query_selector("[role=alert]")
+        .query_selector(".setup__body > [role=alert]")
         .unwrap()
         .unwrap()
         .text_content()
@@ -410,4 +411,63 @@ async fn devices_has_a_back_button_to_the_database() {
     back.click();
     tick().await;
     assert_eq!(step.get_untracked(), SetupStep::Database);
+}
+
+/// The step opens on the discovery prefixes: a Zigbee2MQTT topic the hub does not read is
+/// flagged, and the Add button puts it in the field, which turns the warning into a check.
+#[wasm_bindgen_test]
+async fn the_step_flags_a_z2m_discovery_topic_left_out_and_adds_it() {
+    let stub = FetchStub::install();
+    stub.reply(
+        "GET",
+        "/api/v1/settings/advanced",
+        200,
+        r#"{"topics":{"discovery_prefixes":["nidoo"],"ui_prefix":"nidoo/ui"}}"#,
+    );
+    let house = House::new();
+    house
+        .bridge
+        .update(|b| b.discovery_topic = Some("homeassistant".into()));
+    let (host, _step) = mount(house, 60_000);
+    for _ in 0..50 {
+        tick().await;
+        if host.query_selector(".discovery__add").unwrap().is_some() {
+            break;
+        }
+        TimeoutFuture::new(10).await;
+    }
+    let text = host.text_content().unwrap();
+    assert!(
+        text.contains(
+            "Zigbee2MQTT publishes its discovery under homeassistant, which is not in this list"
+        ),
+        "{text}"
+    );
+    let input: web_sys::HtmlInputElement = host
+        .query_selector("#discovery-prefixes")
+        .unwrap()
+        .expect("prefixes field")
+        .unchecked_into();
+    assert_eq!(input.value(), "nidoo");
+    let save: web_sys::HtmlButtonElement = host
+        .query_selector(".discovery__save")
+        .unwrap()
+        .expect("save button")
+        .unchecked_into();
+    assert!(save.disabled(), "nothing changed yet");
+    let add: web_sys::HtmlButtonElement = host
+        .query_selector(".discovery__add")
+        .unwrap()
+        .expect("add button")
+        .unchecked_into();
+    add.click();
+    tick().await;
+    assert_eq!(input.value(), "nidoo, homeassistant");
+    assert!(host.query_selector(".discovery__add").unwrap().is_none());
+    assert!(
+        host.text_content()
+            .unwrap()
+            .contains("Zigbee2MQTT publishes its discovery under homeassistant: the hub reads it.")
+    );
+    assert!(!save.disabled());
 }

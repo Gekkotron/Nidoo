@@ -8,6 +8,8 @@ use leptos::prelude::*;
 use nidoo_api::{DeviceView, OverridePatch, SetupStep};
 use serde_json::json;
 
+use super::discovery::DiscoveryForm;
+use super::setup_href;
 use super::wizard::WizardNav;
 use crate::api::setup::put_step;
 use crate::components::new_room::NewRoom;
@@ -186,8 +188,9 @@ fn DeviceLine(
     }
 }
 
-/// The Devices step. Needs [`House`] and [`WizardNav`] in context. With no device after
-/// `empty_after_ms` it points the user back to the broker settings.
+/// The Devices step. Needs [`House`] and [`WizardNav`] in context. It opens on the discovery
+/// prefixes, so the topic Zigbee2MQTT publishes under is confirmed before the rooms. With no
+/// device after `empty_after_ms` it points the user back to the broker settings.
 #[component]
 pub fn DevicesStep(z2m_base: String, #[prop(default = 5000)] empty_after_ms: u32) -> impl IntoView {
     let house = expect_context::<House>();
@@ -245,6 +248,10 @@ pub fn DevicesStep(z2m_base: String, #[prop(default = 5000)] empty_after_ms: u32
         <div class="setup__body">
             <h1 class="setup__title">{move || t(SetupText::DevicesTitle)}</h1>
             <p class="setup__lead">{move || t(SetupText::DevicesLead)}</p>
+            <section class="devices__group devices__discovery">
+                <h2 class="devices__room-title">{move || t(SetupText::DiscoveryTitle)}</h2>
+                <DiscoveryForm applying_target=setup_href(SetupStep::Devices) />
+            </section>
             {move || {
                 if house.devices.with(|d| !d.is_empty()) {
                     view! {

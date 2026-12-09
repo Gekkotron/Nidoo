@@ -255,6 +255,10 @@ pub struct BridgeView {
     pub coordinator: Option<String>,
     pub permit_join: bool,
     pub state: Availability,
+    /// Where Zigbee2MQTT publishes its Home Assistant discovery, from `bridge/info`; absent
+    /// while its discovery is off or not yet known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery_topic: Option<String>,
 }
 
 impl From<&BridgeInfo> for BridgeView {
@@ -264,6 +268,7 @@ impl From<&BridgeInfo> for BridgeView {
             coordinator: bridge.coordinator.clone(),
             permit_join: bridge.permit_join,
             state: bridge.state,
+            discovery_topic: bridge.discovery_topic.clone(),
         }
     }
 }
