@@ -191,6 +191,18 @@
   margin: 8px 0;
 }
 
+.devices__new-room {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.devices__groups + .new-room {
+  max-width: 420px;
+}
+
 @media (max-width: 480px) {
   .devices__row {
     grid-template-columns: minmax(0, 1fr);

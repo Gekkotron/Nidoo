@@ -11,6 +11,7 @@ pub mod dial;
 pub mod flow_switch;
 pub mod history_chart;
 pub mod hs_wheel;
+pub mod new_room;
 pub mod now;
 pub mod overlay_chart;
 pub mod period_bar;

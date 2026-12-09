@@ -106,6 +106,21 @@ pub(super) struct RenameArea {
     name: String,
 }
 
+/// The `POST /areas` body.
+#[derive(serde::Deserialize)]
+pub(super) struct NewArea {
+    name: String,
+}
+
+/// Declares a room; `201` with its view.
+pub(super) async fn create_area(
+    State(hub): HubState,
+    body: Body<NewArea>,
+) -> Result<(StatusCode, Json<AreaView>), HttpError> {
+    let Json(NewArea { name }) = body?;
+    Ok((StatusCode::CREATED, Json(hub.create_area(&name).await?)))
+}
+
 pub(super) async fn rename_area(
     State(hub): HubState,
     Path(id): Path<String>,

@@ -12,6 +12,7 @@ use super::discovery::DiscoveryForm;
 use super::setup_href;
 use super::wizard::WizardNav;
 use crate::api::setup::put_step;
+use crate::components::new_room::NewRoom;
 use crate::format::room_name;
 use crate::house::House;
 use crate::i18n::devices::{DeviceText, use_device_text};
@@ -281,6 +282,8 @@ pub fn DevicesStep(z2m_base: String, #[prop(default = 5000)] empty_after_ms: u32
                                     .collect_view()
                             }}
                         </div>
+                        // A room made here is offered at once in every device's room select.
+                        <NewRoom button_class="btn devices__new-room" />
                     }
                         .into_any()
                 } else if waited.get() {

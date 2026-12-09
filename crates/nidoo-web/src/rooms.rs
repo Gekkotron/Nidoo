@@ -81,13 +81,17 @@ pub(crate) fn chips(
     chips
 }
 
-/// The chips that are rooms of their own: `chips` without Favorites and Unassigned. The sidebar
-/// lists these.
-pub(crate) fn sidebar_rooms(chips: &[AreaView]) -> Vec<AreaView> {
-    chips
+/// The rooms the sidebar lists, in the hub's order: each room with a chip (`chips`, counted as
+/// Home counts) and each room with no entity at all, so a room just made shows before anything
+/// is in it. Favorites and Unassigned are not rooms of their own.
+pub(crate) fn sidebar_rooms(chips: &[AreaView], areas: &[AreaView]) -> Vec<AreaView> {
+    areas
         .iter()
-        .filter(|c| c.id != FAVORITES && c.id != UNASSIGNED_AREA)
-        .cloned()
+        .filter(|a| a.id != UNASSIGNED_AREA)
+        .filter_map(|a| match chips.iter().find(|c| c.id == a.id) {
+            Some(chip) => Some(chip.clone()),
+            None => (a.entity_count == 0).then(|| a.clone()),
+        })
         .collect()
 }
 
@@ -258,8 +262,32 @@ mod tests {
         let areas = [area("living"), area("kitchen"), area(UNASSIGNED_AREA)];
         let all = chips(&areas, 2, &counts(&["living", "kitchen", UNASSIGNED_AREA]));
         assert_eq!(ids(&all), [FAVORITES, "living", "kitchen", UNASSIGNED_AREA]);
-        let rooms = sidebar_rooms(&all);
+        let rooms = sidebar_rooms(&all, &areas);
         assert_eq!(ids(&rooms), ["living", "kitchen"]);
         assert!(rooms.iter().all(|r| r.primary_count == 1));
+    }
+
+    #[test]
+    fn sidebar_lists_empty_rooms_in_the_hub_order() {
+        let empty = |id: &str| AreaView {
+            entity_count: 0,
+            primary_count: 0,
+            ..area(id)
+        };
+        // `hidden` has entities but nothing on Home: it stays out, as before.
+        let areas = [
+            area("living"),
+            empty("attic"),
+            area("hidden"),
+            area("kitchen"),
+            empty("cellar"),
+        ];
+        let all = chips(&areas, 0, &counts(&["living", "kitchen"]));
+        let rooms = sidebar_rooms(&all, &areas);
+        assert_eq!(ids(&rooms), ["living", "attic", "kitchen", "cellar"]);
+        assert_eq!(
+            rooms.iter().map(|r| r.primary_count).collect::<Vec<_>>(),
+            [1, 0, 1, 0]
+        );
     }
 }

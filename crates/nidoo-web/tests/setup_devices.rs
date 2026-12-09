@@ -148,6 +148,71 @@ async fn choosing_a_room_moves_every_entity_of_the_device() {
 }
 
 #[wasm_bindgen_test]
+async fn a_room_made_in_the_step_is_offered_in_the_room_select() {
+    let stub = FetchStub::install();
+    stub.reply(
+        "POST",
+        "/api/v1/areas",
+        201,
+        &serde_json::to_string(&area("salle_de_bain", "Salle de bain")).unwrap(),
+    );
+    let house = House::new();
+    house.devices.set(vec![device("d1", "Lamp", &["e1"])]);
+    house.entities.set(
+        [("e1".to_owned(), entity("e1", "d1"))]
+            .into_iter()
+            .collect(),
+    );
+    house.areas.set(vec![area("kitchen", "Kitchen")]);
+    let (host, _step) = mount(house, 5000);
+    tick().await;
+    let open: web_sys::HtmlElement = host
+        .query_selector(".devices__new-room")
+        .unwrap()
+        .expect("the New room button")
+        .unchecked_into();
+    open.click();
+    tick().await;
+    let field: web_sys::HtmlInputElement = host
+        .query_selector(".new-room__field")
+        .unwrap()
+        .expect("the room name field")
+        .unchecked_into();
+    field.set_value("Salle de bain");
+    field
+        .dispatch_event(&web_sys::Event::new("input").unwrap())
+        .unwrap();
+    let add: web_sys::HtmlElement = host
+        .query_selector(".new-room__add")
+        .unwrap()
+        .expect("the Add button")
+        .unchecked_into();
+    add.click();
+    for _ in 0..6 {
+        TimeoutFuture::new(15).await;
+        tick().await;
+    }
+    let post = stub
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST")
+        .expect("the room was declared");
+    assert_eq!(post.url, "/api/v1/areas");
+    assert_eq!(post.body, r#"{"name":"Salle de bain"}"#);
+    let options: Vec<String> = {
+        let list = host
+            .query_selector_all("select.devices__room option")
+            .unwrap();
+        (0..list.length())
+            .map(|i| list.item(i).unwrap().text_content().unwrap())
+            .collect()
+    };
+    assert_eq!(options, ["No room", "Kitchen", "Salle de bain"]);
+    // The form closed back to its button, ready for another room.
+    assert!(host.query_selector(".devices__new-room").unwrap().is_some());
+}
+
+#[wasm_bindgen_test]
 async fn a_failed_entity_move_is_reported_and_the_select_reverts() {
     let stub = FetchStub::install();
     let house = House::new();
