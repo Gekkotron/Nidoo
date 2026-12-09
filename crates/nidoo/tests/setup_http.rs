@@ -2099,3 +2099,95 @@ async fn ha_test_counts_the_entities_or_reports_a_bad_token() {
         json!({"ok": false, "message": "bad credentials", "detail": null})
     );
 }
+
+// ---- the connection tests' rate limit ---------------------------------------------------
+
+/// Sends a test to a closed port and returns the status and `Retry-After`.
+async fn probe_once(s: &Server, path: &str, port: u16) -> (StatusCode, Option<String>) {
+    let body = if path.contains("database") {
+        json!({"host":"127.0.0.1","port":port,"database":"nidoo","user":"u","password":"pw"})
+    } else {
+        json!({"host":"127.0.0.1","port":port})
+    };
+    let method = if path.starts_with("/test/") {
+        reqwest::Method::POST
+    } else {
+        reqwest::Method::PUT
+    };
+    let r = s
+        .client
+        .request(method, s.url(path))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let retry = r
+        .headers()
+        .get("retry-after")
+        .map(|v| v.to_str().unwrap().to_owned());
+    (r.status(), retry)
+}
+
+#[tokio::test]
+async fn connection_tests_share_a_rate_limit() {
+    let s = setup_server().await;
+    let port = closed_port().await;
+    // The burst goes on the broker test: a closed port refuses it at once, while a database
+    // probe waits seconds for its pool, long enough for the budget to refill.
+    for i in 0..nidoo::setup::probe_limit::BURST {
+        let (code, _) = probe_once(&s, "/test/mqtt", port).await;
+        assert_eq!(code, StatusCode::OK, "#{i}");
+    }
+    // The routes that connect to an address from the body share one budget.
+    for path in ["/test/mqtt", "/test/database", "/mqtt", "/database"] {
+        let (code, retry) = probe_once(&s, path, port).await;
+        assert_eq!(code, StatusCode::TOO_MANY_REQUESTS, "{path}");
+        let secs: u64 = retry.expect("Retry-After").parse().unwrap();
+        assert!((1..=6).contains(&secs), "{secs}");
+    }
+    let (_, body) = s
+        .post("/test/mqtt", json!({"host":"127.0.0.1","port":port}))
+        .await;
+    assert_eq!(body["error"], nidoo::setup::probe_limit::TOO_MANY);
+    assert!(s.hub_json().is_none(), "nothing saved");
+}
+
+#[tokio::test]
+async fn the_service_tests_share_the_limit() {
+    let s = setup_server().await;
+    let port = closed_port().await;
+    for _ in 0..nidoo::setup::probe_limit::BURST {
+        probe_once(&s, "/test/mqtt", port).await;
+    }
+    for (path, body) in [
+        (
+            "/test/frigate",
+            json!({"url": format!("http://127.0.0.1:{port}")}),
+        ),
+        ("/test/solcast", json!({"api_key": "k"})),
+        (
+            "/test/homeassistant",
+            json!({"url": format!("http://127.0.0.1:{port}"), "token": "t"}),
+        ),
+    ] {
+        let (code, body) = s.post(path, body).await;
+        assert_eq!(code, StatusCode::TOO_MANY_REQUESTS, "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn refused_input_does_not_spend_the_limit() {
+    let s = setup_server().await;
+    let port = closed_port().await;
+    for _ in 0..3 * nidoo::setup::probe_limit::BURST {
+        let (code, _) = s
+            .post(
+                "/test/mqtt",
+                json!({"host":"127.0.0.1","port":port,"password":"pw"}),
+            )
+            .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (code, _) = probe_once(&s, "/test/mqtt", port).await;
+    assert_eq!(code, StatusCode::OK);
+}

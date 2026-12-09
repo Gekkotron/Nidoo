@@ -34,6 +34,13 @@ impl TestDb {
 }
 
 pub async fn fresh_db() -> Option<TestDb> {
+    let tdb = fresh_empty_db().await?;
+    tdb.db.migrate().await.ok()?;
+    Some(tdb)
+}
+
+/// A scratch database with no tables: the migrations have not run.
+pub async fn fresh_empty_db() -> Option<TestDb> {
     let base_url = match std::env::var("TEST_DATABASE_URL") {
         Ok(v) if !v.is_empty() => v,
         _ => {
@@ -55,7 +62,6 @@ pub async fn fresh_db() -> Option<TestDb> {
     let mut url = Url::parse(&base_url).ok()?;
     url.set_path(&format!("/{name}"));
     let db = Db::connect_lazy(url.as_str()).ok()?;
-    db.migrate().await.ok()?;
     Some(TestDb {
         db,
         admin,

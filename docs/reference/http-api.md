@@ -18,6 +18,8 @@ Ids in paths are the entity, flow, group or dashboard ids the API returns. Bodie
 
 The limits apply to `/api/v1` except the setup and settings routes (`/api/v1/setup/…`, `/api/v1/settings/…`). Such a route answers `503` `{"error": "the hub is busy, try again"}` when 64 requests are already being handled, and `503` `{"error": "the request took too long"}` when it has not started answering after 30 s; both carry `Retry-After: 5`. The long routes are exempt: the camera stream, the backup download, the restored-z2m download, the TTS file upload, the FTP test (`POST /api/v1/backup/test`) and the ambiance apply (`POST /api/v1/ambiances/{id}/apply`). Request bodies under `/api/v1` are capped at 2 MiB (`413`), except the TTS file upload (the restore upload is a setup route with its own limits). The limits are constants, not settings.
 
+The routes that connect to an address given in the request share one more limit: the connection tests (`POST /api/v1/setup/test/{mqtt,database,solcast,frigate,homeassistant}`) and the connection check `PUT /api/v1/setup/mqtt` and `PUT /api/v1/setup/database` make before saving. Together they may connect 10 times in a row, then once more every 6 seconds. Over that they answer `429` `{"error": "Too many connection tests: wait a moment and try again"}` with `Retry-After` in seconds, and connect to nothing. A request refused for its body (`422`) does not count. Without a login on these routes, the limit keeps a LAN client from scanning ports through the hub.
+
 ## Health and snapshot
 
 | Route | What it does |
@@ -37,8 +39,8 @@ The routes the setup wizard and the Settings pages use. They are served in every
 | `PUT /api/v1/setup/location` | Saves the home location `{city, country, latitude, longitude, timezone}` and returns the setup status. `422` for an empty city, coordinates out of range, an unknown time zone or a country that is not two letters. Restarts a running hub. |
 | `POST /api/v1/setup/test/mqtt` | Body `{host, port, user, password, client_id, z2m_base}`: connects with it and returns `{ok, message, detail}` (`200`, also when `ok` is `false`). `422` when the user is missing for a password, or the password is not sent again for a new address. |
 | `PUT /api/v1/setup/mqtt` | The same body: tests, then saves it and returns the setup status. `422` (with the test result as the body) when the test fails. Restarts a running hub, and a hub that has just become complete. |
-| `POST /api/v1/setup/test/database` | Body `{host, port, database, user, password}`: connects, checks the `timescaledb` extension and prepares the tables; `{ok, message, detail}` as above. `detail.history_since` says since when the database already holds history (or `null`). `422` as for MQTT. |
-| `PUT /api/v1/setup/database` | The same body: tests, then saves it as the database URL. Same statuses as `PUT /api/v1/setup/mqtt`. |
+| `POST /api/v1/setup/test/database` | Body `{host, port, database, user, password}`: connects and checks the `timescaledb` extension is available; `{ok, message, detail}` as above. It writes nothing: the tables are made when the database is saved. `detail.history_since` says since when the database already holds history (or `null`, also for a database Nidoo has not prepared). `422` as for MQTT. |
+| `PUT /api/v1/setup/database` | The same body: tests, prepares the tables (the migrations), then saves it as the database URL. Same statuses as `PUT /api/v1/setup/mqtt`. |
 | `PUT /api/v1/setup/step` | `{"step": "services"}`: records where the wizard stands and returns the status. Never restarts. |
 | `POST /api/v1/setup/finish` | Marks the setup finished and returns the status. `409` while MQTT and the database are not both saved. |
 | `GET /api/v1/settings/{section}` | One section as the Settings page shows it (`200`): `weather`, `solcast`, `frigate`, `homeassistant`, `push`, `climate`, `advanced`, `mobile` or `backup`. `404` for another name. |

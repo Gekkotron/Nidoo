@@ -84,6 +84,48 @@ async fn database_probe_reports_timescale_and_history_since() {
     tdb.drop_db().await;
 }
 
+#[tokio::test]
+async fn database_test_writes_nothing() {
+    use nidoo::setup::probe;
+
+    let Some(tdb) = common::db::fresh_empty_db().await else {
+        return;
+    };
+    let result = probe::database_read_only(&tdb.url).await;
+    assert!(result.ok, "{}", result.message);
+    assert!(result.detail.expect("detail")["history_since"].is_null());
+    let (tables,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'",
+    )
+    .fetch_one(tdb.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(tables, 0, "the test created tables");
+    tdb.drop_db().await;
+}
+
+#[tokio::test]
+async fn database_test_reads_history_since_without_migrating() {
+    use nidoo::setup::probe;
+
+    let Some(tdb) = fresh_db().await else { return };
+    sqlx::query(
+        "INSERT INTO entity_state (time, entity_id, value) \
+         VALUES ('2026-01-02T03:04:05Z', 'e', '1'::jsonb)",
+    )
+    .execute(tdb.db.pool())
+    .await
+    .unwrap();
+    let result = probe::database_read_only(&tdb.url).await;
+    assert!(result.ok, "{}", result.message);
+    let since = result.detail.unwrap()["history_since"]
+        .as_str()
+        .map(str::to_owned)
+        .expect("history_since");
+    assert!(since.starts_with("2026-01-02T03:04:05"), "{since}");
+    tdb.drop_db().await;
+}
+
 // ---- PUT /api/v1/settings/{section}, over a real database ------------------------------
 
 mod put {

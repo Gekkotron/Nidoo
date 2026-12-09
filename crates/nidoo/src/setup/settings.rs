@@ -515,6 +515,9 @@ async fn test_solcast(State(s): State<RouteState>, Json(body): Json<Value>) -> R
     let Some(key) = key else {
         return failed("Enter the API key");
     };
+    if let Err(r) = s.probes.take() {
+        return r;
+    }
     Json(probe::solcast(&s.solcast_base, &key).await).into_response()
 }
 
@@ -530,6 +533,9 @@ async fn test_frigate(State(s): State<RouteState>, Json(body): Json<Value>) -> R
     };
     if cfg.url.is_none() {
         return failed("Enter the Frigate address");
+    }
+    if let Err(r) = s.probes.take() {
+        return r;
     }
     Json(probe::frigate(&cfg).await).into_response()
 }
@@ -549,6 +555,9 @@ async fn test_homeassistant(State(s): State<RouteState>, Json(body): Json<Value>
     let Some((url, token)) = cfg.link() else {
         return failed("Enter the Home Assistant address and token");
     };
+    if let Err(r) = s.probes.take() {
+        return r;
+    }
     Json(probe::homeassistant(&url, &token, &cfg.filter()).await).into_response()
 }
 
