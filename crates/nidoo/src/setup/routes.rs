@@ -27,6 +27,7 @@ use url::Url;
 use crate::config::MqttConfig;
 use crate::setup::bundled::{self, Bundled};
 use crate::setup::hub_file::{DatabaseTarget, RestoreState};
+use crate::setup::probe_limit::ProbeLimit;
 use crate::setup::{HubFile, Mode, SetupCtx, Written, probe, secret, settings};
 use crate::weather::open_meteo::{self, Endpoints};
 
@@ -44,6 +45,8 @@ pub(super) struct RouteState {
     client: reqwest::Client,
     /// Where the Solcast key test calls.
     pub(super) solcast_base: String,
+    /// The budget every connection to an address from a request spends.
+    pub(super) probes: Arc<ProbeLimit>,
 }
 
 /// The setup routes, with their own state. `geocoding` is where city lookups go.
@@ -80,6 +83,7 @@ pub fn router_with_solcast<S: Clone + Send + Sync + 'static>(
             geocoding,
             client,
             solcast_base: solcast_base.trim_end_matches('/').to_owned(),
+            probes: Arc::new(ProbeLimit::default()),
         })
 }
 
@@ -415,10 +419,14 @@ async fn mqtt_candidate(ctx: &SetupCtx, input: &MqttInput) -> Result<MqttConfig,
 }
 
 async fn test_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) -> Response {
-    match mqtt_candidate(&s.ctx, &input).await {
-        Ok(cfg) => Json(probe::mqtt(&cfg).await).into_response(),
-        Err(r) => r,
+    let cfg = match mqtt_candidate(&s.ctx, &input).await {
+        Ok(cfg) => cfg,
+        Err(r) => return r,
+    };
+    if let Err(r) = s.probes.take() {
+        return r;
     }
+    Json(probe::mqtt(&cfg).await).into_response()
 }
 
 async fn put_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) -> Response {
@@ -434,6 +442,9 @@ async fn put_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) -> 
     };
     // Probe first: wrong credentials must never reach hub.json, or a running house would
     // restart into a broker it cannot reach.
+    if let Err(r) = s.probes.take() {
+        return r;
+    }
     let result = probe::mqtt(&cfg).await;
     if !result.ok {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(result)).into_response();
@@ -529,10 +540,15 @@ fn build_database_url(
 }
 
 async fn test_database(State(s): State<RouteState>, Json(input): Json<DatabaseInput>) -> Response {
-    match database_candidate(&s.ctx, &input).await {
-        Ok(url) => Json(probe::database(&url).await).into_response(),
-        Err(r) => r,
+    let url = match database_candidate(&s.ctx, &input).await {
+        Ok(url) => url,
+        Err(r) => return r,
+    };
+    if let Err(r) = s.probes.take() {
+        return r;
     }
+    // A test writes nothing: the migrations run only on the database being saved.
+    Json(probe::database_read_only(&url).await).into_response()
 }
 
 async fn put_database(State(s): State<RouteState>, Json(input): Json<DatabaseInput>) -> Response {
@@ -546,6 +562,9 @@ async fn put_database(State(s): State<RouteState>, Json(input): Json<DatabaseInp
         Ok(url) => url,
         Err(r) => return r,
     };
+    if let Err(r) = s.probes.take() {
+        return r;
+    }
     let result: TestResult = probe::database(&url).await;
     if !result.ok {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(result)).into_response();

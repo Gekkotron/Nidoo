@@ -1,6 +1,9 @@
 use super::*;
 use crate::fixture;
-use nidoo_core::model::Command;
+use crate::intent::Change;
+use crate::lexicon::Colour;
+use nidoo_climate::doc::Setpoint;
+use nidoo_core::model::{Availability, Command, Kind, StateValue};
 
 fn p(s: &str) -> Plan {
     let f = fixture::house();

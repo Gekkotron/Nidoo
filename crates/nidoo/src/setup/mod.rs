@@ -7,6 +7,7 @@ pub mod fs;
 pub mod hub_file;
 pub mod mobile;
 pub mod probe;
+pub mod probe_limit;
 pub mod restart;
 mod restore_routes;
 pub mod routes;

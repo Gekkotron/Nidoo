@@ -1,3 +1,4 @@
+use super::actions::backup_detail;
 use super::*;
 use chrono::TimeZone;
 use nidoo_core::command::Publish;
