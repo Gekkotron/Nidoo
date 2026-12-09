@@ -251,6 +251,11 @@ fn frigate_candidate(old: &FrigateConfig, input: FrigateInput) -> Result<Frigate
 }
 
 /// The Home Assistant config a request would save, on top of the stored one.
+/// Why a save that turns the bridge on under Home Assistant's own discovery prefix is refused.
+const HA_PREFIX_CLASH: &str = "The Home Assistant bridge cannot publish under the homeassistant \
+discovery prefix: Home Assistant would show every entity twice. Put nidoo first in the \
+discovery prefixes";
+
 fn homeassistant_candidate(
     old: &HomeAssistantConfig,
     input: HomeAssistantInput,
@@ -427,6 +432,13 @@ pub async fn write_section(
     merge(section, body, &mut next, &file)?;
     check_save(ctx.mode, section, &file, &next)
         .map_err(|problems| unprocessable(&joined(&problems)))?;
+    // Only a save that brings the clash in is refused; one already there (an older hub) leaves
+    // the bridge off without blocking every other save.
+    if assemble(&file, &next).homeassistant_prefix_clash()
+        && !assemble(&file, &held).homeassistant_prefix_clash()
+    {
+        return Err(unprocessable(HA_PREFIX_CLASH));
+    }
     // Only the edited row: the others in memory may be defaults the hub fell back to while
     // the database was down, and must not overwrite the stored ones.
     if let Err(error) = save_section(db, section, &next).await {
@@ -546,11 +558,16 @@ async fn test_homeassistant(State(s): State<RouteState>, Json(body): Json<Value>
         Err(e) => return e.into_response(),
     };
     let old = s.ctx.sections.lock().await.homeassistant.clone();
+    // A test runs whether or not the bridge is switched on: a missing token is reported as a
+    // failed test below, not refused as a save would be.
+    let input = HomeAssistantInput {
+        enabled: false,
+        ..input
+    };
     let mut cfg = match homeassistant_candidate(&old, input) {
         Ok(cfg) => cfg,
         Err(e) => return e.into_response(),
     };
-    // A test runs whether or not the bridge is switched on.
     cfg.enabled = true;
     let Some((url, token)) = cfg.link() else {
         return failed("Enter the Home Assistant address and token");

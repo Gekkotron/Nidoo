@@ -105,6 +105,10 @@ impl Default for TopicsConfig {
 /// where Zigbee2MQTT and most bridges publish out of the box.
 pub const DEFAULT_DISCOVERY_PREFIXES: [&str; 2] = ["nidoo", "homeassistant"];
 
+/// The discovery prefix Home Assistant's MQTT integration reads by default. The HA bridge
+/// never publishes under it: HA would make a copy of every bridged entity.
+pub const HA_DISCOVERY_PREFIX: &str = "homeassistant";
+
 /// The default up to v0.1.36. Every hub set up before then stores it, so it is read as
 /// [`DEFAULT_DISCOVERY_PREFIXES`]: those hubs pick up `homeassistant/` discovery on upgrade.
 const LEGACY_DISCOVERY_PREFIXES: [&str; 1] = ["nidoo"];
@@ -1112,6 +1116,14 @@ pub fn merge_env(mut figment: Figment, keep: fn(&str) -> bool) -> Figment {
 }
 
 impl Config {
+    /// Whether the Home Assistant bridge is on while the first discovery prefix, the one it
+    /// publishes under, is [`HA_DISCOVERY_PREFIX`]. The bridge then stays off.
+    pub fn homeassistant_prefix_clash(&self) -> bool {
+        self.homeassistant.enabled
+            && self.topics.discovery_prefixes.first().map(String::as_str)
+                == Some(HA_DISCOVERY_PREFIX)
+    }
+
     /// Runs every section check and keeps going: every problem, each tagged with its section.
     pub fn validate_all(&self) -> Result<(), Vec<ConfigProblem>> {
         let mut out = self.topics.problems();

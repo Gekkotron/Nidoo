@@ -1,6 +1,7 @@
 //! The Home Assistant bridge against a fake HA WebSocket server, with every publish echoed
 //! back into the hub as the broker would.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -191,6 +192,7 @@ fn timing() -> Timing {
         refused_wait: Duration::from_secs(600),
         settle: Duration::ZERO,
         retry: Duration::from_millis(50),
+        load: Duration::from_secs(3),
     }
 }
 
@@ -208,19 +210,31 @@ fn config(url: &str, token: &str) -> Config {
 type Seen = Arc<Mutex<Vec<Publish>>>;
 
 fn hub_with(cfg: &Config) -> (Arc<Hub>, Seen) {
+    let (hub, seen, _) = hub_gated(cfg);
+    (hub, seen)
+}
+
+/// [`hub_with`], with a switch that stalls the broker: while it is on, nothing leaves the
+/// hub's publish queue.
+fn hub_gated(cfg: &Config) -> (Arc<Hub>, Seen, Arc<AtomicBool>) {
     let (tx, mut rx) = mpsc::channel::<Publish>(64);
     let hub = Hub::new(cfg, tx);
     hub.set_connection(ConnectionStatus::Online);
     hub.on_suback();
     let seen: Seen = Arc::default();
-    let (h, s) = (Arc::clone(&hub), Arc::clone(&seen));
+    let stalled = Arc::new(AtomicBool::new(false));
+    let (h, s, st) = (Arc::clone(&hub), Arc::clone(&seen), Arc::clone(&stalled));
     tokio::spawn(async move {
-        while let Some(p) = rx.recv().await {
+        loop {
+            while st.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let Some(p) = rx.recv().await else { return };
             s.lock().unwrap().push(p.clone());
             h.ingest_message(&p.topic, p.payload.as_bytes(), p.retain);
         }
     });
-    (hub, seen)
+    (hub, seen, stalled)
 }
 
 /// Waits until a publish of `topic` with `payload` was seen.
@@ -482,4 +496,118 @@ async fn with_the_bridge_off_its_retained_topics_are_cleared() {
     assert!(!cleared.contains(&"nidoo/light/other/x/config".to_owned()));
     assert!(hub.entity_view("ha_light_k").is_none());
     assert!(hub.entity_view("other_x").is_some());
+}
+
+#[tokio::test]
+async fn the_socket_is_read_while_the_broker_is_slow() {
+    let mut ha = FakeHa::start(world()).await;
+    let (hub, seen_, stalled) = hub_gated(&config(&ha.url, TOKEN));
+    let task = spawn_with(&hub, timing());
+    seen(&seen_, BRIDGE, "online").await;
+
+    // The broker stops taking publishes while HA sends a burst: far more than half the
+    // hub's queue, so each publish past that waits.
+    stalled.store(true, Ordering::SeqCst);
+    for i in 0..60 {
+        let word = if i % 2 == 1 { "on" } else { "off" };
+        ha.event(
+            "state_changed",
+            json!({"entity_id": "light.k", "new_state": light(word, Some(i + 1))}),
+        );
+    }
+    while ha.frames.try_recv().is_ok() {}
+    // Pings keep going out and their pongs are read: the link stays up past the pong timeout.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        for _ in 0..4 {
+            ha.frame("ping").await;
+        }
+    })
+    .await
+    .expect("the bridge keeps pinging while the publishes wait");
+    tokio::time::sleep(timing().pong + Duration::from_millis(500)).await;
+    assert_eq!(*ha.connections.lock().unwrap(), 1);
+
+    // The broker is back: the last state goes out.
+    stalled.store(false, Ordering::SeqCst);
+    seen(
+        &seen_,
+        "nidoo/ha/ha_light_k/state",
+        r#"{"brightness":60,"state":"ON"}"#,
+    )
+    .await;
+    assert_eq!(count(&seen_, BRIDGE, "offline"), 0);
+    assert_eq!(*ha.connections.lock().unwrap(), 1);
+    task.abort();
+}
+
+#[tokio::test]
+async fn a_just_created_mqtt_entity_is_never_bridged() {
+    let ha = FakeHa::start(world()).await;
+    let (hub, seen_) = hub_with(&config(&ha.url, TOKEN));
+    let task = spawn_with(&hub, timing());
+    seen(&seen_, BRIDGE, "online").await;
+
+    // HA creates two entities: one read from MQTT, one not. Each registry row comes before
+    // its first state, as in HA; the bridge re-fetches the registries meanwhile.
+    {
+        let mut w = ha.world.lock().unwrap();
+        let list = w.entities.as_array_mut().unwrap();
+        list.push(json!({"entity_id": "switch.new_z2m", "platform": "mqtt"}));
+        list.push(json!({"entity_id": "switch.new_plug", "platform": "shelly"}));
+    }
+    ha.event(
+        "entity_registry_updated",
+        json!({"action": "create", "entity_id": "switch.new_z2m"}),
+    );
+    ha.event(
+        "entity_registry_updated",
+        json!({"action": "create", "entity_id": "switch.new_plug"}),
+    );
+    for id in ["switch.new_z2m", "switch.new_plug"] {
+        ha.event(
+            "state_changed",
+            json!({"entity_id": id, "new_state": {"entity_id": id, "state": "on", "attributes": {}}}),
+        );
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while hub.entity_view("ha_switch_new_plug").map(|e| e.state.value)
+            != Some(StateValue::OnOff(true))
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the new plug comes in with its state");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        seen_
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|p| !p.topic.contains("ha_switch_new_z2m")),
+        "HA's MQTT entity was bridged"
+    );
+    assert!(hub.entity_view("ha_switch_new_z2m").is_none());
+    task.abort();
+}
+
+#[tokio::test]
+async fn the_bridge_refuses_home_assistants_own_discovery_prefix() {
+    let mut cfg = config("http://127.0.0.1:9", TOKEN);
+    cfg.topics.discovery_prefixes = vec!["homeassistant".to_owned(), "nidoo".to_owned()];
+    let (hub, seen_) = hub_with(&cfg);
+    // HA's MQTT integration would copy every bridged entity back into HA.
+    assert!(hub.start_homeassistant().is_none());
+    // What an earlier run left there is cleared, as with the bridge off.
+    let config =
+        json!({"unique_id": "ha_light_k", "state_topic": "homeassistant/ha/ha_light_k/state",
+                        "command_topic": "homeassistant/ha/ha_light_k/set"})
+        .to_string();
+    hub.ingest_message(
+        "homeassistant/light/ha/ha_light_k/config",
+        config.as_bytes(),
+        true,
+    );
+    seen(&seen_, "homeassistant/light/ha/ha_light_k/config", "").await;
+    assert!(hub.entity_view("ha_light_k").is_none());
 }

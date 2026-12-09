@@ -8,7 +8,7 @@ use nidoo_ha::filter::Filter;
 use nidoo_ha::protocol::HaState;
 use nidoo_ha::registry::Registries;
 use nidoo_ha::translate::{self, Discovery};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Every state suffix a translation may publish, cleared with the config.
 const SUFFIXES: [&str; 9] = [
@@ -21,6 +21,27 @@ const SUFFIXES: [&str; 9] = [
     "percentage",
     "preset",
     "availability",
+];
+
+/// The attributes a discovery config is built from. Some come and go with the state
+/// (`hvac_action`, a media player's `supported_features`, nearly all of them while the entity
+/// is unavailable), so the mirror keeps the last value of each: a plain state change then
+/// never republishes the config, and controls do not appear and disappear. Features add up.
+const CAPABILITIES: [&str; 14] = [
+    "supported_features",
+    "supported_color_modes",
+    "min_color_temp_kelvin",
+    "max_color_temp_kelvin",
+    "effect_list",
+    "hvac_modes",
+    "hvac_action",
+    "min_temp",
+    "max_temp",
+    "target_temp_step",
+    "preset_modes",
+    "device_class",
+    "unit_of_measurement",
+    "state_class",
 ];
 
 /// A bridged entity: its HA id and its Nidoo component.
@@ -37,6 +58,8 @@ pub struct Mirror {
     registries: Registries,
     /// Every HA state seen, bridged or not, by entity id.
     states: HashMap<String, HaState>,
+    /// The last value of each of the [`CAPABILITIES`] seen, by entity id.
+    capabilities: HashMap<String, Map<String, Value>>,
     /// The configs published on this run, by config topic: an unchanged one is not sent again.
     configs: HashMap<String, String>,
     /// The entities bridged now, by object id.
@@ -63,6 +86,7 @@ impl Mirror {
             filter,
             registries: Registries::default(),
             states: HashMap::new(),
+            capabilities: HashMap::new(),
             configs: HashMap::new(),
             objects: BTreeMap::new(),
             unsent: HashMap::new(),
@@ -84,6 +108,11 @@ impl Mirror {
             translate::bridge_availability_topic(&self.prefix),
             "offline".to_owned(),
         )
+    }
+
+    /// Whether HA's entity registry, as last read, has a row for `entity_id`.
+    pub fn has_registry_row(&self, entity_id: &str) -> bool {
+        self.registries.entities.contains_key(entity_id)
     }
 
     /// The HA entity id published as `object_id`, while it is bridged.
@@ -136,7 +165,8 @@ impl Mirror {
         out
     }
 
-    /// The discovery of `entity_id` when it is bridged now.
+    /// The discovery of `entity_id` when it is bridged now, from its state with the
+    /// capabilities it has shown.
     fn wanted(&self, entity_id: &str) -> Option<Discovery> {
         let state = self.states.get(entity_id)?;
         if !self
@@ -145,7 +175,32 @@ impl Mirror {
         {
             return None;
         }
-        translate::discovery(&self.prefix, state, &self.registries)
+        let mut state = state.clone();
+        if let Some(capabilities) = self.capabilities.get(entity_id) {
+            for (key, value) in capabilities {
+                state.attributes.insert(key.clone(), value.clone());
+            }
+        }
+        translate::discovery(&self.prefix, &state, &self.registries)
+    }
+
+    /// Stores `state`, and keeps the [`CAPABILITIES`] it shows.
+    fn store(&mut self, state: HaState) {
+        let kept = self
+            .capabilities
+            .entry(state.entity_id.clone())
+            .or_default();
+        for key in CAPABILITIES {
+            let Some(value) = state.attributes.get(key).filter(|v| !v.is_null()) else {
+                continue;
+            };
+            let value = match (key, kept.get(key).and_then(Value::as_u64), value.as_u64()) {
+                ("supported_features", Some(old), Some(new)) => Value::from(old | new),
+                _ => value.clone(),
+            };
+            kept.insert(key.to_owned(), value);
+        }
+        self.states.insert(state.entity_id.clone(), state);
     }
 
     /// Brings one entity's config in line: published when new or changed, cleared when it is
@@ -225,10 +280,13 @@ impl Mirror {
         existing: &[(String, String)],
     ) -> Vec<Publish> {
         self.registries = registries;
-        self.states = states
-            .into_iter()
-            .map(|s| (s.entity_id.clone(), s))
-            .collect();
+        self.states.clear();
+        for state in states {
+            self.store(state);
+        }
+        // Capabilities outlive a reconnect, but not the entity.
+        let states = &self.states;
+        self.capabilities.retain(|id, _| states.contains_key(id));
         let mut out = Vec::new();
         self.sync_all(&mut out);
         let ids: Vec<String> = self.objects.values().map(|b| b.entity_id.clone()).collect();
@@ -261,11 +319,10 @@ impl Mirror {
             return out;
         };
         match data.get("new_state").and_then(HaState::from_value) {
-            Some(state) => {
-                self.states.insert(entity_id.to_owned(), state);
-            }
+            Some(state) => self.store(state),
             None => {
                 self.states.remove(entity_id);
+                self.capabilities.remove(entity_id);
             }
         }
         self.sync_one(entity_id, &mut out);
@@ -527,5 +584,55 @@ mod tests {
         let t = topics(&out);
         assert_eq!(t[0].0, "nidoo/switch/ha/ha_switch_plug/config");
         assert!(t.contains(&("nidoo/ha/ha_switch_plug/state", "ON")));
+    }
+
+    fn configs(out: &[Publish]) -> Vec<&Publish> {
+        out.iter()
+            .filter(|p| p.topic.ends_with("/config"))
+            .collect()
+    }
+
+    #[test]
+    fn a_plain_state_change_keeps_the_config() {
+        let mut m = mirror();
+        m.load(Registries::default(), vec![], &[]);
+        let climate = |word: &str, action: Value| {
+            json!({"entity_id": "climate.h", "new_state": {"entity_id": "climate.h",
+                   "state": word, "attributes": {"hvac_modes": ["off", "heat"],
+                                                 "hvac_action": action}}})
+        };
+        let out = m.on_state(&climate("heat", json!("heating")));
+        assert_eq!(configs(&out).len(), 1);
+        assert!(configs(&out)[0].payload.contains("action_topic"));
+        // HA drops `hvac_action` when the heating is off: the action topic stays.
+        let out = m.on_state(&climate("off", Value::Null));
+        assert!(configs(&out).is_empty(), "{:?}", topics(&out));
+
+        let player = |word: &str, attributes: Value| {
+            json!({"entity_id": "media_player.tv", "new_state": {"entity_id": "media_player.tv",
+                   "state": word, "attributes": attributes}})
+        };
+        let out = m.on_state(&player("playing", json!({"supported_features": 16384 | 1})));
+        assert!(configs(&out)[0].payload.contains(r#"["play","pause"]"#));
+        // Fewer features while off, none while unavailable: the controls stay.
+        for (word, attributes) in [
+            ("off", json!({"supported_features": 0})),
+            ("unavailable", json!({})),
+            ("playing", json!({"supported_features": 16384 | 1})),
+        ] {
+            let out = m.on_state(&player(word, attributes));
+            assert!(configs(&out).is_empty(), "{word}: {:?}", topics(&out));
+        }
+        // A feature that shows up is added.
+        let out = m.on_state(&player("playing", json!({"supported_features": 32})));
+        assert!(
+            configs(&out)[0]
+                .payload
+                .contains(r#"["play","pause","next"]"#)
+        );
+        // Gone from HA, then back with less: it starts over.
+        m.on_state(&json!({"entity_id": "media_player.tv", "new_state": null}));
+        let out = m.on_state(&player("playing", json!({"supported_features": 1})));
+        assert!(configs(&out)[0].payload.contains(r#"["pause"]"#));
     }
 }
