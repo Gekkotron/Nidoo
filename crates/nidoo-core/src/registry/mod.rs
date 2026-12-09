@@ -61,7 +61,7 @@ impl RegistryConfig {
 impl Default for RegistryConfig {
     fn default() -> Self {
         Self {
-            discovery_prefixes: vec!["nidoo".to_owned()],
+            discovery_prefixes: vec!["nidoo".to_owned(), "homeassistant".to_owned()],
             ui_prefix: "nidoo/ui".to_owned(),
             z2m_base: "zigbee2mqtt".to_owned(),
             reserved: Self::default_reserved(),

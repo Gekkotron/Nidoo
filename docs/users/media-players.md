@@ -30,7 +30,7 @@ A media player has no volume in Nidoo: the volume belongs to the speakers
 
 ## The MQTT contract
 
-`<prefix>` is a discovery prefix the hub reads (`homeassistant` by default),
+`<prefix>` is a discovery prefix the hub reads (`nidoo` or `homeassistant` by default),
 `<node_id>` names your player and `<root>` is the topic root it uses.
 
 **Discovery**, retained, on `<prefix>/media_player/<node_id>/<object_id>/config`

@@ -5,10 +5,12 @@ use crate::energy_view::energy_view;
 use crate::house::House;
 use crate::i18n::devices::availability_text;
 use crate::i18n::settings::{SettingsText as T, settings_text};
+use crate::i18n::setup::{SetupText, setup_text};
 use crate::i18n::{Lang, use_lang};
 use crate::screens::energy_preview::EnergyPreview;
 use crate::screens::entity_sheet::availability_class;
 use crate::setup::connection::{DatabaseForm, MqttForm};
+use crate::setup::discovery::DiscoveryForm;
 use crate::setup::services::basic::WeatherForm;
 use crate::setup::services::keys::{FrigateForm, HomeAssistantForm, PushForm, SolcastForm};
 use crate::setup::welcome::LocationForm;
@@ -140,8 +142,8 @@ pub(super) fn AppearancePage() -> impl IntoView {
     }
 }
 
-/// The Zigbee2MQTT sub-page: the bridge, the firmware updates waiting, the counts and the way
-/// to the devices list.
+/// The Zigbee2MQTT sub-page: the bridge, the discovery prefixes, the firmware updates waiting,
+/// the counts and the way to the devices list.
 #[component]
 pub fn ZigbeePage() -> impl IntoView {
     let house = expect_context::<House>();
@@ -180,6 +182,10 @@ pub fn ZigbeePage() -> impl IntoView {
                 </div>
             </dl>
         </Panel>
+        <section class="sheet__panel">
+            <h2 class="sheet__heading">{move || setup_text(lang(), SetupText::DiscoveryTitle)}</h2>
+            <DiscoveryForm applying_target="/settings/zigbee2mqtt".to_owned() />
+        </section>
         <Panel title=T::UpdatesAvailable>
             {move || {
                 let pending = house.devices.with(|ds| pending_updates(ds));
