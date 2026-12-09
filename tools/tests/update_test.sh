@@ -32,7 +32,9 @@ if [ "\${1:-}" = pull ] && [ -n "\${STUB_GIT_NEW_SCRIPT:-}" ]; then
 fi
 STUB
   # STUB_SOUND: unset (no nidoo-sound container), "running" or "stopped".
-  # STUB_PULL_FAILS=1: every `pull` fails. STUB_IMAGE_VERSION: the version label
+  # STUB_UNPULLABLE=TEXT: `docker pull` fails for the images whose name holds
+  # TEXT. `docker compose pull` would still exit 0, as the real one does for a
+  # service that has a `build:` section. STUB_IMAGE_VERSION: the version label
   # `image inspect` reports.
   cat > "$T/bin/docker" <<STUB
 #!/usr/bin/env bash
@@ -43,8 +45,18 @@ case "\$*" in
       running:*|stopped:*--all*) echo 0123abcd ;;
     esac
     ;;
-  *" pull"*)
-    [ -z "\${STUB_PULL_FAILS:-}" ] || exit 1
+  *"config --images"*)
+    case "\$*" in
+      *" sound") echo ghcr.io/gekkotron/nidoo-sound:latest ;;
+      *" hub") echo ghcr.io/gekkotron/nidoo:latest ;;
+      *) printf '%s\n' ghcr.io/gekkotron/nidoo:latest eclipse-mosquitto:2.0.22 \\
+           timescale/timescaledb:2.30.2-pg17 ghcr.io/gekkotron/nidoo:latest ;;
+    esac
+    ;;
+  "pull "*)
+    case "\$2" in
+      *"\${STUB_UNPULLABLE:-no such image}"*) exit 1 ;;
+    esac
     ;;
   "image inspect"*)
     [ -n "\${STUB_IMAGE_VERSION:-}" ] || exit 1
@@ -65,8 +77,7 @@ assert_file() { [ -f "$1" ] || fail "missing file: $1"; }
 assert_content() { [ "$(cat "$1")" = "$2" ] || fail "$1 is '$(cat "$1")', expected '$2'"; }
 assert_out() { case "$OUT" in *"$1"*) ;; *) fail "output lacks: $1" ;; esac; }
 
-HUB_PULL='docker compose pull hub'
-ALL_PULL='docker compose pull'
+HUB_PULL='docker pull ghcr.io/gekkotron/nidoo:latest'
 HUB='docker compose up -d hub'
 ALL='docker compose up -d'
 HUB_BUILD='docker compose up -d --build hub'
@@ -200,7 +211,7 @@ test_no_reload_without_the_bundled_broker() {
   assert_no_log "$HUP"
 }
 
-SOUND_PULL='docker compose --profile sound pull sound'
+SOUND_PULL='docker pull ghcr.io/gekkotron/nidoo-sound:latest'
 SOUND_UP='docker compose --profile sound up -d sound'
 SOUND_UP_BUILD='docker compose --profile sound up -d --build sound'
 SOUND_BUILD='docker compose --profile sound build sound'
@@ -248,9 +259,13 @@ test_pulls_before_restarting() {
     || fail "the restart must come after the pull"
   setup
   run_update --all
-  assert_log "$ALL_PULL"
+  assert_log "$HUB_PULL"
+  assert_log "docker pull eclipse-mosquitto:2.0.22"
+  assert_log "docker pull timescale/timescaledb:2.30.2-pg17"
+  [ "$(grep -c -Fx -- "$HUB_PULL" "$LOG")" = 1 ] || fail "the image init and hub share must be pulled once"
   assert_log "$ALL"
   assert_no_log "$ALL_BUILD"
+  ! grep -q '^docker compose .*pull' "$LOG" || fail "docker compose pull hides a failed pull of a buildable image"
 }
 
 test_build_flag_compiles_here() {
@@ -267,12 +282,25 @@ test_build_flag_compiles_here() {
 
 test_a_failed_pull_builds_instead() {
   setup
-  STUB_SOUND=running STUB_PULL_FAILS=1 run_update --hub-only
+  STUB_SOUND=running STUB_UNPULLABLE=gekkotron run_update --hub-only
   assert_log "$HUB_PULL"
   assert_log "$HUB_BUILD"
   assert_no_log "$HUB"
+  assert_log "$SOUND_PULL"
   assert_log "$SOUND_UP_BUILD"
-  assert_out "could not pull the images; building them from this checkout instead"
+  assert_no_log "$SOUND_UP"
+  assert_out "could not pull ghcr.io/gekkotron/nidoo:latest; building the images from this checkout instead"
+  # Whole stack: the third-party images pull, the hub's does not.
+  setup
+  STUB_UNPULLABLE=gekkotron/nidoo: run_update --all
+  assert_log "$ALL_BUILD"
+  assert_no_log "$ALL"
+  # Only nidoo-sound's image is missing: the hub still uses the pulled one.
+  setup
+  STUB_SOUND=stopped STUB_UNPULLABLE=nidoo-sound run_update --hub-only
+  assert_log "$HUB"
+  assert_no_log "$HUB_BUILD"
+  assert_log "$SOUND_BUILD"
 }
 
 test_warns_when_the_image_lags_the_checkout() {

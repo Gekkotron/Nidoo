@@ -112,20 +112,31 @@ main() {
 
 # Usage: pull [--profile NAME] [service...]
 # Pulls the images of the given services (all of them when none is given).
-# Fails when --build was asked for or the pull fails, so the caller builds.
+# Fails when --build was asked for or an image cannot be pulled, so the caller
+# builds.
+#
+# One `docker pull` per image rather than `docker compose pull`: compose exits
+# 0 when the image of a service that has a `build:` section (hub, init, sound)
+# cannot be pulled, it only warns that it must be built. The `up -d` that
+# follows would then keep an older local image and look successful.
 pull() {
   [ "$BUILD" = 0 ] || return 1
-  local profile=()
+  local profile=() images image
   if [ "${1:-}" = --profile ]; then
     profile=(--profile "$2")
     shift 2
   fi
-  echo "==> docker compose ${profile[*]+${profile[*]} }pull${*:+ $*}"
-  if docker compose ${profile[@]+"${profile[@]}"} pull "$@"; then
-    return 0
+  if ! images="$(docker compose ${profile[@]+"${profile[@]}"} config --images "$@" | sort -u)" || [ -z "$images" ]; then
+    echo "==> could not list the images; building them from this checkout instead"
+    return 1
   fi
-  echo "==> could not pull the images; building them from this checkout instead"
-  return 1
+  for image in $images; do
+    echo "==> docker pull $image"
+    if ! docker pull "$image"; then
+      echo "==> could not pull $image; building the images from this checkout instead"
+      return 1
+    fi
+  done
 }
 
 # Right after a merge, CI is still publishing the new release: the `latest`
