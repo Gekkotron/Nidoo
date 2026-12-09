@@ -56,7 +56,6 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha2 = "0.10"
 nidoo-voice = { path = "../nidoo-voice" }
 tar = "0.4"
-bzip2 = "0.5"
 bytes = "1"
 sqlx.workspace = true
 thiserror.workspace = true
