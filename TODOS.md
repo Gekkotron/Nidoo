@@ -32,7 +32,7 @@ Spec: `docs/superpowers/specs/2026-11-02-assist-design.md`. Plan: `docs/superpow
 What `nidoo-sound` does not support yet (see Supported features in `crates/nidoo-sound/README.md`). Each is its own brainstorm.
 
 - [ ] **P3** Music per room: several inputs, each played on a chosen set of rooms (Sendspin groups), instead of one source in every room; pick the rooms from Nidoo.
-- [ ] **P3** Compressed audio to the satellites (FLAC, which the Sendspin spec asks servers to offer): less Wi-Fi than raw PCM (about 1.5 Mbit/s per satellite today).
+- [x] **P3** Compressed audio to the satellites (FLAC, which the Sendspin spec asks servers to offer): less Wi-Fi than raw PCM (about 1.5 Mbit/s per satellite today). Done 2026-12-08: `nidoo-sound` sends FLAC (48 kHz, stereo, 16 bit, one frame per 20 ms chunk) to players that list it before PCM; the satellite configs list `codecs: [flac, pcm]`, so satellites need a reflash to get it. The Mac satellite keeps PCM.
 - [ ] **P3** Pairing: pair each player instead of the shared unpaired-access key, so only paired players can play and a man in the middle on the LAN is shut out.
 - [ ] **P3** Advertise `_sendspin-server._tcp`, so players that only dial advertised servers find the service, without giving two connections to a player that both advertises and dials.
 - [ ] **P3** Controller and metadata roles, and `group/update`: now-playing title and artwork on the players, play, pause and next from them.

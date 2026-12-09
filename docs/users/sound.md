@@ -258,14 +258,16 @@ house answers on it while the room's music is held. See
 - **Talking to a satellite**: the room's music is held while it listens (see
   [Talk to a satellite](talk-to-a-satellite.md)).
 
-Not supported yet: several sources or different music per room, compressed
-audio (FLAC), pairing. They are ideas for later, listed in the repository's
+Not supported yet: several sources or different music per room, pairing. They are ideas for later, listed in the repository's
 `TODOS.md`; the details are in `crates/nidoo-sound/README.md`.
 
 ## Known limits
 
-- Audio travels as uncompressed PCM (about 1.5 Mbit/s per satellite), fine on
-  a home LAN.
+- Audio travels as FLAC to the satellites (lossless, usually a half to two
+  thirds of the 1.5 Mbit/s of uncompressed PCM, next to nothing in silence).
+  Players that do not list FLAC, such as the Mac satellite, get uncompressed
+  PCM. A satellite flashed before FLAC was added lists only PCM: flash it
+  again to get FLAC.
 - `nidoo-sound` connects to the satellites; satellites that connect to a
   server themselves (`_sendspin-server._tcp`) are not supported.
 - Satellites accept the protocol's **unpaired access**: the connection is
