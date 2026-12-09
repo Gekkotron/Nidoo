@@ -60,6 +60,24 @@ pub enum WidgetKind {
     MediaPlayer,
 }
 
+impl WidgetKind {
+    /// Every kind, in declaration order. `all_kinds_listed` fails to build when a kind is missing.
+    pub const ALL: [WidgetKind; 12] = [
+        WidgetKind::Light,
+        WidgetKind::Cover,
+        WidgetKind::Climate,
+        WidgetKind::Lock,
+        WidgetKind::Sensor,
+        WidgetKind::RoomGroup,
+        WidgetKind::FlowButton,
+        WidgetKind::EnergyStat,
+        WidgetKind::HistoryChart,
+        WidgetKind::Camera,
+        WidgetKind::WaterHeater,
+        WidgetKind::MediaPlayer,
+    ];
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub enum Span {
@@ -80,6 +98,16 @@ pub enum Span {
 }
 
 impl Span {
+    /// Every span, in declaration order. `all_spans_listed` fails to build when a span is missing.
+    pub const ALL: [Span; 6] = [
+        Span::X1x1,
+        Span::X2x1,
+        Span::X2x2,
+        Span::X1x2,
+        Span::X4x2,
+        Span::X6x3,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Span::X1x1 => "1x1",
@@ -208,6 +236,44 @@ mod tests {
                 serde_json::from_str::<Span>(&format!("\"{w}\"")).unwrap(),
                 s
             );
+        }
+    }
+
+    /// Adding a kind breaks this match: add it to [`WidgetKind::ALL`] too.
+    #[test]
+    fn all_kinds_listed() {
+        for (i, kind) in WidgetKind::ALL.into_iter().enumerate() {
+            let index = match kind {
+                WidgetKind::Light => 0,
+                WidgetKind::Cover => 1,
+                WidgetKind::Climate => 2,
+                WidgetKind::Lock => 3,
+                WidgetKind::Sensor => 4,
+                WidgetKind::RoomGroup => 5,
+                WidgetKind::FlowButton => 6,
+                WidgetKind::EnergyStat => 7,
+                WidgetKind::HistoryChart => 8,
+                WidgetKind::Camera => 9,
+                WidgetKind::WaterHeater => 10,
+                WidgetKind::MediaPlayer => 11,
+            };
+            assert_eq!(i, index, "{kind:?}");
+        }
+    }
+
+    /// Adding a span breaks this match: add it to [`Span::ALL`] too.
+    #[test]
+    fn all_spans_listed() {
+        for (i, span) in Span::ALL.into_iter().enumerate() {
+            let index = match span {
+                Span::X1x1 => 0,
+                Span::X2x1 => 1,
+                Span::X2x2 => 2,
+                Span::X1x2 => 3,
+                Span::X4x2 => 4,
+                Span::X6x3 => 5,
+            };
+            assert_eq!(i, index, "{span:?}");
         }
     }
 
