@@ -4,9 +4,10 @@ use super::{VERSION, connection_word, pending_updates};
 use crate::energy_view::energy_view;
 use crate::house::House;
 use crate::i18n::devices::availability_text;
-use crate::i18n::settings::{SettingsText as T, settings_text};
+use crate::i18n::settings::{SettingsText as T, UPDATE_COMMAND, settings_text, update_available};
 use crate::i18n::setup::{SetupText, setup_text};
 use crate::i18n::{Lang, use_lang};
+use crate::screens::alarm_settings::SwitchRow;
 use crate::screens::energy_preview::EnergyPreview;
 use crate::screens::entity_sheet::availability_class;
 use crate::setup::connection::{DatabaseForm, MqttForm};
@@ -15,8 +16,9 @@ use crate::setup::services::basic::WeatherForm;
 use crate::setup::services::keys::{FrigateForm, HomeAssistantForm, PushForm, SolcastForm};
 use crate::setup::welcome::LocationForm;
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_router::components::A;
-use nidoo_api::ConnectionStatus;
+use nidoo_api::{ConnectionStatus, ReleaseView};
 
 /// The home's place, edited with the wizard's form. A running hub restarts on every save, so
 /// the overlay reloads this page and `on_saved` has nothing to do.
@@ -309,15 +311,107 @@ pub(super) fn McpPage() -> impl IntoView {
     }
 }
 
+/// Settings → About: the hub, the newest release and the release-check switch.
 #[component]
-pub(super) fn AboutPage() -> impl IntoView {
+pub fn AboutPage() -> impl IntoView {
+    let lang = use_lang();
+    let release = RwSignal::new(None::<ReleaseView>);
+    let saving = RwSignal::new(false);
+    let save_error = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(v) = crate::api::get_system_update().await
+                && saving.try_get_untracked() == Some(false)
+            {
+                release.try_set(Some(v));
+            }
+        });
+    });
+    let enabled = Signal::derive(move || release.with(|r| r.as_ref().is_some_and(|r| r.enabled)));
+    let toggle = Callback::new(move |on: bool| {
+        if saving.get_untracked() {
+            return;
+        }
+        let before = release.get_untracked();
+        release.update(|r| {
+            if let Some(r) = r {
+                r.enabled = on;
+                r.available &= on;
+            }
+        });
+        saving.set(true);
+        save_error.set(None);
+        spawn_local(async move {
+            match crate::api::set_update_check(on).await {
+                Ok(saved) => {
+                    release.try_set(Some(saved));
+                }
+                Err(e) => {
+                    release.try_set(before);
+                    save_error.try_set(Some(e.error));
+                }
+            }
+            saving.try_set(false);
+        });
+    });
+    let latest = move || {
+        release
+            .with(|r| r.as_ref().and_then(|r| r.latest.clone()))
+            .map_or_else(|| DASH.to_owned(), |v| format!("v{v}"))
+    };
     view! {
         <Panel title=T::Hub>
             <dl class="sheet__rows">
                 <Row label=T::Product value=settings_text(Lang::En, T::ProductName) />
                 <Row label=T::Version value=VERSION />
+                <Row label=T::LatestRelease value=Signal::derive(latest) />
                 <Row label=T::HubOrigin value=origin() />
             </dl>
+            {move || {
+                release
+                    .get()
+                    .filter(|r| r.available)
+                    .map(|r| {
+                        let version = r.latest.clone().unwrap_or_default();
+                        view! {
+                            <div class="about__update">
+                                <p class="about__update-title">
+                                    {move || update_available(lang(), &version)}
+                                </p>
+                                <p class="about__update-how">
+                                    {move || settings_text(lang(), T::UpdateHow)}
+                                </p>
+                                <Snippet text=UPDATE_COMMAND.to_owned() />
+                                {r
+                                    .url
+                                    .map(|url| {
+                                        view! {
+                                            <a
+                                                class="about__notes"
+                                                href=url
+                                                target="_blank"
+                                                rel="noopener"
+                                            >
+                                                {move || settings_text(lang(), T::ReleaseNotes)}
+                                            </a>
+                                        }
+                                    })}
+                            </div>
+                        }
+                    })
+            }}
+        </Panel>
+        <Panel title=T::Updates>
+            <SwitchRow
+                label=Signal::derive(move || settings_text(lang(), T::CheckUpdates).to_owned())
+                on=enabled
+                on_toggle=toggle
+                busy=saving
+            />
+            <p class="about__hint">{move || settings_text(lang(), T::CheckUpdatesHint)}</p>
+            {move || {
+                save_error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })
+            }}
         </Panel>
     }
 }

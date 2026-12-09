@@ -6,7 +6,7 @@ description: Replace a hand-run Mosquitto and TimescaleDB with the ones in Nidoo
 
 If you already run Mosquitto and TimescaleDB in Docker for the hub, you can let the compose stack own them without losing a retained message or a history row. The stack's services read their data from folders you choose, so the move is mostly: stop the old containers, point the stack at the same folders, start it.
 
-You do not have to do this. A hub with its own broker and database keeps working with `docker compose up -d --build hub`. See [Bring your own broker and database](install-on-linux.md#bring-your-own-broker-and-database).
+You do not have to do this. A hub with its own broker and database keeps working with `docker compose up -d hub`. See [Bring your own broker and database](install-on-linux.md#bring-your-own-broker-and-database).
 
 ## Step 0: upgrade first
 

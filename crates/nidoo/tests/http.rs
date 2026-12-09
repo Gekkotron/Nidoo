@@ -2881,6 +2881,30 @@ async fn put_system_notify_rejects_unknown_fields() {
 }
 
 #[tokio::test]
+async fn get_system_update_reports_current_version() {
+    let server = Server::start().await;
+    let res = server.get("/api/v1/system/update").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let view: Value = res.json().await.expect("json");
+    assert_eq!(view["current"], env!("CARGO_PKG_VERSION"), "{view}");
+    assert_eq!(view["enabled"], true, "{view}");
+    assert_eq!(view["available"], false, "{view}");
+}
+
+#[tokio::test]
+async fn put_system_update_rejects_unknown_fields() {
+    let server = Server::start().await;
+    let res = server
+        .client
+        .put(server.url("/api/v1/system/update"))
+        .json(&json!({ "enabled": false, "extra": 1 }))
+        .send()
+        .await
+        .expect("PUT");
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn get_supervisor_returns_defaults() {
     let server = Server::start().await;
     let res = server.get("/api/v1/supervisor").await;

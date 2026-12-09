@@ -10541,6 +10541,39 @@ dialog.popup::backdrop {
   margin-top: 8px;
 }
 
+/* Settings → About: the update note and the release-check hint. */
+.about__update {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-mint) 12%, transparent);
+}
+
+.about__update-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.about__update-how {
+  margin: 0;
+  font: var(--type-label);
+  color: var(--muted);
+}
+
+.about__notes {
+  font: var(--type-label);
+  color: var(--accent-mint);
+}
+
+.about__hint {
+  margin: 6px 0 0;
+  font: var(--type-label);
+  color: var(--muted);
+}
+
 /* The sensor supervisor card, under "Notify me". */
 .system__supervisor {
   display: flex;

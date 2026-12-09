@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
-use nidoo_api::{ConnectionStatus, DeviceView, UpdateView};
+use nidoo_api::{ConnectionStatus, DeviceView, ReleaseView, UpdateView};
 use nidoo_core::model::Availability;
 
 use crate::house::House;
@@ -34,8 +34,8 @@ mod snippets;
 mod widgets;
 
 pub use page::SettingsPage;
-pub use pages::ZigbeePage;
 use pages::*;
+pub use pages::{AboutPage, ZigbeePage};
 pub(crate) use snippets::CopyButton;
 use snippets::*;
 
@@ -68,6 +68,19 @@ fn connection_word(lang: Lang, status: &ConnectionStatus) -> String {
         },
     )
     .to_owned()
+}
+
+/// The About row on the Settings list: the version, and "update available" when one is.
+fn about_status(release: Option<&ReleaseView>, lang: Lang) -> String {
+    match release {
+        Some(r) if r.available => {
+            format!(
+                "{VERSION} · {}",
+                settings_text(lang, T::UpdateAvailableShort)
+            )
+        }
+        _ => VERSION.to_owned(),
+    }
 }
 
 /// The devices with a firmware update waiting, with that update.
@@ -134,6 +147,14 @@ pub fn SettingsScreen() -> impl IntoView {
             }
         });
     });
+    let release = RwSignal::new(None::<ReleaseView>);
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(v) = crate::api::get_system_update().await {
+                release.try_set(Some(v));
+            }
+        });
+    });
     let mobile = RwSignal::new(None::<nidoo_api::MobileView>);
     Effect::new(move |_| {
         spawn_local(async move {
@@ -197,7 +218,7 @@ pub fn SettingsScreen() -> impl IntoView {
         | SettingsPage::HomeAssistant
         | SettingsPage::Database
         | SettingsPage::Mcp => String::new(),
-        SettingsPage::About => VERSION.to_owned(),
+        SettingsPage::About => release.with(|r| about_status(r.as_ref(), lang())),
     };
 
     let item = move |page: SettingsPage| {
@@ -378,6 +399,32 @@ mod tests {
     use super::*;
 
     const ORIGIN: &str = "http://192.168.1.10:8081";
+
+    fn release(enabled: bool, available: bool) -> ReleaseView {
+        ReleaseView {
+            current: "0.1.25".into(),
+            enabled,
+            latest: Some("0.1.30".into()),
+            available,
+            url: None,
+            checked_at: Some(1),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn about_status_says_when_an_update_is_out() {
+        assert_eq!(about_status(None, Lang::En), VERSION);
+        assert_eq!(about_status(Some(&release(true, false)), Lang::En), VERSION);
+        assert_eq!(
+            about_status(Some(&release(true, true)), Lang::En),
+            format!("{VERSION} · update available")
+        );
+        assert_eq!(
+            about_status(Some(&release(true, true)), Lang::Fr),
+            format!("{VERSION} · mise à jour disponible")
+        );
+    }
 
     #[test]
     fn claude_code_snippet_has_endpoint() {

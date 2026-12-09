@@ -21,7 +21,7 @@ Each satellite shows up in Nidoo as a device with:
 - **Connected** (diagnostic): whether the satellite is online.
 
 The volumes, mute and Allowed are remembered: they survive a satellite reboot, a
-`nidoo-sound` restart and a hub restart. Restarting or rebuilding the hub does
+`nidoo-sound` restart and a hub restart. Restarting or updating the hub does
 not interrupt the music.
 
 ## Music and Speech volume
@@ -101,17 +101,18 @@ With the Docker Compose install, the `sound` service is in `compose.yml` but
 starts only when you name it:
 
 ```sh
-docker compose up -d --build sound
+docker compose up -d sound
 ```
 
-It uses its own image (`nidoo-sound:local`) and the `sound` profile, so
-neither `docker compose up -d --build hub` nor a whole-stack
-`docker compose up -d --build` restarts it.
+It uses its own prebuilt image (`ghcr.io/gekkotron/nidoo-sound`) and the
+`sound` profile, so neither `docker compose up -d hub` nor a whole-stack
+`docker compose up -d` restarts it.
 
 `tools/update.sh` updates it once you have started it: a running `nidoo-sound`
-is rebuilt and restarted (the music stops for a few seconds), a stopped one
-only gets a fresh image. Update ESPHome on the satellites at the same time:
-the two go together. Without the script, update it with the command above.
+gets the new image and restarts (the music stops for a few seconds), a stopped
+one only gets the new image. Update ESPHome on the satellites at the same time:
+the two go together. Without the script, update it with
+`docker compose pull sound && docker compose up -d sound`.
 
 With the Compose install there is nothing to set: the service reads the
 hub's broker (host and port) and the hub's web address from `data/hub.json`,

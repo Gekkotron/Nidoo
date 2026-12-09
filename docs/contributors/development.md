@@ -80,6 +80,8 @@ The hub embeds `crates/nidoo-web/dist/` with `rust-embed` when it is compiled. R
 
 Every merge to `main` bumps the patch version: the `Version bump` workflow (`.github/workflows/version.yml`) runs `tools/ci/bump_version.py`, which rewrites `[workspace.package] version` in `Cargo.toml` and the workspace crates in both lock files, then commits `chore(release): vX.Y.Z` to `main` and tags it. Merges that land while a bump is waiting share the next one. Settings shows the number, so it tells you which merge a hub runs. Don't bump the version in a pull request; to change the minor or major number, edit `Cargo.toml` by hand and the next merge goes on from there.
 
+When the bump is done, the `Images` workflow (`.github/workflows/images.yml`) builds the hub and nidoo-sound images for amd64 and arm64, each on a native runner, pushes them to `ghcr.io/gekkotron/nidoo` and `ghcr.io/gekkotron/nidoo-sound` as `X.Y.Z` and `latest`, then creates the GitHub Release for the tag. The hub's update check reads that release, so a release always has its images. Its layer cache lives in ghcr (`buildcache-<arch>` tags), not in the Actions cache. A pull request that changes the `Dockerfile` or that workflow builds both images on both platforms without pushing. To publish a tag again, run the workflow by hand with that tag.
+
 ### Smoke test
 
 The smoke test mounts the app in headless Chrome and checks the shell:

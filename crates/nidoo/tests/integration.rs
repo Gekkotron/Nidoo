@@ -48,6 +48,7 @@ mod tts_http;
 mod tts_real;
 mod tts_speech;
 mod tts_voices;
+mod update_check;
 mod weather_client;
 mod weather_hub;
 mod weather_poller;

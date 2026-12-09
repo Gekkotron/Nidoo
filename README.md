@@ -37,7 +37,7 @@ On a Linux host with Docker (the stack brings its own broker and database):
 ```sh
 git clone https://github.com/Gekkotron/Nidoo.git
 cd Nidoo
-docker compose up -d --build
+docker compose up -d
 ```
 
 Already run a broker or database? See [Bring your own broker and database](https://gekkotron.github.io/Nidoo/docs/users/install-on-linux#bring-your-own-broker-and-database).

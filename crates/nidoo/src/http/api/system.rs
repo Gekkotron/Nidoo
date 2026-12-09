@@ -4,7 +4,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use nidoo_api::{
-    NetworkWatchSpec, NetworkWatchView, NotifyInput, SupervisorSettings, SupervisorView, SystemView,
+    NetworkWatchSpec, NetworkWatchView, NotifyInput, ReleaseCheckInput, ReleaseView,
+    SupervisorSettings, SupervisorView, SystemView,
 };
 
 use super::{Body, HttpError, HubState};
@@ -50,6 +51,21 @@ pub(super) async fn put_system_notify(
     let Json(input) = body?;
     let notify = hub.set_system_notify(input.notify).await?;
     Ok(Json(NotifyInput { notify }))
+}
+
+/// The running version and the newest release the hub has heard of (`200`), read from memory.
+pub(super) async fn release_view(State(hub): HubState) -> Json<ReleaseView> {
+    Json(hub.release_view())
+}
+
+/// Switches the release check (`200` with the view); `422` for a bad body, `503` while the
+/// database cannot save it.
+pub(super) async fn put_update_check(
+    State(hub): HubState,
+    body: Body<ReleaseCheckInput>,
+) -> Result<Json<ReleaseView>, HttpError> {
+    let Json(input) = body?;
+    Ok(Json(hub.set_update_check(input.enabled).await?))
 }
 
 /// The sensor supervisor (`200`): settings, open problems, sensors still learning.
