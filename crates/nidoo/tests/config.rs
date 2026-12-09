@@ -529,7 +529,8 @@ mod solcast {
     #[test]
     fn solcast_validate_messages() {
         Jail::expect_with(|jail| {
-            let err = |c: SolcastConfig| c.validate().unwrap_err();
+            // Every check runs now, so a missing key file adds its own problem after the first.
+            let err = |c: SolcastConfig| c.problems().remove(0).message;
             assert_eq!(
                 err(enabled(&[], 10, None)),
                 "[solcast] sites needs at least one rooftop resource id"

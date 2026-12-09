@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::json;
 use url::Url;
 
-use crate::config::MqttConfig;
+use crate::config::{MqttConfig, joined};
 use crate::setup::bundled::{self, Bundled};
 use crate::setup::hub_file::{DatabaseTarget, RestoreState};
 use crate::setup::probe_limit::ProbeLimit;
@@ -33,6 +33,10 @@ use crate::weather::open_meteo::{self, Endpoints};
 
 pub(crate) const RESTART_DELAY: Duration = Duration::from_millis(500);
 const GEOCODE_LIMIT: u8 = 5;
+/// The `409` message of a setup write in repair mode.
+pub(super) const REPAIR_REFUSAL: &str = "fix the settings listed first";
+/// The section tag of the setup writes (only checked in Run mode, where the tag is unused).
+const SETUP: &str = "setup";
 /// Where the compose file's own broker and database listen (host networking).
 const BUNDLED_HOST: &str = "localhost";
 const BUNDLED_MQTT_PORT: u16 = 1883;
@@ -95,6 +99,12 @@ pub(super) fn restarting(ctx: &SetupCtx) -> Option<Response> {
     ctx.restarting
         .load(Ordering::SeqCst)
         .then(|| error(StatusCode::SERVICE_UNAVAILABLE, "restarting"))
+}
+
+/// `409` in repair mode: only the settings listed in the status can change until they pass
+/// validation, so the setup writes (and the probes that lead to them) are refused.
+fn repairing(ctx: &SetupCtx) -> Option<Response> {
+    (ctx.mode == Mode::Repair).then(|| error(StatusCode::CONFLICT, REPAIR_REFUSAL))
 }
 
 fn runs(restore: &Option<RestoreProgress>) -> bool {
@@ -204,6 +214,9 @@ async fn mobile_code(State(s): State<RouteState>, headers: HeaderMap) -> Respons
             "the phone setup code is only shown on the hub's own page",
         );
     }
+    if let Some(r) = repairing(&s.ctx) {
+        return r;
+    }
     if s.ctx.mode != Mode::Run {
         return error(StatusCode::CONFLICT, "finish MQTT and database setup first");
     }
@@ -226,6 +239,7 @@ async fn status(State(s): State<RouteState>) -> Json<SetupStatus> {
         mode: match s.ctx.mode {
             Mode::Setup => "setup",
             Mode::Restore => "restore",
+            Mode::Repair => "repair",
             Mode::Run => "running",
         }
         .into(),
@@ -237,6 +251,11 @@ async fn status(State(s): State<RouteState>) -> Json<SetupStatus> {
         database: database_view(&file, bundled.as_ref()),
         restarting: s.ctx.restarting.load(Ordering::SeqCst),
         restore_pending: file.restore.is_some(),
+        problems: if s.ctx.mode == Mode::Repair {
+            s.ctx.problems.clone()
+        } else {
+            Vec::new()
+        },
     })
 }
 
@@ -281,9 +300,15 @@ async fn geocode(State(s): State<RouteState>, Query(q): Query<GeocodeQuery>) -> 
 /// under the lock) when `restarts` and the hub runs, or when the file just became complete. A
 /// restart already pending answers 503 without saving. On a running hub, a write that restarts
 /// it must leave a config the hub can boot with (`main` checks it before anything starts), or
-/// it answers 422 with the reason and saves nothing.
-async fn finish_write(s: &RouteState, restarts: bool, edit: impl FnOnce(&mut HubFile)) -> Response {
-    let in_run = s.ctx.mode == Mode::Run;
+/// it answers 422 with the reason and saves nothing. In repair mode only the problems of
+/// `section` count (see `settings::accepts`): the hub comes back in repair mode for the rest.
+async fn finish_write(
+    s: &RouteState,
+    section: &str,
+    restarts: bool,
+    edit: impl FnOnce(&mut HubFile),
+) -> Response {
+    let checked = matches!(s.ctx.mode, Mode::Run | Mode::Repair);
     // In restore mode the restore slot is held through a write that restarts, so a restore
     // cannot start between the check and the restart.
     let restore_slot = if restarts && s.ctx.mode == Mode::Restore {
@@ -296,9 +321,10 @@ async fn finish_write(s: &RouteState, restarts: bool, edit: impl FnOnce(&mut Hub
         None
     };
     // The settings lock comes first (the lock order) and is held through the write, so the
-    // check sees the settings the restart boots with. Setup mode is not checked: its settings
+    // check sees the settings the restart boots with. Run and repair modes are checked (in repair
+    // only against the section being edited); setup mode is not checked: its settings
     // can only be edited once the hub runs.
-    let sections = if restarts && in_run {
+    let sections = if restarts && checked {
         if let Some(r) = restarting(&s.ctx) {
             return r;
         }
@@ -316,7 +342,9 @@ async fn finish_write(s: &RouteState, restarts: bool, edit: impl FnOnce(&mut Hub
                     && (s.ctx.mode != Mode::Setup || (!before.is_complete() && after.is_complete()))
             },
             |after| match &sections {
-                Some(held) => settings::check_boot(after, held),
+                Some(held) => {
+                    settings::check_save(s.ctx.mode, section, after, held).map_err(|p| joined(&p))
+                }
                 None => Ok(()),
             },
         )
@@ -362,7 +390,7 @@ async fn put_location(State(s): State<RouteState>, Json(loc): Json<Location>) ->
         }
     };
     let loc = Location { country, ..loc };
-    finish_write(&s, true, |f| {
+    finish_write(&s, "location", true, |f| {
         f.location = Some(loc);
         // The chosen place supersedes anything the import left as a fallback.
         f.pending_city = None;
@@ -419,6 +447,9 @@ async fn mqtt_candidate(ctx: &SetupCtx, input: &MqttInput) -> Result<MqttConfig,
 }
 
 async fn test_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) -> Response {
+    if let Some(r) = repairing(&s.ctx) {
+        return r;
+    }
     let cfg = match mqtt_candidate(&s.ctx, &input).await {
         Ok(cfg) => cfg,
         Err(r) => return r,
@@ -431,6 +462,9 @@ async fn test_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) ->
 
 async fn put_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) -> Response {
     if let Some(r) = restarting(&s.ctx) {
+        return r;
+    }
+    if let Some(r) = repairing(&s.ctx) {
         return r;
     }
     if let Some(r) = restore_running(&s.ctx).await {
@@ -450,7 +484,7 @@ async fn put_mqtt(State(s): State<RouteState>, Json(input): Json<MqttInput>) -> 
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(result)).into_response();
     }
     let z2m = input.z2m_base.clone().filter(|z| !z.is_empty());
-    finish_write(&s, true, |f| {
+    finish_write(&s, SETUP, true, |f| {
         // Another broker has not been checked for data: a pending restore starts over.
         if f.restore.is_some() && f.mqtt.as_ref() != Some(&cfg) {
             f.restore = Some(RestoreState::default());
@@ -540,6 +574,9 @@ fn build_database_url(
 }
 
 async fn test_database(State(s): State<RouteState>, Json(input): Json<DatabaseInput>) -> Response {
+    if let Some(r) = repairing(&s.ctx) {
+        return r;
+    }
     let url = match database_candidate(&s.ctx, &input).await {
         Ok(url) => url,
         Err(r) => return r,
@@ -553,6 +590,9 @@ async fn test_database(State(s): State<RouteState>, Json(input): Json<DatabaseIn
 
 async fn put_database(State(s): State<RouteState>, Json(input): Json<DatabaseInput>) -> Response {
     if let Some(r) = restarting(&s.ctx) {
+        return r;
+    }
+    if let Some(r) = repairing(&s.ctx) {
         return r;
     }
     if let Some(r) = restore_running(&s.ctx).await {
@@ -569,7 +609,7 @@ async fn put_database(State(s): State<RouteState>, Json(input): Json<DatabaseInp
     if !result.ok {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(result)).into_response();
     }
-    finish_write(&s, true, |f| {
+    finish_write(&s, SETUP, true, |f| {
         // Another database has not been checked for data: a pending restore starts over.
         if f.restore.is_some()
             && !f
@@ -598,7 +638,10 @@ async fn put_step(State(s): State<RouteState>, Json(body): Json<StepBody>) -> Re
     if let Some(r) = restarting(&s.ctx) {
         return r;
     }
-    finish_write(&s, false, |f| f.step = body.step).await
+    if let Some(r) = repairing(&s.ctx) {
+        return r;
+    }
+    finish_write(&s, SETUP, false, |f| f.step = body.step).await
 }
 
 #[derive(Deserialize)]
@@ -617,12 +660,16 @@ async fn put_restore(State(s): State<RouteState>, Json(body): Json<RestoreBody>)
     }
     match (s.ctx.mode, body.pending) {
         (Mode::Run, _) => error(StatusCode::CONFLICT, "the hub is already running"),
+        (Mode::Repair, _) => error(StatusCode::CONFLICT, REPAIR_REFUSAL),
         (Mode::Restore, true) => error(StatusCode::CONFLICT, "a restore is already pending"),
         (Mode::Setup, true) => {
-            finish_write(&s, false, |f| f.restore = Some(RestoreState::default())).await
+            finish_write(&s, SETUP, false, |f| {
+                f.restore = Some(RestoreState::default())
+            })
+            .await
         }
         (Mode::Setup, false) => {
-            finish_write(&s, false, |f| {
+            finish_write(&s, SETUP, false, |f| {
                 f.restore = None;
                 if f.step == SetupStep::Restore {
                     f.step = SetupStep::Devices;
@@ -631,7 +678,7 @@ async fn put_restore(State(s): State<RouteState>, Json(body): Json<RestoreBody>)
             .await
         }
         (Mode::Restore, false) => {
-            finish_write(&s, true, |f| {
+            finish_write(&s, SETUP, true, |f| {
                 f.restore = None;
                 f.step = SetupStep::Devices;
             })
@@ -644,11 +691,14 @@ async fn finish(State(s): State<RouteState>) -> Response {
     if let Some(r) = restarting(&s.ctx) {
         return r;
     }
+    if let Some(r) = repairing(&s.ctx) {
+        return r;
+    }
     // Nothing clears MQTT or the database once set, so this cannot go stale before the write.
     if !s.ctx.file.lock().await.is_complete() {
         return error(StatusCode::CONFLICT, "finish MQTT and database setup first");
     }
-    finish_write(&s, false, |f| {
+    finish_write(&s, SETUP, false, |f| {
         f.finished = true;
         f.step = SetupStep::Done;
     })

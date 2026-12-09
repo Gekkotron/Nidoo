@@ -54,6 +54,11 @@ pub fn log_restore_banner(bind: &str) {
     log_lines(bind, "restore a backup into");
 }
 
+/// Logs where to open the hub while its settings wait to be fixed.
+pub fn log_repair_banner(bind: &str) {
+    log_lines(bind, "fix the settings of");
+}
+
 fn log_lines(bind: &str, what: &str) {
     let ifaces: Vec<(String, IpAddr)> = if_addrs::get_if_addrs()
         .map(|list| list.into_iter().map(|i| (i.name.clone(), i.ip())).collect())

@@ -170,17 +170,25 @@ mod put {
     }
 
     async fn serve(url: &str, sections: Sections) -> Served {
-        let dir = tempfile::tempdir().unwrap();
-        let restarts = Arc::new(AtomicUsize::new(0));
-        let file = HubFile {
+        serve_in(Mode::Run, located(), url, sections).await
+    }
+
+    /// A hub file with the Paris location.
+    fn located() -> HubFile {
+        HubFile {
             location: serde_json::from_value(json!({"city":"Paris","country":"FR",
                 "latitude":48.85,"longitude":2.35,"timezone":"Europe/Paris"}))
             .unwrap(),
             ..HubFile::default()
-        };
+        }
+    }
+
+    async fn serve_in(mode: Mode, file: HubFile, url: &str, sections: Sections) -> Served {
+        let dir = tempfile::tempdir().unwrap();
+        let restarts = Arc::new(AtomicUsize::new(0));
         let ctx = Arc::new(SetupCtx::new(
             dir.path().to_path_buf(),
-            Mode::Run,
+            mode,
             file,
             Some(Db::connect_lazy(url).unwrap()),
             sections,
@@ -432,6 +440,116 @@ mod put {
         assert!(body["error"].as_str().unwrap().contains("[solcast] sites"));
         assert_eq!(load_sections(&tdb.db).await.unwrap(), sample());
         assert!(!s.dir.path().join("settings-cache.json").exists());
+        assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
+        tdb.drop_db().await;
+    }
+
+    /// Sections with an alarm prefix the boot refuses and a weather refresh it refuses too.
+    fn broken() -> Sections {
+        let mut s = sample();
+        s.advanced.alarm.prefix = "#".into();
+        s.weather.enabled = true;
+        s.weather.refresh_minutes = 5;
+        s
+    }
+
+    /// The sections the boot check tags a problem with, so a test cannot pass vacuously.
+    fn problem_sections(file: &HubFile, sections: &Sections) -> Vec<String> {
+        nidoo::setup::sections::assemble(file, sections)
+            .validate_all()
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.section)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn repair_save_fixing_its_section_restarts() {
+        let Some(tdb) = fresh_db().await else { return };
+        let found = problem_sections(&located(), &broken());
+        assert!(found.contains(&"weather".to_owned()), "{found:?}");
+        assert!(found.contains(&"advanced".to_owned()), "{found:?}");
+        let s = serve_in(Mode::Repair, located(), &tdb.url, broken()).await;
+        let (code, body) = s
+            .put("weather", json!({"enabled": true, "refresh_minutes": 60}))
+            .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            load_sections(&tdb.db)
+                .await
+                .unwrap()
+                .weather
+                .refresh_minutes,
+            60
+        );
+        tdb.drop_db().await;
+    }
+
+    #[tokio::test]
+    async fn repair_save_of_a_clean_section_restarts_back_into_repair() {
+        let Some(tdb) = fresh_db().await else { return };
+        let s = serve_in(Mode::Repair, located(), &tdb.url, broken()).await;
+        let (code, body) = s
+            .put(
+                "climate",
+                json!({"enabled": false, "prefix": "nidoo/climate"}),
+            )
+            .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+        tdb.drop_db().await;
+    }
+
+    #[tokio::test]
+    async fn repair_save_leaving_its_own_problem_is_refused() {
+        let Some(tdb) = fresh_db().await else { return };
+        let s = serve_in(Mode::Repair, located(), &tdb.url, broken()).await;
+        let (code, body) = s.put("advanced", json!({"alarm": {"prefix": "#"}})).await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let message = body["error"].as_str().unwrap();
+        assert!(message.contains("[alarm] prefix"), "{message}");
+        assert!(!message.contains("[weather]"), "{message}");
+        assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
+        assert!(!s.dir.path().join("settings-cache.json").exists());
+        tdb.drop_db().await;
+    }
+
+    #[tokio::test]
+    async fn repair_weather_save_ignores_the_location_problem() {
+        let Some(tdb) = fresh_db().await else { return };
+        let mut sections = sample();
+        sections.weather.enabled = true;
+        sections.weather.refresh_minutes = 5;
+        // A location with an empty city: the weather check wants a city. (No location at all
+        // would make `merge` refuse the save before any repair rule.)
+        let mut file = located();
+        file.location.as_mut().unwrap().city = String::new();
+        assert!(
+            problem_sections(&file, &sections).contains(&"location".to_owned()),
+            "the served settings have a location problem"
+        );
+        let s = serve_in(Mode::Repair, file, &tdb.url, sections).await;
+        let (code, body) = s
+            .put("weather", json!({"enabled": true, "refresh_minutes": 60}))
+            .await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+        tdb.drop_db().await;
+    }
+
+    #[tokio::test]
+    async fn run_mode_save_with_a_problem_elsewhere_is_refused() {
+        let Some(tdb) = fresh_db().await else { return };
+        let mut sections = sample();
+        sections.advanced.alarm.prefix = "#".into();
+        let s = serve_in(Mode::Run, located(), &tdb.url, sections).await;
+        let (code, body) = s
+            .put("weather", json!({"enabled": true, "refresh_minutes": 60}))
+            .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("[alarm] prefix"));
         assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
         tdb.drop_db().await;
     }

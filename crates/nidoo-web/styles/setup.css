@@ -91,10 +91,12 @@
   color: var(--muted);
 }
 
+/* A refused save lists one problem per line. */
 .loc__problem {
   min-height: 1.2em;
   margin: 8px 0;
   color: var(--accent-amber);
+  white-space: pre-line;
 }
 
 .loc__actions {
@@ -531,4 +533,42 @@
 .welcome__restore {
   display: block;
   margin: 24px auto 0;
+}
+
+/* Repair page: one card per broken section, and the open section's form below the list. */
+.repair__card {
+  padding: 12px;
+}
+
+.repair__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.repair__section {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.repair__problems {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.repair__form {
+  margin-top: 24px;
+}
+
+.repair__json {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 16em;
+  resize: vertical;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre;
 }
