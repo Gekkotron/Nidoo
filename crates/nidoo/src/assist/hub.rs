@@ -15,7 +15,9 @@ use nidoo_assist::view::{
     Question, QuestionKind, ShortcutTrace,
 };
 use nidoo_assist::voice::{Sensitive, voice_gate};
-use nidoo_assist::{HeatRange, House, Pending, PendingAnswer, answer_text_in, plan_request};
+use nidoo_assist::{
+    HeatRange, House, Pending, PendingAnswer, answer_text_in, plan_request, sentence_lang,
+};
 use nidoo_climate::doc::{Override, OverrideOrigin, Setpoint};
 use nidoo_core::flow::Lang;
 use nidoo_core::model::{Availability, Command, StateValue};
@@ -532,12 +534,21 @@ impl Hub {
                 "client is too long ({MAX_CLIENT_LEN} characters at most)"
             )));
         }
+        let text = req.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let learned = self.assist_shortcuts();
+        // A sentence is read, and answered, in the language it is written in, whatever the
+        // screen's; a shortcut learned in the screen's language, or a tap, keeps the screen's.
+        let asked = req.lang();
+        let lang = match text {
+            Some(t) if req.reply.is_none() && shortcut::find(&learned, asked, t).is_none() => {
+                sentence_lang(t, asked)
+            }
+            _ => asked,
+        };
         // A satellite heard the sentence: its room picks the player and the speakers.
-        let lang = req.lang();
         let data = self.house_data(Some(&client));
         let speaker_room = data.speaker_room.clone();
         let house = data.house(lang, now);
-        let text = req.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
         let mut simulate = req.simulate;
         let mut tapped_answer = req.reply.is_some();
         let mut used_shortcut = None;
@@ -588,19 +599,16 @@ impl Hub {
                         tapped_answer = true;
                         answered(&pending, answer, &house)
                     }
-                    None => {
-                        let learned = self.assist_shortcuts();
-                        match shortcut::find(&learned, lang, text) {
-                            Some(s) => {
-                                used_shortcut = Some(ShortcutTrace {
-                                    phrase: s.phrase.clone(),
-                                    means: s.means.clone(),
-                                });
-                                plan_heard(&s.means, &house, speaker_room.as_deref())
-                            }
-                            None => plan_heard(text, &house, speaker_room.as_deref()),
+                    None => match shortcut::find(&learned, lang, text) {
+                        Some(s) => {
+                            used_shortcut = Some(ShortcutTrace {
+                                phrase: s.phrase.clone(),
+                                means: s.means.clone(),
+                            });
+                            plan_heard(&s.means, &house, speaker_room.as_deref())
                         }
-                    }
+                        None => plan_heard(text, &house, speaker_room.as_deref()),
+                    },
                 };
                 (text.to_owned(), plan)
             }

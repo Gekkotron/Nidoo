@@ -107,7 +107,8 @@ pub struct AssistRequest {
     /// Plan and reply, but send nothing to the house.
     #[serde(default)]
     pub simulate: bool,
-    /// The language of the sentence and of the reply: `fr` (the default) or `en`.
+    /// The language of the screen: `fr` (the default) or `en`. A sentence is read, and
+    /// answered, in the language it is written in; in this one when it could be either.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<Lang>,
 }
