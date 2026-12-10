@@ -142,7 +142,7 @@ async fn stt(dir: &Path, with_key: bool, heard: &'static str) -> Arc<Stt> {
         Arc::new(Heard(heard)),
     );
     if with_key {
-        stt.new_key().unwrap();
+        stt.new_key(None).unwrap();
     }
     for _ in 0..100 {
         if stt.engines().is_some() {

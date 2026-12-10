@@ -39,8 +39,11 @@ A Mac can listen too: see [A Mac as a satellite](mac-satellite.md).
    (`voice_key: "…"`) into the satellite's `secrets.yaml`, then flash the
    satellite again (see `satellite/README.md`). Every satellite uses the same
    key, so keep that line with your satellite secrets: the hub shows a key
-   only once, when it is made. **Replace key** makes a new one; satellites
-   with the old key are no longer heard until they are flashed with it.
+   only once, when it is made. **Replace key** makes a new one: it asks for
+   the current key (the `voice_key` line from a satellite's `secrets.yaml`),
+   and satellites with the old key are no longer heard until they are flashed
+   with the new one. If no copy of the key is left, delete
+   `data/assist/stt/key` on the hub's host and press **Create key** again.
 4. **Allow the satellite** in Nidoo, as for music, and give it a room.
 
 The satellite's light blinking twice after "Hey Jarvis" means the hub has not

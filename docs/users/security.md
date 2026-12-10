@@ -43,6 +43,10 @@ That guard is for browsers only. A client that is not a browser (curl, a script,
 - A Mac satellite trusts the first `nidoo-sound` that connects to it and refuses any other server after that (**Forget server** resets it). A connection that has not finished the handshake no longer cuts the music. See [A Mac as a satellite](mac-satellite.md).
 - The ESP32 satellites use Sendspin's unpaired key: any device on the LAN can still connect to one as its server, play on it or set its volume. Keep them on your own network.
 
+## Speech input
+
+The satellites sign what they send the hub with one shared key (`voice_key`, see [Talk to a satellite](talk-to-a-satellite.md)). The hub shows it once, when it is made, and no route reads it back. Making the first key needs nothing. Once a key exists, replacing it needs the current one (`POST /api/v1/assist/stt/key` with `{"current": "…"}`; **Replace key** asks for it). Without it the hub answers `403` and keeps the key, so a device on the LAN cannot cut the satellites off or get a key to send speech in their name. If every copy of the key is lost, delete `data/assist/stt/key` on the hub's host: the next **Create key** makes a new one.
+
 ## The broker
 
 The broker that comes with Nidoo refuses anonymous clients, and each client has its own login. The logins travel in clear on port 1883 (no TLS yet). The passwords are in `data/bundled.json` on the host:

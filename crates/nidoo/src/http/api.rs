@@ -256,6 +256,7 @@ impl From<crate::assist::stt::SttError> for HttpError {
             E::NotFound(_) => StatusCode::NOT_FOUND,
             E::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
             E::Conflict(_) => StatusCode::CONFLICT,
+            E::Forbidden(_) => StatusCode::FORBIDDEN,
             E::Upstream(_) => StatusCode::BAD_GATEWAY,
             E::NoSpace { .. } => StatusCode::INSUFFICIENT_STORAGE,
             E::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
