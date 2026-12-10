@@ -1405,11 +1405,35 @@ async fn a_name_of_the_other_language_keeps_the_screen_language() {
     assert_eq!(turn.reply, "Pas de thermomètre dans l'Open space.");
 }
 
-/// What neither language understands is answered in the language it reads as.
+/// What neither language understands stays in the screen's language, whatever its words
+/// read as: the Teach form sends the trace's language back with a sentence of the screen's.
 #[tokio::test]
-async fn a_sentence_no_language_understands_keeps_its_own_language() {
+async fn a_sentence_no_language_understands_keeps_the_screen_language() {
     let (hub, _rx) = house().await;
     let turn = say(&hub, "what is the meaning of it all").await;
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert_eq!(turn.reply, "Je n'ai pas compris.");
+
+    // "volume" reads as English, and no language understands the sentence.
+    let turn = say(&hub, "volume à 50").await;
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert_eq!(turn.reply, "Je n'ai pas compris.");
+    // Taught as the web does, with the turn's language and a French sentence.
+    hub.teach_shortcut(TeachShortcut {
+        lang: turn.trace.lang.expect("a language"),
+        phrase: "volume à 50".into(),
+        means: "allume la lumière du salon".into(),
+    })
+    .await
+    .expect("teach");
+    let turn = say(&hub, "volume à 50").await;
+    assert!(turn.trace.shortcut.is_some(), "{turn:?}");
+    assert_eq!(turn.trace.intent.as_deref(), Some("lights_on"));
+
+    // The other way round, on an English screen.
+    let turn = hub.assist(english("que sera sera")).await.unwrap();
     assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
     assert_eq!(turn.trace.lang, Some(Lang::En));
     assert_eq!(turn.reply, "I didn't understand.");

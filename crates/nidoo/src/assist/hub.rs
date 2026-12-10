@@ -641,12 +641,13 @@ impl Hub {
                             // The words of a room or device name may have told the wrong
                             // language ("lampe de la cuisine on", "température open space"):
                             // what the guessed language does not understand is read in the
-                            // screen's, and stays there when that one understands it.
+                            // screen's, and stays there. That holds when the screen's does not
+                            // understand it either ("volume à 50" reads as English): the turn
+                            // is then taught from the screen, in the screen's language.
                             let reread = (lang != asked
                                 && matches!(plan, Plan::NotUnderstood { .. }))
                             .then(|| data.house(asked, now))
-                            .map(|h| (plan_heard(text, &h, speaker_room.as_deref()), h))
-                            .filter(|(p, _)| !matches!(p, Plan::NotUnderstood { .. }));
+                            .map(|h| (plan_heard(text, &h, speaker_room.as_deref()), h));
                             match reread {
                                 Some((plan, screen_house)) => {
                                     lang = asked;
