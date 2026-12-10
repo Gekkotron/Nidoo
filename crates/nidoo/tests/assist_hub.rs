@@ -1705,6 +1705,35 @@ async fn a_stale_echo_does_not_revert_a_newer_list() {
     assert!(events.try_recv().is_err(), "no change, nothing told");
 }
 
+/// A restore republishes the document from outside while the hub writes it too: the hub ends
+/// on what the broker retains, the last document it delivered.
+#[tokio::test]
+async fn an_outside_document_between_own_publishes_ends_on_the_last() {
+    let (hub, mut rx) = house().await;
+    drain(&mut rx);
+    hub.teach_shortcut(teach("a", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    hub.teach_shortcut(teach("b", "éteins la lumière du salon"))
+        .await
+        .unwrap();
+    let docs: Vec<Publish> = drain(&mut rx)
+        .into_iter()
+        .filter(|p| p.topic == SHORTCUTS_TOPIC)
+        .collect();
+    assert_eq!(docs.len(), 2);
+    let both = means_of(&hub);
+    let other = serde_json::json!({"v": 1, "shortcuts": [{
+        "id": "0000000000000001", "lang": "fr", "phrase": "z",
+        "means": "éteins la lumière du salon", "at": 1
+    }]});
+    // The broker's order: own P1, the outside X, own P2 (retained).
+    hub.ingest(SHORTCUTS_TOPIC, docs[0].payload.as_bytes());
+    hub.ingest(SHORTCUTS_TOPIC, other.to_string().as_bytes());
+    hub.ingest(SHORTCUTS_TOPIC, docs[1].payload.as_bytes());
+    assert_eq!(means_of(&hub), both);
+}
+
 #[tokio::test]
 async fn an_outside_document_still_applies() {
     let (hub, _rx) = house().await;

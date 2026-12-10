@@ -10,6 +10,7 @@ const EXAMPLES: &[(&str, Family)] = &[
     ("nidoo/ui/_areas", Family::Areas),
     ("nidoo/ui/_home", Family::Home),
     ("nidoo/ui/_types", Family::Types),
+    ("nidoo/ui/_assist_shortcuts", Family::AssistShortcuts),
     ("nidoo/ui/dashboards/main", Family::Dashboard),
     ("nidoo/ui/ambiances/movie", Family::Ambiance),
     ("nidoo/automation/night", Family::Flow),
