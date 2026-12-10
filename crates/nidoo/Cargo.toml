@@ -71,7 +71,8 @@ tracing-subscriber.workspace = true
 age = { version = "0.11", features = ["async"] }
 async-compression = { version = "0.4", features = ["tokio", "zstd"] }
 tokio-util = { version = "0.7", features = ["io", "compat"] }
-suppaftp = { version = "7", features = ["tokio"] }
+suppaftp = { version = "13", features = ["tokio"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 webpki-roots = "1"

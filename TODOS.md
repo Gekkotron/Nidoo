@@ -93,7 +93,8 @@ Found by a read-only audit of `main` (31134e23). The documented v1 posture (no l
 - [ ] **P3** One `voice_key` is shared by every satellite, and `last_hub_ctr` is memory-only, so a reboot reopens a short replay window (`nidoo-satellite/src/voice.rs:70-85`). Per-satellite keys.
 - [ ] **P3** Backup routes have no login: anyone on the LAN can start a restore or change the FTP target; plain FTP sends the FTP login in clear (the backup file itself is encrypted).
 - [ ] When auth lands: put `/setup/*`, `/settings/*`, `/backup/*`, `/assist/stt/key` behind it; restore MCP's Host allowlist (`disable_allowed_hosts()` in `mcp/mod.rs`); replace `CorsLayer::permissive()`; add an `Origin` check on `/ws`; CSRF tokens if the session is a cookie.
-- [ ] Run `cargo audit` in CI (no dependency scan was done).
+- [x] Run `cargo audit` in CI (no dependency scan was done). The `dependency advisories` job runs `cargo deny check advisories` on both workspaces; updates fixed the open advisories (suppaftp 13 for the FTP command injection, rumqttc without its unused TLS), and `deny.toml` lists the three left with their reasons.
+- [ ] **P3** Move off `chrono` and `chrono-tz`, unmaintained (RUSTSEC-2026-0543, RUSTSEC-2026-0555, ignored in `deny.toml`); `jiff` is the suggested replacement. sqlx, rmcp, schemars and croner still pull in chrono, so the ignore stays until they move too.
 
 ## Home Assistant gaps (2026-11-17)
 
