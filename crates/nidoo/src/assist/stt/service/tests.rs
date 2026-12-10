@@ -736,3 +736,31 @@ async fn silence_answers_silence() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_english_reply_is_spoken_by_the_house_voice_without_english() {
+    let (hub, _log, board, dir) = start_heard(true, None, None, "oui").await;
+    with_speech(&hub, dir.path()).await;
+    board.recv().await.expect("hello");
+    // Only French is set up: an English request alone is refused…
+    let english = hub
+        .speak_clip(
+            SpeakTarget::Satellite(SID.to_owned()),
+            "Hello.",
+            Some("en".to_owned()),
+            None,
+        )
+        .await;
+    assert!(english.is_err(), "{english:?}");
+    // …so the reply falls back to the house voice.
+    assert!(
+        speak_reply(&hub, SID, "Hello.", Some(Lang::En))
+            .await
+            .is_some()
+    );
+    assert!(
+        speak_reply(&hub, SID, "Bonjour.", Some(Lang::Fr))
+            .await
+            .is_some()
+    );
+}

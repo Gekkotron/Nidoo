@@ -382,8 +382,14 @@ fn the_documented_sentences_parse() {
         "start the vacuum",
         "send the vacuum home",
     ];
+    // Typed on a French screen, each is still read in English, but "pause", which is French
+    // too, and "play …", which the French parser reads as well.
+    let either = |s: &str| s == "pause" || s.starts_with("play ");
     for s in en {
         assert!(m(s).is_some(), "{s}");
+        if !either(s) {
+            assert_eq!(crate::sentence_lang(s, Lang::Fr), Lang::En, "{s}");
+        }
     }
     let fr = [
         "allume la lumière de la cuisine",
@@ -417,6 +423,9 @@ fn the_documented_sentences_parse() {
                 .is_some(),
             "{s}"
         );
+        if s != "pause" {
+            assert_eq!(crate::sentence_lang(s, Lang::En), Lang::Fr, "{s}");
+        }
     }
 }
 

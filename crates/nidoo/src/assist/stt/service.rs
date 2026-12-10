@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use nidoo_assist::view::AssistRequest;
 use nidoo_core::command::Publish;
+use nidoo_core::flow::Lang;
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 
@@ -66,14 +67,7 @@ pub fn default_ask() -> AskFn {
             };
             match hub.assist(request).await {
                 Ok(turn) => {
-                    let target = SpeakTarget::Satellite(sid.clone());
-                    let clip = match hub.speak_clip(target, &turn.reply, None, None).await {
-                        Ok((clip, _)) => Some(clip),
-                        Err(e) => {
-                            tracing::info!(%sid, "the reply is not spoken: {e}");
-                            None
-                        }
-                    };
+                    let clip = speak_reply(&hub, &sid, &turn.reply, turn.trace.lang).await;
                     (clip, turn.question.is_some())
                 }
                 Err(e) => {
@@ -83,6 +77,28 @@ pub fn default_ask() -> AskFn {
             }
         })
     })
+}
+
+/// Speaks `reply` on satellite `sid` in `lang`, the language the sentence was read in; in the
+/// house language when the hub does not speak that one. The clip id, `None` if not spoken.
+async fn speak_reply(hub: &Hub, sid: &str, reply: &str, lang: Option<Lang>) -> Option<String> {
+    let target = || SpeakTarget::Satellite(sid.to_owned());
+    if lang == Some(Lang::En) {
+        match hub
+            .speak_clip(target(), reply, Some("en".to_owned()), None)
+            .await
+        {
+            Ok((clip, _)) => return Some(clip),
+            Err(e) => tracing::debug!(%sid, "no English voice, the house one speaks: {e}"),
+        }
+    }
+    match hub.speak_clip(target(), reply, None, None).await {
+        Ok((clip, _)) => Some(clip),
+        Err(e) => {
+            tracing::info!(%sid, "the reply is not spoken: {e}");
+            None
+        }
+    }
 }
 
 /// [`run_voice`] on a bound socket, with the boards on `board_port` (tests).

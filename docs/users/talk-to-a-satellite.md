@@ -5,7 +5,7 @@ description: Say "Hey Jarvis" and a request near a sound satellite; the house ac
 ---
 
 In a room with a [sound satellite](sound.md), say **"Hey Jarvis"**, then a
-request in French, as you would type it in the [Assistant](assistant.md):
+request in French or English, as you would type it in the [Assistant](assistant.md):
 
 > Hey Jarvis… allume la lumière du salon.
 
@@ -27,8 +27,10 @@ A Mac can listen too: see [A Mac as a satellite](mac-satellite.md).
 ## Set it up
 
 1. **Speech output.** The answers are spoken with the hub's voice: set up a
-   French voice first (Settings → Assistant → Voice). Without one the house
-   still acts, and the answer stays in the history.
+   French voice first (Settings → Assistant → Voice), and an English one to
+   hear English questions answered in English (without it the house voice
+   reads the English answer). Without any voice the house still acts, and the
+   answer stays in the history.
 2. **The model.** In Settings → Assistant → **Listening**, press
    **Download**. The hub fetches the recognition model (Parakeet, about
    670 MB) and an end-of-phrase detector, checks every file,

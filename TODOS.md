@@ -107,7 +107,7 @@ What a Home Assistant user misses in the first week. Each is its own brainstorm.
 - [ ] **P2** Notification channels beyond Android/FCM: ntfy, Telegram, email (SMTP). Also an iOS answer (ntfy covers it).
 - [ ] **P2** Users and login, with long-lived tokens for MCP and scripts (the fix behind most of the security list).
 - [ ] **P3** Flows as files: export and import a flow (or all) as JSON, so they live in git like HA's YAML; a shared catalogue later (HA blueprints).
-- [ ] **P3** English sentences for the Assistant (French only today).
+- [x] **P3** English sentences for the Assistant (French only today). Done 2026-12-10 (T-460): English sentences had shipped with the screen's language; now a sentence is read and answered in the language it is written in, whatever the screen's (`nidoo-assist` `sentence_lang`), and a satellite speaks an English answer with the English voice when there is one.
 - [ ] **P3** A documented Grafana setup on the TimescaleDB history (a ready dashboard JSON).
 
 ## Project review (2026-11-27)
