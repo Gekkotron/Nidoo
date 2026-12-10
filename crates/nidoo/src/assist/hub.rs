@@ -58,6 +58,8 @@ struct Slot {
     expires_at: u64,
     /// Asked in Simulation: its answer is simulated too, whatever the switch says then.
     simulate: bool,
+    /// The language the question was asked in: a typed answer is read in it first.
+    lang: Lang,
 }
 
 /// What tapping an answer to question `id` finds.
@@ -86,7 +88,14 @@ impl AssistState {
 
     /// Leaves `pending` as the client's one question; returns its id. Expired questions of
     /// any client are dropped, and past [`MAX_SLOTS`] the oldest questions go.
-    pub(crate) fn put(&self, client: &str, pending: Pending, now: u64, simulate: bool) -> String {
+    pub(crate) fn put(
+        &self,
+        client: &str,
+        pending: Pending,
+        now: u64,
+        simulate: bool,
+        lang: Lang,
+    ) -> String {
         let id = new_id();
         let mut slots = self.slots();
         slots.retain(|_, s| now < s.expires_at);
@@ -97,6 +106,7 @@ impl AssistState {
                 pending,
                 expires_at: now + PENDING_TTL_S,
                 simulate,
+                lang,
             },
         );
         while slots.len() > MAX_SLOTS {
@@ -129,11 +139,14 @@ impl AssistState {
     }
 
     /// A new sentence closes the client's question: takes it, in one step, when it is still
-    /// open, so that a tap and a typed answer never both get it.
-    pub(crate) fn close(&self, client: &str, now: u64) -> Option<(Pending, bool)> {
+    /// open, so that a tap and a typed answer never both get it. With it, whether it was
+    /// simulated and the language it was asked in.
+    pub(crate) fn close(&self, client: &str, now: u64) -> Option<(Pending, bool, Lang)> {
         let mut slots = self.slots();
         slots.retain(|_, s| now < s.expires_at);
-        slots.remove(client).map(|s| (s.pending, s.simulate))
+        slots
+            .remove(client)
+            .map(|s| (s.pending, s.simulate, s.lang))
     }
 
     #[cfg(test)]
@@ -536,11 +549,32 @@ impl Hub {
         }
         let text = req.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
         let learned = self.assist_shortcuts();
-        // A sentence is read, and answered, in the language it is written in, whatever the
-        // screen's; a shortcut learned in the screen's language, or a tap, keeps the screen's.
         let asked = req.lang();
-        let lang = match text {
-            Some(t) if req.reply.is_none() && shortcut::find(&learned, asked, t).is_none() => {
+        // An answer or not, a new sentence closes the question, and takes it in one step so
+        // that no tap can answer it too. The answer is read in the language the question was
+        // asked in, then in the other one: "sure" or "ouais" has no word that tells its
+        // language.
+        let typed_answer = match (&req.reply, text) {
+            (None, Some(t)) => self.assist.close(&client, now).and_then(|(p, sim, ql)| {
+                let other = match ql {
+                    Lang::Fr => Lang::En,
+                    Lang::En => Lang::Fr,
+                };
+                let (answer, l) = [ql, other]
+                    .into_iter()
+                    .find_map(|l| answer_text_in(t, &p, l).map(|a| (a, l)))?;
+                Some((p, answer, sim, l))
+            }),
+            _ => None,
+        };
+        // A sentence is read, and answered, in the language it is written in, whatever the
+        // screen's; a shortcut learned in the screen's language, or a tap, keeps the screen's,
+        // and an answer the language it was understood in.
+        let lang = match (&typed_answer, text) {
+            (Some((_, _, _, l)), _) => *l,
+            (None, Some(t))
+                if req.reply.is_none() && shortcut::find(&learned, asked, t).is_none() =>
+            {
                 sentence_lang(t, asked)
             }
             _ => asked,
@@ -588,13 +622,8 @@ impl Hub {
                 }
             }
             (None, Some(text)) => {
-                // An answer or not, a new sentence closes the question, and takes it in one
-                // step so that no tap can answer it too.
-                let open = self.assist.close(&client, now);
-                let plan = match open
-                    .and_then(|(p, sim)| answer_text_in(text, &p, lang).map(|a| (p, a, sim)))
-                {
-                    Some((pending, answer, asked_simulated)) => {
+                let plan = match typed_answer {
+                    Some((pending, answer, asked_simulated, _)) => {
                         simulate |= asked_simulated;
                         tapped_answer = true;
                         answered(&pending, answer, &house)
@@ -690,9 +719,9 @@ impl Hub {
                 trace,
             } => {
                 let labels: Vec<String> = choices.iter().map(|(l, _)| l.clone()).collect();
-                let id = self
-                    .assist
-                    .put(client, Pending::Choose(choices), now, simulate);
+                let id =
+                    self.assist
+                        .put(client, Pending::Choose(choices), now, simulate, house.lang);
                 let text = format!("{question} {}.", list_or(&labels, house.lang));
                 let question = Question {
                     pending: id,
@@ -706,9 +735,9 @@ impl Hub {
                 request,
                 trace,
             } => {
-                let id = self
-                    .assist
-                    .put(client, Pending::Confirm(request), now, simulate);
+                let id =
+                    self.assist
+                        .put(client, Pending::Confirm(request), now, simulate, house.lang);
                 let q = Question {
                     pending: id,
                     kind: QuestionKind::Confirm,
@@ -931,7 +960,7 @@ mod tests {
     #[test]
     fn a_stale_id_leaves_the_current_question() {
         let state = AssistState::default();
-        let id = state.put("c", confirm(), 100, false);
+        let id = state.put("c", confirm(), 100, false, Lang::Fr);
         assert!(matches!(state.take("c", "old", 101), Taken::Superseded));
         assert!(matches!(state.take("c", &id, 102), Taken::Open(..)));
         assert!(matches!(state.take("c", &id, 103), Taken::Gone));
@@ -940,10 +969,10 @@ mod tests {
     #[test]
     fn a_tap_and_a_typed_answer_have_one_winner() {
         let state = AssistState::default();
-        let id = state.put("c", confirm(), 100, false);
+        let id = state.put("c", confirm(), 100, false, Lang::Fr);
         assert!(state.close("c", 101).is_some());
         assert!(matches!(state.take("c", &id, 101), Taken::Gone));
-        let id = state.put("c", confirm(), 100, false);
+        let id = state.put("c", confirm(), 100, false, Lang::Fr);
         assert!(matches!(state.take("c", &id, 101), Taken::Open(..)));
         assert!(state.close("c", 101).is_none());
     }
@@ -951,12 +980,12 @@ mod tests {
     #[test]
     fn an_expired_question_is_gone() {
         let state = AssistState::default();
-        let id = state.put("c", confirm(), 100, false);
+        let id = state.put("c", confirm(), 100, false, Lang::Fr);
         assert!(matches!(
             state.take("c", &id, 100 + PENDING_TTL_S),
             Taken::Gone
         ));
-        state.put("c", confirm(), 100, false);
+        state.put("c", confirm(), 100, false, Lang::Fr);
         assert!(state.close("c", 100 + PENDING_TTL_S).is_none());
     }
 
@@ -964,12 +993,12 @@ mod tests {
     fn other_clients_expired_slots_are_pruned() {
         let state = AssistState::default();
         for i in 0..10 {
-            state.put(&format!("gone-{i}"), confirm(), 100, false);
+            state.put(&format!("gone-{i}"), confirm(), 100, false, Lang::Fr);
         }
         assert_eq!(state.len(), 10);
-        state.put("fresh", confirm(), 100 + PENDING_TTL_S, false);
+        state.put("fresh", confirm(), 100 + PENDING_TTL_S, false, Lang::Fr);
         assert_eq!(state.len(), 1);
-        state.put("other", confirm(), 100 + PENDING_TTL_S, false);
+        state.put("other", confirm(), 100 + PENDING_TTL_S, false, Lang::Fr);
         let _ = state.take("fresh", "x", 100 + 2 * PENDING_TTL_S);
         assert_eq!(state.len(), 0);
     }
@@ -977,9 +1006,9 @@ mod tests {
     #[test]
     fn the_slots_are_capped_and_the_oldest_go() {
         let state = AssistState::default();
-        state.put("first", confirm(), 100, false);
+        state.put("first", confirm(), 100, false, Lang::Fr);
         for i in 0..MAX_SLOTS + 10 {
-            state.put(&format!("c{i}"), confirm(), 150, false);
+            state.put(&format!("c{i}"), confirm(), 150, false, Lang::Fr);
         }
         assert_eq!(state.len(), MAX_SLOTS);
         assert!(state.close("first", 151).is_none());

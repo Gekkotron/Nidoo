@@ -83,7 +83,7 @@ const ENGLISH: &[&str] = &[
     "dont",
 ];
 
-/// Words only French sentences use.
+/// Words only French sentences use. "temperature" is not one: both languages fold to it.
 const FRENCH: &[&str] = &[
     "le",
     "la",
@@ -159,7 +159,6 @@ const FRENCH: &[&str] = &[
     "chaud",
     "froid",
     "degres",
-    "temperature",
     "peux",
     "tu",
     "vous",
@@ -255,6 +254,24 @@ mod tests {
             "open the shutters to 30%",
         ] {
             assert_eq!(sentence_lang(s, Lang::En), Lang::En, "{s}");
+        }
+    }
+
+    /// "température" folds to the English word: it tells nothing of the language.
+    #[test]
+    fn temperature_alone_stays_in_the_screen_language() {
+        for s in [
+            "salon temperature",
+            "temperature salon",
+            "kitchen temperature",
+            "living room temperature?",
+            "bedroom temperature",
+            "temperature?",
+            "temperature",
+            "température",
+        ] {
+            assert_eq!(sentence_lang(s, Lang::En), Lang::En, "{s}");
+            assert_eq!(sentence_lang(s, Lang::Fr), Lang::Fr, "{s}");
         }
     }
 

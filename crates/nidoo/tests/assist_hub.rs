@@ -1370,6 +1370,45 @@ async fn an_english_answer_to_a_french_question_is_understood() {
     );
 }
 
+/// An answer is read in the language of its question, whatever the screen's: most answers
+/// ("sure", "ouais") carry no word that tells their language.
+#[tokio::test]
+async fn an_answer_is_read_in_the_language_of_its_question() {
+    let (hub, _rx) = house().await;
+    // English questions on a French screen (a satellite is always one).
+    for (answer, outcome) in [
+        ("sure", OutcomeKind::Acted),
+        ("yeah", OutcomeKind::Acted),
+        ("go ahead", OutcomeKind::Acted),
+        ("confirm", OutcomeKind::Acted),
+        ("nope", OutcomeKind::Answered),
+        ("cancel", OutcomeKind::Answered),
+        ("never mind", OutcomeKind::Answered),
+    ] {
+        let turn = say(&hub, "set the heating in the salon to 25").await;
+        assert_eq!(turn.outcome, OutcomeKind::Confirming, "{turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::En));
+        let turn = say(&hub, answer).await;
+        assert_eq!(turn.outcome, outcome, "{answer}: {turn:?}");
+        assert!(turn.trace.tapped, "{answer}: {turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::En), "{answer}");
+    }
+    // French questions on an English screen.
+    for (answer, outcome) in [
+        ("ouais", OutcomeKind::Acted),
+        ("vas-y", OutcomeKind::Acted),
+        ("annule", OutcomeKind::Answered),
+    ] {
+        let turn = hub.assist(english("mets le salon à 25")).await.unwrap();
+        assert_eq!(turn.outcome, OutcomeKind::Confirming, "{turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::Fr));
+        let turn = hub.assist(english(answer)).await.unwrap();
+        assert_eq!(turn.outcome, outcome, "{answer}: {turn:?}");
+        assert!(turn.trace.tapped, "{answer}: {turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::Fr), "{answer}");
+    }
+}
+
 #[tokio::test]
 async fn pending_answer_beats_a_shortcut() {
     let (hub, _rx) = house().await;
