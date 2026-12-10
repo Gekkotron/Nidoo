@@ -1,6 +1,7 @@
 #![cfg(target_arch = "wasm32")]
 //! The speech input card: the model line follows the status, Download and Save call the hub,
-//! a new key shows the secrets.yaml line, and replacing a key asks first.
+//! a new key shows the secrets.yaml line, and replacing a key asks first and sends the
+//! current one.
 
 use leptos::prelude::*;
 use nidoo_web::components::toast::Toasts;
@@ -16,6 +17,7 @@ use fetch_stub::FetchStub;
 
 const BASE: &str = "/api/v1/assist/stt";
 const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+const OLD: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
 
 fn status(installed: bool, has_key: bool) -> String {
     serde_json::json!({
@@ -163,6 +165,26 @@ async fn a_new_key_shows_the_secrets_line() {
         "{}",
         text(&m.host)
     );
+    let bodies = sent(&stub, "POST", &format!("{BASE}/key"));
+    assert_eq!(bodies.len(), 1);
+    let body: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert_eq!(
+        body["current"],
+        serde_json::Value::Null,
+        "the first key needs none"
+    );
+}
+
+fn type_into(host: &web_sys::Element, selector: &str, value: &str) {
+    let input: web_sys::HtmlInputElement = host
+        .query_selector(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .unchecked_into();
+    input.set_value(value);
+    input
+        .dispatch_event(&web_sys::Event::new("input").unwrap())
+        .unwrap();
 }
 
 #[wasm_bindgen_test]
@@ -199,7 +221,56 @@ async fn replacing_the_key_asks_first() {
     assert!(!text(&m.host).contains("stop being heard"));
     click(&m.host, ".speech-in__replace");
     settle().await;
+    assert!(
+        text(&m.host).contains("current key"),
+        "the hub wants the current key: {}",
+        text(&m.host)
+    );
+    // The whole secrets.yaml line pasted works as well as the key alone.
+    type_into(
+        &m.host,
+        ".speech-in__current",
+        &format!("voice_key: \"{OLD}\""),
+    );
+    settle().await;
     click(&m.host, ".speech-in__confirm");
     settle().await;
-    assert_eq!(sent(&stub, "POST", &format!("{BASE}/key")).len(), 1);
+    let bodies = sent(&stub, "POST", &format!("{BASE}/key"));
+    assert_eq!(bodies.len(), 1);
+    let body: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert_eq!(body["current"], OLD);
+    assert!(
+        text(&m.host).contains(&format!("voice_key: \"{KEY}\"")),
+        "{}",
+        text(&m.host)
+    );
+}
+
+#[wasm_bindgen_test]
+async fn a_wrong_current_key_shows_the_hubs_refusal() {
+    let stub = FetchStub::install();
+    stub.reply("GET", &format!("{BASE}/status"), 200, &status(true, true));
+    stub.reply(
+        "POST",
+        &format!("{BASE}/key"),
+        403,
+        r#"{"error":"replacing the key needs the current one (voice_key in secrets.yaml)"}"#,
+    );
+    let m = mount();
+    settle().await;
+    click(&m.host, ".speech-in__replace");
+    settle().await;
+    type_into(&m.host, ".speech-in__current", &"ab".repeat(32));
+    settle().await;
+    click(&m.host, ".speech-in__confirm");
+    settle().await;
+    assert!(
+        text(&m.host).contains("needs the current one"),
+        "{}",
+        text(&m.host)
+    );
+    assert!(
+        !text(&m.host).contains("voice_key: \""),
+        "no new line shown"
+    );
 }

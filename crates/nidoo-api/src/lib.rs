@@ -75,7 +75,7 @@ pub use solar::{
     SolarSpan, SolarToday, SolarView,
 };
 pub use sound::{SoundSpeakReply, SoundSpeakRequest};
-pub use stt::{STT_MODEL_ID, SttKey, SttSettings, SttStatus};
+pub use stt::{NewSttKey, STT_MODEL_ID, SttKey, SttSettings, SttStatus};
 pub use supervisor::{ProblemView, SupervisorSensitivity, SupervisorSettings, SupervisorView};
 pub use system::{
     CpuView, DiskView, InternalsView, MemView, NotifyInput, ReleaseCheckInput, ReleaseView,

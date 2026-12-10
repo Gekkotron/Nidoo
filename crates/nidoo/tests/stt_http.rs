@@ -96,6 +96,83 @@ async fn the_key_is_shown_only_when_made() {
     assert!(!status.to_string().contains(&key));
 }
 
+/// The key file on disk, to check a refused rotation left it alone.
+fn key_on_disk(r: &Rig) -> String {
+    std::fs::read_to_string(r._dir.path().join("stt").join("key")).unwrap()
+}
+
+#[tokio::test]
+async fn replacing_the_key_needs_the_current_one() {
+    // Anyone on the network can call the API: a rotation without the current key would cut
+    // every satellite off and hand the caller a key to forge speech with.
+    let r = rig(true).await;
+    let (s, v) = r.send(r.client.post(r.url("/key"))).await;
+    assert_eq!(s, StatusCode::OK, "the first key needs nothing: {v}");
+    let first = v["key"].as_str().unwrap().to_owned();
+    assert_eq!(key_on_disk(&r), first);
+
+    let other = "ab".repeat(32);
+    for req in [
+        r.client.post(r.url("/key")),
+        r.client.post(r.url("/key")).json(&json!({})),
+        r.client.post(r.url("/key")).json(&json!({"current": null})),
+        r.client
+            .post(r.url("/key"))
+            .json(&json!({"current": other})),
+        r.client
+            .post(r.url("/key"))
+            .json(&json!({"current": "not hex"})),
+    ] {
+        let (s, v) = r.send(req).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+        assert!(!v.to_string().contains(&first));
+        assert_eq!(
+            key_on_disk(&r),
+            first,
+            "a refused call leaves the key alone"
+        );
+    }
+
+    let (s, v) = r
+        .send(
+            r.client
+                .post(r.url("/key"))
+                .json(&json!({"current": first})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let second = v["key"].as_str().unwrap().to_owned();
+    assert_eq!(second.len(), 64);
+    assert_ne!(second, first);
+    assert_eq!(key_on_disk(&r), second);
+
+    // The key is matched whatever its case, as satellites read it.
+    let (s, v) = r
+        .send(
+            r.client
+                .post(r.url("/key"))
+                .json(&json!({"current": second.to_uppercase()})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn a_bad_body_is_refused_before_the_first_key() {
+    let r = rig(true).await;
+    let (s, v) = r
+        .send(
+            r.client
+                .post(r.url("/key"))
+                .header("content-type", "application/json")
+                .body("{"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    let (_, status) = r.get("/status").await;
+    assert_eq!(status["hasKey"], false);
+}
+
 #[tokio::test]
 async fn cancel_without_download_is_404() {
     let r = rig(true).await;
