@@ -18,6 +18,7 @@ The table lists every topic the hub reads or writes, with its default prefix. "I
 | `nidoo/ui/<entity id>` | in, out | yes | The entity's [override](entity-types.md#overrides) JSON; empty clears it | `[topics] ui_prefix` | yes |
 | `nidoo/ui/_areas` | in, out | yes | The declared rooms (`{"areas": […]}`) | `[topics] ui_prefix` | yes |
 | `nidoo/ui/_home` | in, out | yes | The home settings (`{"eco_setpoint", "mode_entity", "indoor_entity"}`); an empty payload means defaults | `[topics] ui_prefix` | yes |
+| `nidoo/ui/_assist_shortcuts` | in, out | yes | The assistant's learned shortcuts (`{"v": 1, "shortcuts": [{"id", "lang", "phrase", "means", "at"}]}`, newest first); an empty payload means none | `[topics] ui_prefix` | yes |
 | `nidoo/ui/_types` | out | yes | The whole [type table](entity-types.md#the-type-table) | `[topics] ui_prefix` | no |
 | `nidoo/ui/dashboards/<id>` | in, out | yes | A dashboard definition; empty removes it | `[topics] ui_prefix` | yes |
 | `nidoo/ui/ambiances/<id>` | in, out | yes | An ambiance definition; empty deletes it | `[topics] ui_prefix` | yes |

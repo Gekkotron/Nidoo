@@ -268,6 +268,54 @@ async fn runtime_topics_are_left_out() {
     b.drop_db().await;
 }
 
+/// The learned assistant shortcuts are a retained document of their own: a restore brings them
+/// back, and a hub reading the restored broker serves them.
+#[tokio::test]
+async fn learned_shortcuts_round_trip() {
+    let Some(a) = fresh_db().await else { return };
+    let Some(b) = fresh_db().await else { return };
+    let source = source_broker();
+    let shortcuts = r#"{"v":1,"shortcuts":[{"id":"0000000000000001","lang":"fr","phrase":"il fait sombre","means":"allume la lumière du salon","at":1}]}"#;
+    source.0.lock().unwrap().insert(
+        "nidoo/ui/_assist_shortcuts".to_owned(),
+        Bytes::from_static(shortcuts.as_bytes()),
+    );
+    let (file, manifest) = backup(a.db.pool(), &source).await;
+    assert_eq!(manifest.retained, 4);
+
+    let target = MemBroker::default();
+    read_backup(&file[..], PASSWORD, b.db.pool(), &target, &|_, _| {})
+        .await
+        .unwrap();
+    let restored = broker_docs(&target);
+    assert_eq!(
+        restored.get("nidoo/ui/_assist_shortcuts").map(|p| &p[..]),
+        Some(shortcuts.as_bytes()),
+        "{restored:?}"
+    );
+
+    // The restarted hub reads every retained document back from the broker.
+    let (tx, _rx) = tokio::sync::mpsc::channel(16);
+    let hub = nidoo::hub::Hub::new(&Config::default(), tx);
+    for (topic, payload) in &restored {
+        hub.ingest(topic, payload);
+    }
+    let served: Vec<(String, String)> = hub
+        .assist_shortcuts()
+        .into_iter()
+        .map(|s| (s.phrase, s.means))
+        .collect();
+    assert_eq!(
+        served,
+        [(
+            "il fait sombre".to_owned(),
+            "allume la lumière du salon".to_owned()
+        )]
+    );
+    a.drop_db().await;
+    b.drop_db().await;
+}
+
 /// Ruling A: the head of the file is 256 KiB, the first age chunk (64 KiB + tag) and more.
 #[tokio::test]
 async fn manifest_is_the_first_entry() {

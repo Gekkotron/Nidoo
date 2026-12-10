@@ -67,6 +67,7 @@ pub enum Family {
     Areas,
     Home,
     Types,
+    AssistShortcuts,
     Dashboard,
     Ambiance,
     Flow,
@@ -99,6 +100,7 @@ impl Family {
         Family::Areas,
         Family::Home,
         Family::Types,
+        Family::AssistShortcuts,
         Family::Dashboard,
         Family::Ambiance,
         Family::Flow,
@@ -133,6 +135,7 @@ impl Family {
             UiOverride
                 | Areas
                 | Home
+                | AssistShortcuts
                 | Dashboard
                 | Ambiance
                 | Flow
@@ -158,6 +161,7 @@ impl Family {
             Areas => "nidoo/ui/_areas",
             Home => "nidoo/ui/_home",
             Types => "nidoo/ui/_types",
+            AssistShortcuts => "nidoo/ui/_assist_shortcuts",
             Dashboard => "nidoo/ui/dashboards/<id>",
             Ambiance => "nidoo/ui/ambiances/<id>",
             Flow => "nidoo/automation/<flow id>",
@@ -205,7 +209,7 @@ impl Family {
             return None;
         }
         Some(match self {
-            UiOverride | Areas | Home => format!("{}/+", l.ui),
+            UiOverride | Areas | Home | AssistShortcuts => format!("{}/+", l.ui),
             Dashboard => format!("{}/dashboards/+", l.ui),
             Ambiance => format!("{}/ambiances/+", l.ui),
             Flow => format!("{}/+", l.automation),
@@ -272,6 +276,7 @@ fn classify_ui(rest: &str) -> Option<Family> {
         ["_areas"] => Some(Family::Areas),
         ["_home"] => Some(Family::Home),
         ["_types"] => Some(Family::Types),
+        ["_assist_shortcuts"] => Some(Family::AssistShortcuts),
         ["dashboards", id] if segment(id) => Some(Family::Dashboard),
         ["ambiances", id] if segment(id) => Some(Family::Ambiance),
         ["dashboards" | "ambiances"] => None,
