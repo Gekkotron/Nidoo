@@ -570,7 +570,7 @@ impl Hub {
         // A sentence is read, and answered, in the language it is written in, whatever the
         // screen's; a shortcut learned in the screen's language, or a tap, keeps the screen's,
         // and an answer the language it was understood in.
-        let lang = match (&typed_answer, text) {
+        let mut lang = match (&typed_answer, text) {
             (Some((_, _, _, l)), _) => *l,
             (None, Some(t))
                 if req.reply.is_none() && shortcut::find(&learned, asked, t).is_none() =>
@@ -582,7 +582,7 @@ impl Hub {
         // A satellite heard the sentence: its room picks the player and the speakers.
         let data = self.house_data(Some(&client));
         let speaker_room = data.speaker_room.clone();
-        let house = data.house(lang, now);
+        let mut house = data.house(lang, now);
         let mut simulate = req.simulate;
         let mut tapped_answer = req.reply.is_some();
         let mut used_shortcut = None;
@@ -636,7 +636,26 @@ impl Hub {
                             });
                             plan_heard(&s.means, &house, speaker_room.as_deref())
                         }
-                        None => plan_heard(text, &house, speaker_room.as_deref()),
+                        None => {
+                            let plan = plan_heard(text, &house, speaker_room.as_deref());
+                            // The words of a room or device name may have told the wrong
+                            // language ("lampe de la cuisine on", "température open space"):
+                            // what the guessed language does not understand is read in the
+                            // screen's, and stays there when that one understands it.
+                            let reread = (lang != asked
+                                && matches!(plan, Plan::NotUnderstood { .. }))
+                            .then(|| data.house(asked, now))
+                            .map(|h| (plan_heard(text, &h, speaker_room.as_deref()), h))
+                            .filter(|(p, _)| !matches!(p, Plan::NotUnderstood { .. }));
+                            match reread {
+                                Some((plan, screen_house)) => {
+                                    lang = asked;
+                                    house = screen_house;
+                                    plan
+                                }
+                                None => plan,
+                            }
+                        }
                     },
                 };
                 (text.to_owned(), plan)

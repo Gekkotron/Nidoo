@@ -175,6 +175,9 @@ const FRENCH: &[&str] = &[
 /// reads as the other one. A play order keeps the language whose "play" word starts it, since
 /// a title can be in either; otherwise the other language must count strictly more of its own
 /// words, so a tie, or a sentence of names and numbers, stays in `asked`.
+///
+/// The words of a room or device name are counted too ("lampe de la cuisine on"): a caller
+/// falls back to `asked` when the language found here does not understand the sentence.
 pub fn sentence_lang(sentence: &str, asked: Lang) -> Lang {
     let other = match asked {
         Lang::Fr => Lang::En,

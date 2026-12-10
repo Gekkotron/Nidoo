@@ -1357,6 +1357,64 @@ async fn a_french_question_on_an_english_screen_is_answered_in_french() {
     assert!(turn.reply.contains("Salon"), "{}", turn.reply);
 }
 
+/// The house of [`house`] with the LED in "Salle de bain", plus an "Open space".
+async fn mixed_names_house() -> (Arc<Hub>, mpsc::Receiver<Publish>) {
+    let (hub, rx) = house().await;
+    let area = |id: &str, name: &str| Area {
+        id: id.into(),
+        name: name.into(),
+        ..Area::default()
+    };
+    hub.set_areas(AreasDocument {
+        areas: vec![
+            area("living", "Salon"),
+            area("office", "Bureau"),
+            area("bath", "Salle de bain"),
+            area("open", "Open space"),
+        ],
+    })
+    .await
+    .expect("areas");
+    place(&hub, "0x60a423fffe94d1c6", "bath").await;
+    (hub, rx)
+}
+
+/// The words of a room name ("de", "open") may tell the other language: a sentence the
+/// guessed language does not understand is still read in the screen's.
+#[tokio::test]
+async fn a_name_of_the_other_language_keeps_the_screen_language() {
+    let (hub, rx) = mixed_names_house().await;
+    let log = echo(rx, Arc::clone(&hub));
+    let turn = hub.assist(english("salle de bain on")).await.unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::Acted, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert!(log.lock().unwrap().iter().any(|t| t == LED_COMMAND_TOPIC));
+    // No light is called "lampe" here: the English parser still finds the room, and asks.
+    let turn = hub
+        .assist(english("turn on lampe de la salle de bain"))
+        .await
+        .unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::Asked, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert_eq!(turn.trace.room.as_deref(), Some("bath"));
+
+    // French screen, English-named room: "open" is not the English verb here.
+    let turn = say(&hub, "température open space").await;
+    assert_eq!(turn.outcome, OutcomeKind::Answered, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert_eq!(turn.reply, "Pas de thermomètre dans l'Open space.");
+}
+
+/// What neither language understands is answered in the language it reads as.
+#[tokio::test]
+async fn a_sentence_no_language_understands_keeps_its_own_language() {
+    let (hub, _rx) = house().await;
+    let turn = say(&hub, "what is the meaning of it all").await;
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert_eq!(turn.reply, "I didn't understand.");
+}
+
 #[tokio::test]
 async fn an_english_answer_to_a_french_question_is_understood() {
     let (hub, _rx) = house().await;
