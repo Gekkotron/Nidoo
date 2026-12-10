@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "nidoo-satellite"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2288,7 +2288,7 @@ dependencies = [
 
 [[package]]
 name = "nidoo-sound"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "anyhow",
  "axum",
@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "nidoo-voice"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "getrandom 0.2.17",
  "hmac",
