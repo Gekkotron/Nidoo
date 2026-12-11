@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use leptos::html;
 use leptos::prelude::*;
 
-use crate::api::history::{HistoryApiError, fetch_series, fetch_series_window};
+use crate::api::history::{
+    HistoryApiError, fetch_fields, fetch_fields_window, fetch_series, fetch_series_window,
+};
 use crate::components::history_chart::ChartWindow;
 use crate::components::history_chart::compare::{axis_for, axis_x, dates_ctx, now_mark};
 use crate::components::history_chart::format::tooltip_time;
@@ -15,8 +17,8 @@ use crate::components::history_chart::view::{pct, pointer_frac};
 use crate::components::history_chart::window::{domain, window_range};
 use crate::format::{area_name, shown_name};
 use crate::history_overlay::{
-    Panel, PanelKey, Pt, SeriesInfo, color_slot, info_of, panel_geometry, panels, series_label,
-    time_at, value_at, value_text, y_frac,
+    Panel, PanelKey, Pt, SeriesInfo, color_slot, field_points, info_of, overlay_field,
+    panel_geometry, panels, series_label, time_at, value_at, value_text, y_frac,
 };
 use crate::house::House;
 use crate::i18n::history::{HistoryText, history_text, load_error};
@@ -37,10 +39,30 @@ enum Slot {
     Error(String),
 }
 
-async fn load(id: &str, window: &ChartWindow) -> Slot {
-    let reply = match window {
-        ChartWindow::Preset(r) => fetch_series(id, *r).await,
-        ChartWindow::Dates { shown, .. } => fetch_series_window(id, shown).await,
+/// A picked entity and the field drawn for it ([`overlay_field`]), `None` for its series.
+type Key = (String, Option<&'static str>);
+
+/// An entity's points over `window`: its series, or the number track of its overlay field.
+async fn load((id, field): &Key, window: &ChartWindow) -> Slot {
+    let reply = match (field, window) {
+        (None, ChartWindow::Preset(r)) => fetch_series(id, *r).await,
+        (None, ChartWindow::Dates { shown, .. }) => fetch_series_window(id, shown).await,
+        (Some(f), w) => {
+            let fields = match w {
+                ChartWindow::Preset(r) => fetch_fields(id, *r).await,
+                ChartWindow::Dates { shown, .. } => fetch_fields_window(id, shown).await,
+            };
+            // Like a series reply: a date window's span, none for a preset.
+            let span = |from, to| matches!(w, ChartWindow::Dates { .. }).then_some((from, to));
+            fields.map(|r| {
+                let (points, window) = field_points(&r, f).unwrap_or_default();
+                nidoo_api::HistorySeries {
+                    points,
+                    window,
+                    span: span(r.from, r.to),
+                }
+            })
+        }
     };
     match reply {
         Ok(s) if s.points.is_empty() => Slot::NotRecorded,
@@ -80,39 +102,52 @@ pub fn OverlayChart(
 ) -> impl IntoView {
     let house = expect_context::<House>();
     let lang = use_lang();
-    let slots = RwSignal::new(HashMap::<String, Slot>::new());
+    let slots = RwSignal::new(HashMap::<Key, Slot>::new());
     // A reply for an older window must not land in the current one.
     let epoch = StoredValue::new(0u32);
+    // What to fetch per pick. A vacuum opened by its URL before the entities arrive is asked as
+    // a series first, then again by its battery once its kind is known.
+    let keys = Memo::new(move |_| {
+        house.entities.with(|m| {
+            ids.get()
+                .into_iter()
+                .map(|id| {
+                    let field = m.get(&id).and_then(|e| overlay_field(e.kind));
+                    (id, field)
+                })
+                .collect::<Vec<Key>>()
+        })
+    });
 
     Effect::new(move |prev: Option<ChartWindow>| {
         let w = window.get();
-        let wanted = ids.get();
+        let wanted = keys.get();
         if prev.as_ref() != Some(&w) {
             epoch.update_value(|n| *n += 1);
             slots.update(|m| m.clear());
         }
-        slots.update(|m| m.retain(|id, _| wanted.contains(id)));
+        slots.update(|m| m.retain(|key, _| wanted.contains(key)));
         let mine = epoch.get_value();
-        let fresh: Vec<String> = slots.with_untracked(|m| {
+        let fresh: Vec<Key> = slots.with_untracked(|m| {
             wanted
                 .iter()
-                .filter(|id| !m.contains_key(*id))
+                .filter(|key| !m.contains_key(*key))
                 .cloned()
                 .collect()
         });
-        for id in fresh {
+        for key in fresh {
             slots.update(|m| {
-                m.insert(id.clone(), Slot::Loading);
+                m.insert(key.clone(), Slot::Loading);
             });
             let w = w.clone();
             leptos::task::spawn_local(async move {
-                let slot = load(&id, &w).await;
+                let slot = load(&key, &w).await;
                 if epoch.try_get_value() != Some(mine) {
                     return;
                 }
                 slots.try_update(|m| {
-                    // Left alone when the id was dropped meanwhile.
-                    if let Some(s) = m.get_mut(&id) {
+                    // Left alone when the pick was dropped meanwhile.
+                    if let Some(s) = m.get_mut(&key) {
                         *s = slot;
                     }
                 });
@@ -154,8 +189,8 @@ pub fn OverlayChart(
 
     let dom = Memo::new(move |_| {
         let span = slots.with(|m| {
-            ids.with(|ids| {
-                ids.iter().find_map(|id| match m.get(id) {
+            keys.with(|keys| {
+                keys.iter().find_map(|key| match m.get(key) {
                     Some(Slot::Ready(_, _, span)) => *span,
                     _ => None,
                 })
@@ -178,18 +213,19 @@ pub fn OverlayChart(
             let w = window.get();
             let (t0, t1) = dom.get();
             let members: Vec<Member> = slots.with(|m| {
-                ids.with(|ids| {
-                    picked
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (info, name))| Member {
-                            colour: color_slot(i),
-                            name: name.clone(),
-                            info: info.clone(),
-                            slot: m.get(&ids[i]).cloned().unwrap_or(Slot::Loading),
-                        })
-                        .collect()
-                })
+                picked
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (info, name))| Member {
+                        colour: color_slot(i),
+                        name: name.clone(),
+                        info: info.clone(),
+                        slot: m
+                            .get(&(info.id.clone(), info.field))
+                            .cloned()
+                            .unwrap_or(Slot::Loading),
+                    })
+                    .collect()
             });
             let infos: Vec<SeriesInfo> = members.iter().map(|m| m.info.clone()).collect();
             let groups = panels(&infos);

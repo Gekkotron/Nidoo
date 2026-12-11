@@ -1,6 +1,7 @@
 use super::*;
 use crate::history_period::Unit;
 use chrono::NaiveDate;
+use nidoo_api::{FieldTrack, HistoryFields, TrackData};
 use nidoo_core::model::{Capabilities, EntityCategory, EntityState, StateValue, UiOverride};
 
 fn s(v: &str) -> String {
@@ -121,7 +122,6 @@ fn chartable_by_kind() {
         Kind::AlarmPanel,
         Kind::Select,
         Kind::Button,
-        Kind::Vacuum,
         Kind::MediaPlayer,
     ] {
         assert!(!chartable(&entity(k, None, num.clone())), "{k:?}");
@@ -178,7 +178,54 @@ fn info(key: PanelKey) -> SeriesInfo {
         id: s("i"),
         key,
         discrete,
+        field: None,
     }
+}
+
+#[test]
+fn a_vacuum_is_offered_and_drawn_by_its_battery() {
+    let robot = entity(Kind::Vacuum, None, StateValue::Unknown);
+    assert!(chartable(&robot));
+    let info = info_of("robot", Some(&robot));
+    assert_eq!(info.key, PanelKey::Unit(s("%")));
+    assert!(!info.discrete);
+    assert_eq!(info.field, Some(BATTERY));
+    let t = entity(Kind::Sensor, Some("°C"), StateValue::Number(20.0));
+    assert_eq!(info_of("t", Some(&t)).field, None);
+    assert_eq!(info_of("x", None).field, None);
+}
+
+fn track(field: Option<&str>, data: TrackData) -> FieldTrack {
+    FieldTrack {
+        field: field.map(Into::into),
+        unit: None,
+        data,
+    }
+}
+
+#[test]
+fn field_points_takes_the_named_number_track() {
+    let fields = HistoryFields {
+        from: 100,
+        to: 200,
+        tracks: vec![
+            track(None, TrackData::Steps { changes: vec![] }),
+            track(
+                Some("battery"),
+                TrackData::Number {
+                    window: 60,
+                    points: vec![(100, 80.0, 79.0, 81.0)],
+                },
+            ),
+            track(Some("fan_speed"), TrackData::Steps { changes: vec![] }),
+        ],
+    };
+    assert_eq!(
+        field_points(&fields, "battery"),
+        Some((vec![(100, 80.0, 79.0, 81.0)], 60))
+    );
+    assert_eq!(field_points(&fields, "fan_speed"), None);
+    assert_eq!(field_points(&fields, "missing"), None);
 }
 
 #[test]
