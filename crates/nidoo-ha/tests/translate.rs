@@ -124,12 +124,21 @@ fn label_equal_to_device_is_null() {
 }
 
 #[test]
-fn room_from_entity_area_then_device_area() {
+fn the_device_block_has_the_devices_room() {
+    // An entity moved to another room than its device's: the device block, shared by all
+    // the device's entities, keeps the device's room so it never depends on parse order.
     let s = st("light.k", "on", json!({}));
     let own = reg_with("light.k", json!({"area_id": "hall"}));
-    assert_eq!(disc(&s, &own)["device"]["suggested_area"], "Hall");
+    assert_eq!(disc(&s, &own)["device"]["suggested_area"], "Kitchen");
     let device = reg_with("light.k", json!({}));
     assert_eq!(disc(&s, &device)["device"]["suggested_area"], "Kitchen");
+    // With no device, the entity is its own device and its room is the entity's.
+    let alone = Registries::from_lists(
+        &json!([{"entity_id": "light.k", "area_id": "hall"}]),
+        &json!([]),
+        &json!([{"area_id": "hall", "name": "Hall"}]),
+    );
+    assert_eq!(disc(&s, &alone)["device"]["suggested_area"], "Hall");
 }
 
 #[test]
@@ -165,22 +174,28 @@ fn unavailable_is_not_available() {
 }
 
 #[test]
-fn unknown_publishes_nothing_except_sensor_none() {
+fn unknown_is_published_so_no_stale_state_stays() {
+    // The hub reads `None` as unknown on these kinds.
     for id in [
         "switch.p",
         "input_boolean.p",
         "binary_sensor.p",
-        "light.p",
-        "cover.p",
         "lock.p",
         "fan.p",
+        "sensor.t",
     ] {
-        assert!(states(&st(id, "unknown", json!({}))).is_empty(), "{id}");
+        assert_eq!(
+            suffixes(&st(id, "unknown", json!({}))),
+            [pair("state", "None")],
+            "{id}"
+        );
     }
+    // A JSON light has no unknown: its retained state is cleared.
     assert_eq!(
-        suffixes(&st("sensor.t", "unknown", json!({}))),
-        [pair("state", "None")]
+        suffixes(&st("light.p", "unknown", json!({}))),
+        [pair("state", "")]
     );
+    assert!(states(&st("cover.p", "unknown", json!({}))).is_empty());
 }
 
 #[test]

@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
-use nidoo_api::{DownloadView, SttKey, SttSettings, SttStatus};
+use nidoo_api::{DownloadView, NewSttKey, SttKey, SttSettings, SttStatus};
 
 use super::api::HttpError;
 use crate::assist::stt::Stt;
@@ -26,7 +27,8 @@ pub(super) fn routes() -> Router<Arc<Hub>> {
         )
         .route("/assist/stt/model", delete(remove_model))
         // No GET: the key is shown once, when it is made. Anyone on the network can call
-        // this API, and a key read back would let any device greet the boards.
+        // this API, and a key read back would let any device greet the boards. For the same
+        // reason, replacing a key needs the current one.
         .route("/assist/stt/key", post(new_key))
 }
 
@@ -68,7 +70,21 @@ async fn remove_model(State(hub): HubState) -> Result<StatusCode, HttpError> {
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn new_key(State(hub): HubState) -> Result<Json<SttKey>, HttpError> {
-    let key = stt(&hub)?.new_key()?;
+/// The body is optional: none (or `{}`) makes the first key; replacing one takes
+/// `{"current": "<64 hex>"}`.
+async fn new_key(State(hub): HubState, body: Bytes) -> Result<Json<SttKey>, HttpError> {
+    let request = if body.iter().all(u8::is_ascii_whitespace) {
+        NewSttKey::default()
+    } else {
+        serde_json::from_slice::<NewSttKey>(&body).map_err(|e| {
+            let status = if e.is_data() {
+                StatusCode::UNPROCESSABLE_ENTITY
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            HttpError::new(status, format!("invalid body: {e}"))
+        })?
+    };
+    let key = stt(&hub)?.new_key(request.current.as_deref())?;
     Ok(Json(SttKey { key: key.to_hex() }))
 }

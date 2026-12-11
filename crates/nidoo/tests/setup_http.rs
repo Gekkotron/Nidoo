@@ -152,6 +152,17 @@ async fn health_and_unknown_api_in_setup_mode() {
 }
 
 #[tokio::test]
+async fn health_in_repair_mode() {
+    let s = serve(Mode::Repair, HubFile::default(), None, false).await;
+    let r = reqwest::get(format!("http://{}/health", s.addr))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({"status": "repair"}));
+}
+
+#[tokio::test]
 async fn bundled_prefills_views_without_leaking() {
     let s = setup_server().await;
     write_bundled(s.dir.path());
@@ -283,9 +294,17 @@ async fn a_running_hub_never_saves_a_location_it_could_not_boot_with() {
     let before = s.hub_json().unwrap();
     let (code, body) = s.put("/location", paris()).await;
     assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    // Every problem is listed: the missing key file comes after the empty site list.
+    let message = body["error"].as_str().unwrap();
+    let lines: Vec<&str> = message.lines().collect();
+    assert_eq!(lines.len(), 2, "{message}");
     assert_eq!(
-        body,
-        json!({"error": "[solcast] sites needs at least one rooftop resource id"})
+        lines[0],
+        "[solcast] sites needs at least one rooftop resource id"
+    );
+    assert!(
+        lines[1].starts_with("[solcast] cannot read the API key file"),
+        "{message}"
     );
     assert_eq!(s.hub_json().unwrap(), before, "hub.json is byte-identical");
     assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
@@ -1829,6 +1848,160 @@ async fn setup_writes_are_refused_while_a_restore_runs() {
     assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
 }
 
+// ---- repair mode ------------------------------------------------------------------------
+
+fn problem(section: &str, message: &str) -> nidoo_api::ConfigProblem {
+    nidoo_api::ConfigProblem {
+        section: section.into(),
+        message: message.into(),
+    }
+}
+
+/// The two problems the repair tests serve: an alarm prefix and a weather refresh rate.
+fn repair_problems() -> Vec<nidoo_api::ConfigProblem> {
+    vec![
+        problem(
+            "advanced",
+            "[alarm] prefix must not contain the MQTT wildcards + or #",
+        ),
+        problem(
+            "weather",
+            "[weather] refresh_minutes is 5: it must be at least 10",
+        ),
+    ]
+}
+
+/// A repair-mode server over `file` and `sections`, reporting `problems`.
+async fn serve_repair(
+    file: HubFile,
+    sections: Sections,
+    problems: Vec<nidoo_api::ConfigProblem>,
+) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let ctx = Arc::new(
+        SetupCtx::new(
+            dir.path().to_path_buf(),
+            Mode::Repair,
+            file,
+            None,
+            sections,
+            RestartHook::Record(Arc::clone(&restarts)),
+        )
+        .with_problems(problems),
+    );
+    let app = setup_router_with(Arc::clone(&ctx), Endpoints::default());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(axum::serve(listener, app).into_future());
+    Server {
+        addr,
+        dir,
+        ctx,
+        restarts,
+        client: reqwest::Client::new(),
+    }
+}
+
+#[tokio::test]
+async fn status_in_repair_mode_lists_the_problems() {
+    let s = serve_repair(located(), Sections::default(), repair_problems()).await;
+    let (code, body) = s.get("").await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(body["mode"], "repair");
+    assert_eq!(
+        body["problems"],
+        json!([
+            {"section": "advanced",
+             "message": "[alarm] prefix must not contain the MQTT wildcards + or #"},
+            {"section": "weather",
+             "message": "[weather] refresh_minutes is 5: it must be at least 10"},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn status_outside_repair_mode_has_no_problems() {
+    let s = setup_server().await;
+    let (_, body) = s.get("").await;
+    assert_eq!(body["problems"], json!([]));
+}
+
+fn paris_json() -> Value {
+    json!({"city":"Paris","country":"FR","latitude":48.85,"longitude":2.35,
+        "timezone":"Europe/Paris"})
+}
+
+#[tokio::test]
+async fn repair_location_put_is_checked() {
+    let broken = HubFile {
+        location: serde_json::from_value(json!({"city":"Paris","country":"FR",
+            "latitude":95.0,"longitude":2.35,"timezone":"Europe/Paris"}))
+        .unwrap(),
+        ..HubFile::default()
+    };
+    let location_problem = problem("location", "[flows] latitude 95 is outside -90..=90");
+    let s = serve_repair(
+        broken.clone(),
+        Sections::default(),
+        vec![location_problem.clone()],
+    )
+    .await;
+    let (code, body) = s.put("/location", paris_json()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+    let saved = s.ctx.file.lock().await.location.clone().unwrap();
+    assert_eq!(saved.latitude, 48.85);
+
+    // Another section's problem does not hold the location back: it is only checked against
+    // the section "location".
+    let mut sections = Sections::default();
+    sections.solcast.enabled = true;
+    let s = serve_repair(broken, sections, vec![location_problem]).await;
+    let (code, body) = s.put("/location", paris_json()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn repair_location_put_out_of_range_is_refused() {
+    let s = serve_repair(located(), Sections::default(), vec![]).await;
+    let mut body = paris_json();
+    body["latitude"] = json!(95.0);
+    let (code, _) = s.put("/location", body).await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn repair_refuses_the_setup_writes() {
+    let s = serve_repair(located(), Sections::default(), repair_problems()).await;
+    let before = s.ctx.file.lock().await.clone();
+    let mqtt = json!({"host":"192.0.2.1","port":1883,"user":"u","password":"pw"});
+    let database = json!({"host":"192.0.2.1","port":5432,"database":"nidoo","user":"u",
+        "password":"pw"});
+    let refused = json!({"error": "fix the settings listed first"});
+    for (method, path, body) in [
+        (reqwest::Method::POST, "/test/mqtt", mqtt.clone()),
+        (reqwest::Method::PUT, "/mqtt", mqtt),
+        (reqwest::Method::POST, "/test/database", database.clone()),
+        (reqwest::Method::PUT, "/database", database),
+        (reqwest::Method::PUT, "/step", json!({"step": "mqtt"})),
+        (reqwest::Method::POST, "/finish", json!({})),
+        (reqwest::Method::PUT, "/restore", json!({"pending": true})),
+    ] {
+        let (code, resp) = s.send(method.clone(), path, body).await;
+        assert_eq!(code, StatusCode::CONFLICT, "{method} {path}");
+        assert_eq!(resp, refused, "{method} {path}");
+    }
+    let (code, resp) = mobile_get(&s, "/api/v1/setup/mobile-code", None).await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert_eq!(resp, refused);
+    assert!(s.ctx.file.lock().await.location == before.location);
+    assert_eq!(s.restarts.load(Ordering::SeqCst), 0);
+    assert!(s.hub_json().is_none());
+}
+
 // ---- the Home Assistant section ---------------------------------------------------------
 
 const HA_TOKEN: &str = "ha-long-lived-secret";
@@ -1925,4 +2098,151 @@ async fn ha_test_counts_the_entities_or_reports_a_bad_token() {
         body,
         json!({"ok": false, "message": "bad credentials", "detail": null})
     );
+}
+
+#[tokio::test]
+async fn ha_test_without_a_token_is_a_failed_test() {
+    let s = serve_settings(Mode::Run, located(), Sections::default(), None, None).await;
+    // The switch on, as the page sends it, and no token yet.
+    let (code, body) = s
+        .post(
+            "/test/homeassistant",
+            json!({"enabled": true, "url": "http://192.0.2.7:8123"}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"ok": false, "message": "Enter the Home Assistant address and token",
+               "detail": null})
+    );
+}
+
+#[tokio::test]
+async fn ha_bridge_under_home_assistants_own_prefix_is_refused() {
+    let clash = "The Home Assistant bridge cannot publish under the homeassistant discovery \
+                 prefix: Home Assistant would show every entity twice. Put nidoo first in the \
+                 discovery prefixes";
+    // Turning the bridge on while `homeassistant` comes first.
+    let mut first = Sections::default();
+    first.advanced.topics.discovery_prefixes = vec!["homeassistant".into(), "nidoo".into()];
+    let s = serve_settings(Mode::Run, located(), first, Some(DEAD_DB), None).await;
+    let (code, reply) = s
+        .sput(
+            "/homeassistant",
+            json!({"enabled": true, "url": "http://192.0.2.7:8123", "token": "t"}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    assert_eq!(reply["error"], clash);
+    // Putting `homeassistant` first while the bridge is on.
+    let s = serve_settings(Mode::Run, located(), ha_sections(), Some(DEAD_DB), None).await;
+    let (code, reply) = s
+        .sput(
+            "/advanced",
+            json!({"topics": {"discovery_prefixes": ["homeassistant", "nidoo"]}}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{reply}");
+    assert_eq!(reply["error"], clash);
+    // The default order (nidoo first) passes the check and reaches the dead database.
+    let (code, _) = s
+        .sput(
+            "/advanced",
+            json!({"topics": {"discovery_prefixes": ["nidoo", "homeassistant"]}}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+// ---- the connection tests' rate limit ---------------------------------------------------
+
+/// Sends a test to a closed port and returns the status and `Retry-After`.
+async fn probe_once(s: &Server, path: &str, port: u16) -> (StatusCode, Option<String>) {
+    let body = if path.contains("database") {
+        json!({"host":"127.0.0.1","port":port,"database":"nidoo","user":"u","password":"pw"})
+    } else {
+        json!({"host":"127.0.0.1","port":port})
+    };
+    let method = if path.starts_with("/test/") {
+        reqwest::Method::POST
+    } else {
+        reqwest::Method::PUT
+    };
+    let r = s
+        .client
+        .request(method, s.url(path))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let retry = r
+        .headers()
+        .get("retry-after")
+        .map(|v| v.to_str().unwrap().to_owned());
+    (r.status(), retry)
+}
+
+#[tokio::test]
+async fn connection_tests_share_a_rate_limit() {
+    let s = setup_server().await;
+    let port = closed_port().await;
+    // The burst goes on the broker test: a closed port refuses it at once, while a database
+    // probe waits seconds for its pool, long enough for the budget to refill.
+    for i in 0..nidoo::setup::probe_limit::BURST {
+        let (code, _) = probe_once(&s, "/test/mqtt", port).await;
+        assert_eq!(code, StatusCode::OK, "#{i}");
+    }
+    // The routes that connect to an address from the body share one budget.
+    for path in ["/test/mqtt", "/test/database", "/mqtt", "/database"] {
+        let (code, retry) = probe_once(&s, path, port).await;
+        assert_eq!(code, StatusCode::TOO_MANY_REQUESTS, "{path}");
+        let secs: u64 = retry.expect("Retry-After").parse().unwrap();
+        assert!((1..=6).contains(&secs), "{secs}");
+    }
+    let (_, body) = s
+        .post("/test/mqtt", json!({"host":"127.0.0.1","port":port}))
+        .await;
+    assert_eq!(body["error"], nidoo::setup::probe_limit::TOO_MANY);
+    assert!(s.hub_json().is_none(), "nothing saved");
+}
+
+#[tokio::test]
+async fn the_service_tests_share_the_limit() {
+    let s = setup_server().await;
+    let port = closed_port().await;
+    for _ in 0..nidoo::setup::probe_limit::BURST {
+        probe_once(&s, "/test/mqtt", port).await;
+    }
+    for (path, body) in [
+        (
+            "/test/frigate",
+            json!({"url": format!("http://127.0.0.1:{port}")}),
+        ),
+        ("/test/solcast", json!({"api_key": "k"})),
+        (
+            "/test/homeassistant",
+            json!({"url": format!("http://127.0.0.1:{port}"), "token": "t"}),
+        ),
+    ] {
+        let (code, body) = s.post(path, body).await;
+        assert_eq!(code, StatusCode::TOO_MANY_REQUESTS, "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn refused_input_does_not_spend_the_limit() {
+    let s = setup_server().await;
+    let port = closed_port().await;
+    for _ in 0..3 * nidoo::setup::probe_limit::BURST {
+        let (code, _) = s
+            .post(
+                "/test/mqtt",
+                json!({"host":"127.0.0.1","port":port,"password":"pw"}),
+            )
+            .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (code, _) = probe_once(&s, "/test/mqtt", port).await;
+    assert_eq!(code, StatusCode::OK);
 }

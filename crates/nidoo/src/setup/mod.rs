@@ -7,6 +7,7 @@ pub mod fs;
 pub mod hub_file;
 pub mod mobile;
 pub mod probe;
+pub mod probe_limit;
 pub mod restart;
 mod restore_routes;
 pub mod routes;
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 
-use nidoo_api::RestoreProgress;
+use nidoo_api::{ConfigProblem, RestoreProgress};
 use tokio::sync::Mutex;
 
 use crate::backup::retained::{MqttRetained, RetainedBroker};
@@ -36,6 +37,8 @@ pub enum Mode {
     /// The database is reachable and a backup is to be restored into it: only the setup and
     /// restore screens are served.
     Restore,
+    /// The settings fail validation: only the setup screens are served, so they can be fixed.
+    Repair,
     /// The whole hub.
     Run,
 }
@@ -64,6 +67,8 @@ pub struct SetupCtx {
     pub restore: Mutex<Option<RestoreProgress>>,
     /// Where a restore reads and writes the retained documents; see [`SetupCtx::restore_broker`].
     pub broker: OnceLock<Arc<dyn RetainedBroker>>,
+    /// What is wrong with the settings (repair mode only).
+    pub problems: Vec<ConfigProblem>,
 }
 
 impl SetupCtx {
@@ -85,7 +90,14 @@ impl SetupCtx {
             restart,
             restore: Mutex::new(None),
             broker: OnceLock::new(),
+            problems: Vec::new(),
         }
+    }
+
+    /// The problems repair mode reports.
+    pub fn with_problems(mut self, problems: Vec<ConfigProblem>) -> SetupCtx {
+        self.problems = problems;
+        self
     }
 
     /// The broker a restore uses: the one `hub.json` names (over a connection of its own),
@@ -165,5 +177,25 @@ impl SetupCtx {
         next.save(&self.data_dir)?;
         *held = next;
         Ok(())
+    }
+
+    /// Saves a new broker password in `hub.json` and restarts the hub so it reconnects with it:
+    /// the write `PUT /setup/mqtt` makes, for a password the broker already accepts.
+    pub(crate) async fn write_mqtt_password(
+        self: &Arc<Self>,
+        password: &str,
+    ) -> std::io::Result<Written> {
+        let sections = self.sections.lock().await;
+        self.write_unless_restarting(
+            routes::RESTART_DELAY,
+            |f| {
+                if let Some(mqtt) = f.mqtt.as_mut() {
+                    mqtt.password = Some(password.to_owned());
+                }
+            },
+            |_, _| true,
+            |after| settings::check_boot(after, &sections).map_err(|p| crate::config::joined(&p)),
+        )
+        .await
     }
 }

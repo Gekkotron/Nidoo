@@ -2,8 +2,8 @@
 
 use gloo_net::http::{Request, Response};
 use nidoo_api::{
-    ApiError, BackupSummary, FtpSource, GeoPlace, Location, MobileCode, MobileView, RemoteBackup,
-    RestoreFromFtp, RestoreProgress, SetupStatus, SetupStep, TestResult,
+    ApiError, BackupSummary, BrokerView, FtpSource, GeoPlace, Location, MobileCode, MobileView,
+    RemoteBackup, RestoreFromFtp, RestoreProgress, SetupStatus, SetupStep, TestResult,
 };
 use serde_json::{Value, json};
 
@@ -248,6 +248,24 @@ pub async fn get_mobile_code() -> Result<MobileCode, ApiError> {
     read_json(response).await
 }
 
+/// Which clients still use the hub's broker login, and the state of a password change.
+pub async fn get_broker() -> Result<BrokerView, ApiError> {
+    let response = check(Request::get("/api/v1/setup/broker").build(), None).await?;
+    read_json(response).await
+}
+
+/// Starts a change of the hub's broker password.
+pub async fn rotate_broker() -> Result<BrokerView, ApiError> {
+    let response = check(Request::post("/api/v1/setup/broker/rotate").build(), None).await?;
+    read_json(response).await
+}
+
+/// Cancels a waiting change of the hub's broker password.
+pub async fn cancel_rotation() -> Result<BrokerView, ApiError> {
+    let response = check(Request::delete("/api/v1/setup/broker/rotate").build(), None).await?;
+    read_json(response).await
+}
+
 /// Tries a service's values (`solcast` or `frigate`) without saving them.
 pub async fn test_service(kind: &str, body: &Value) -> Result<TestResult, ApiError> {
     test(&format!("/api/v1/setup/test/{}", encode_id(kind)), body).await
@@ -271,6 +289,11 @@ mod tests {
             decode_save_error(503, r#"{"error":"restarting"}"#),
             SaveError::Restarting
         ));
+        // The connection tests' rate limit: its message is shown as is.
+        assert!(
+            matches!(decode_save_error(429, r#"{"error":"Too many connection tests: wait a moment and try again"}"#),
+            SaveError::Api(e) if e.error.starts_with("Too many connection tests"))
+        );
         assert!(matches!(
             decode_save_error(503, r#"{"error":"database unreachable"}"#),
             SaveError::Api(_)

@@ -142,7 +142,7 @@ async fn stt(dir: &Path, with_key: bool, heard: &'static str) -> Arc<Stt> {
         Arc::new(Heard(heard)),
     );
     if with_key {
-        stt.new_key().unwrap();
+        stt.new_key(None).unwrap();
     }
     for _ in 0..100 {
         if stt.engines().is_some() {
@@ -735,4 +735,32 @@ async fn silence_answers_silence() {
         holds(&log).last().is_some_and(|h| h["for_ms"] == 0)
     })
     .await;
+}
+
+#[tokio::test]
+async fn an_english_reply_is_spoken_by_the_house_voice_without_english() {
+    let (hub, _log, board, dir) = start_heard(true, None, None, "oui").await;
+    with_speech(&hub, dir.path()).await;
+    board.recv().await.expect("hello");
+    // Only French is set up: an English request alone is refused…
+    let english = hub
+        .speak_clip(
+            SpeakTarget::Satellite(SID.to_owned()),
+            "Hello.",
+            Some("en".to_owned()),
+            None,
+        )
+        .await;
+    assert!(english.is_err(), "{english:?}");
+    // …so the reply falls back to the house voice.
+    assert!(
+        speak_reply(&hub, SID, "Hello.", Some(Lang::En))
+            .await
+            .is_some()
+    );
+    assert!(
+        speak_reply(&hub, SID, "Bonjour.", Some(Lang::Fr))
+            .await
+            .is_some()
+    );
 }

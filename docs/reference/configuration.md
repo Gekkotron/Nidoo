@@ -17,13 +17,13 @@ Two places, split by what the hub needs before it can reach anything:
 | `data/hub.json` | The bootstrap settings: the MQTT connection, the database URL, the home location, the HTTP bind address, the log level, the wizard's progress and a "setup finished" flag. The hub writes it, one wizard step at a time, with mode `0600`. You do not edit it, except for the rare field with no screen (below). |
 | The `settings` table in the database | Everything else, one JSON row per section: `weather`, `solcast`, `frigate`, `homeassistant`, `push`, `climate`, `advanced`, `mobile`, `backup` and `system`. Secrets are stored in the same rows. |
 | `data/settings-cache.json` | A copy of the settings the hub last read, mode `0600`. If the database is down when the hub starts, it starts from this copy with a warning, so the house keeps running. |
-| `data/bundled.json` | Written by the compose `init` service (`nidoo init-bundled`): the credentials of the Mosquitto and TimescaleDB that come with Nidoo, `mqtt_user`, `mqtt_password`, `db_user`, `db_password` and `db_name`, plus the phone app's broker login `app_mqtt_user` and `app_mqtt_password` (missing in a file written before it existed), mode `0600`. The wizard reads it to pre-fill the MQTT and Database steps; the phone setup code reads the app login (see [Mobile](#mobile)). |
+| `data/bundled.json` | Written by the compose `init` service (`nidoo init-bundled`): the credentials of the Mosquitto and TimescaleDB that come with Nidoo, `mqtt_user`, `mqtt_password`, `db_user`, `db_password` and `db_name`, plus the phone app's broker login `app_mqtt_user` and `app_mqtt_password`, `logins` (the `nidoo-z2m`, `nidoo-sound` and `nidoo-frigate` passwords) and, while a change of the hub's broker password waits for the broker to reload, `pending_mqtt_password` and `pending_since` (each missing in a file written before it existed), mode `0600`. The wizard reads it to pre-fill the MQTT and Database steps; the phone setup code reads the app login (see [Mobile](#mobile)). |
 
 `data/backup-last.json` holds the record of the last backup (see [Backup](#backup)). After a restore from a backup that held Zigbee2MQTT data, `data/zigbee2mqtt-restored.zip` (mode `0600`) holds that data until it is deleted in **Settings → Backup**.
 
 The documents the hub keeps on the broker (home settings, alarm, climate schedules, flows, groups, dashboards, ambiances) are not part of this: they are edited on their own screens and routes.
 
-You read and change the section rows with **Settings**, with `GET`/`PUT /api/v1/settings/{section}` ([HTTP API](http-api.md#setup-and-settings)) or with the `get_settings` and `set_settings` MCP tools ([MCP tools](mcp-tools.md#home-settings)). A change is checked the way the hub checks its settings at start, then saved, and the hub restarts to apply it. The exceptions are `mobile` and `backup`, which are stored without a restart, and the `system` section's sensor supervisor fields (see [System](#system)). A value it could not start with is refused with the reason, and nothing is saved.
+You read and change the section rows with **Settings**, with `GET`/`PUT /api/v1/settings/{section}` ([HTTP API](http-api.md#setup-and-settings)) or with the `get_settings` and `set_settings` MCP tools ([MCP tools](mcp-tools.md#home-settings)). A change is checked the way the hub checks its settings at start, then saved, and the hub restarts to apply it. The exceptions are `mobile` and `backup`, which are stored without a restart, and the `system` section's sensor supervisor fields (see [System](#system)). A value it could not start with is refused with the reason, and nothing is saved. If a stored section fails that check when the hub starts, the hub does not exit: it starts in [repair mode](../users/system-health.md#repair-mode), lists every problem by section, and runs normally once they are fixed.
 
 The folder is `./data` by default. `nidoo --data <dir>` (or `NIDOO_DATA_DIR`) picks another one; in the Docker image it is `/data`, mounted from `./data`.
 
@@ -109,7 +109,7 @@ Command line:
 | --- | --- |
 | `nidoo` or `nidoo run` | Run the hub. |
 | `nidoo mcp-stdio --server <url>` | Serve MCP over stdio, proxying to a running hub (for example `http://localhost:8081`). It reads the log level from `data/hub.json` when that exists. |
-| `nidoo init-bundled` | Create the bundled broker and database credentials, the app's broker login and the broker ACL in `data/`, and exit. The compose `init` service runs it. Once `data/bundled.json` exists it only adds the app login and the ACL to an install that lacks them (reload the broker afterwards: `docker compose kill -s HUP mosquitto`), and otherwise changes nothing. |
+| `nidoo init-bundled` | Create the bundled broker and database credentials, one broker login per client (the hub, the app, Zigbee2MQTT, nidoo-sound, Frigate) and the broker ACL in `data/`, and exit. The compose `init` service runs it. Once `data/bundled.json` exists it only adds the logins an install lacks, their ACL sections and the `acl_file` and `log_dest topic` lines of `mosquitto.conf` (reload the broker afterwards: `docker compose kill -s HUP mosquitto`), and otherwise changes nothing. See [Security](../users/security.md#the-acl-file). |
 | `--data <dir>` | The data folder (default `./data`, or `NIDOO_DATA_DIR`). Works with every command. |
 
 ## Weather
@@ -150,7 +150,9 @@ When enabled, no site, an empty or invalid id, a `daily_limit` below the number 
 | `include` | `[]` | Patterns on the entity id (`*` any run of characters, `?` one character). When not empty, only matching entities are bridged. |
 | `exclude` | `[]` | Patterns on the entity id. A matching entity is never bridged, even when `include` matches it. |
 
-When enabled, no address or no token is refused when you save, and so is an address that is not a URL. `POST /api/v1/setup/test/homeassistant` takes the same body and answers `connected` with the Home Assistant version and the number of entities the patterns let in, or `bad credentials`, `refused`, `timed out` or `the address is not valid`. The token is never written to a log line, an API response or MQTT.
+When enabled, no address or no token is refused when you save, and so is an address that is not a URL. The bridge publishes under the first of the [discovery prefixes](#advanced), so a save that turns it on while that one is `homeassistant`, or that puts `homeassistant` first while it is on, is refused: Home Assistant's own MQTT integration would show every bridged entity twice. A hub already set up that way keeps the bridge off and logs why.
+
+`POST /api/v1/setup/test/homeassistant` takes the same body, whether `enabled` is on or off, and answers `connected` with the Home Assistant version and the number of entities the patterns let in. A failed test says `bad credentials`, `unreachable`, `timed out`, `the address is not valid`, `the certificate is not trusted`, `the secure connection failed`, `the connection was lost` or `home assistant refused the request`; with no address or token it says so. The token is never written to a log line, an API response or MQTT.
 
 ## Frigate
 
@@ -253,13 +255,13 @@ Where the hub looks for discovery and where it keeps its own retained documents.
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `discovery_prefixes` | `["nidoo"]` | Home Assistant discovery prefixes the hub subscribes to (`<prefix>/#`). The first one is also where the hub publishes the discovery of its own virtual entities and groups. |
+| `discovery_prefixes` | `["nidoo", "homeassistant"]` | Home Assistant discovery prefixes the hub subscribes to (`<prefix>/#`). The first one is also where the hub publishes the discovery of its own virtual entities and groups, and of the [Home Assistant](#home-assistant) bridge's entities; with that bridge on, it cannot be `homeassistant`. At least one; each a plain topic, listed once, with no `+`, `#`, space or `/` at either end. Edited on Settings → Zigbee2MQTT and in the setup's Devices step. |
 | `ui_prefix` | `"nidoo/ui"` | Entity overrides (`<ui_prefix>/<id>`), rooms (`<ui_prefix>/_areas`), the type table (`<ui_prefix>/_types`) and dashboards (`<ui_prefix>/dashboards/<id>`). |
 | `z2m_base` | `"zigbee2mqtt"` | Zigbee2MQTT base topic. The one in `hub.json` (the MQTT step's Advanced field) wins when it is set. |
 | `automation_prefix` | `"nidoo/automation"` | Flow definitions: one retained JSON document per flow at `<automation_prefix>/<flow id>`. |
 | `flow_labels` | `"nidoo/flow_labels"` | The flow label catalog: one retained JSON document with every label and choice. It must not contain `+` or `#`, and must not sit under `automation_prefix`. |
 
-Until Zigbee2MQTT publishes under `nidoo`, list the Home Assistant prefix next to it so the discovery topics it still retains under `homeassistant/` are picked up too: `"discovery_prefixes": ["nidoo", "homeassistant"]`.
+Up to v0.1.36 the default was `["nidoo"]`, and every hub set up before then stores it. A stored `["nidoo"]` is read as the new default, so those hubs pick up the discovery Zigbee2MQTT publishes under `homeassistant/`, its own default, after the upgrade. To read only `nidoo`, list another prefix next to it.
 
 ### `commands`
 

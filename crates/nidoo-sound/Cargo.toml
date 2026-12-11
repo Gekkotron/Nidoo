@@ -34,9 +34,11 @@ mdns-sd = "0.21.7"
 bytes = "1.12.1"
 reqwest.workspace = true
 x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
+flacenc = { version = "0.5.1", default-features = false }
 
 [dev-dependencies]
 figment = { workspace = true, features = ["test"] }
 nidoo-core = { path = "../nidoo-core" }
 hex = "0.4.3"
 tempfile = "3.27.0"
+claxon = "0.4.3"

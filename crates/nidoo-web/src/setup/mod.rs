@@ -2,7 +2,9 @@
 
 pub mod connection;
 pub mod devices;
+pub mod discovery;
 pub mod done;
+pub mod repair;
 pub mod restore;
 pub mod services;
 pub mod welcome;
@@ -21,6 +23,7 @@ use crate::components::toast::{ToastQueue, Toasts};
 use crate::i18n::Lang;
 use crate::i18n::setup::{SetupText, use_setup_text};
 use crate::theme::install_theme;
+use repair::{REPAIR_PATH, RepairScreen};
 use wizard::SetupScreen;
 
 /// What `GET /api/v1/setup` last said. `None` means the hub has no setup API (an older hub) or
@@ -139,13 +142,19 @@ pub fn ApplyingOverlay() -> impl IntoView {
     }
 }
 
-/// Sends any path but `/setup` to `/setup`.
+/// The status the setup app was started with; `None` when mounted without one (a test).
+fn known_status() -> Option<SetupStatus> {
+    use_context::<SetupState>().and_then(|s| s.0.get_untracked())
+}
+
+/// Sends the browser to [`setup_home`]: `/repair` in repair mode, `/setup` otherwise.
 #[component]
 fn ToSetup() -> impl IntoView {
     let navigate = use_navigate();
+    let home = known_status().map_or("/setup", |s| setup_home(&s));
     Effect::new(move |_| {
         navigate(
-            "/setup",
+            home,
             NavigateOptions {
                 replace: true,
                 ..Default::default()
@@ -154,7 +163,28 @@ fn ToSetup() -> impl IntoView {
     });
 }
 
-/// The app while the hub is in setup mode: only `/setup`, with no house, no socket and no shell.
+/// `/setup`, unless the hub's mode sends it elsewhere (repair mode).
+#[component]
+fn SetupRoute() -> impl IntoView {
+    if known_status().is_some_and(|s| redirects_to_setup(&s, "/setup")) {
+        view! { <ToSetup /> }.into_any()
+    } else {
+        view! { <SetupScreen /> }.into_any()
+    }
+}
+
+/// `/repair`, only in repair mode; any other mode sends it to the wizard.
+#[component]
+fn RepairRoute() -> impl IntoView {
+    if known_status().is_some_and(|s| setup_home(&s) == REPAIR_PATH) {
+        view! { <RepairScreen /> }.into_any()
+    } else {
+        view! { <ToSetup /> }.into_any()
+    }
+}
+
+/// The app while the hub serves only its setup routes (setup, restore or repair mode): `/setup`
+/// or `/repair`, with no house, no socket and no shell.
 #[component]
 pub fn SetupApp() -> impl IntoView {
     let lang = use_context::<RwSignal<Lang>>().unwrap_or_else(crate::i18n::install_lang);
@@ -165,23 +195,33 @@ pub fn SetupApp() -> impl IntoView {
     view! {
         <Router>
             <Routes fallback=ToSetup>
-                <Route path=path!("/setup") view=SetupScreen />
+                <Route path=path!("/setup") view=SetupRoute />
+                <Route path=path!("/repair") view=RepairRoute />
             </Routes>
             <ToastQueue />
         </Router>
     }
 }
 
-/// Whether the hub serves only the wizard: it has no house to show yet, because it is in setup
-/// mode or waiting for a backup to be restored.
+/// Whether the hub serves only its setup routes: it has no house to show yet, because it is in
+/// setup mode, waiting for a backup to be restored, or its settings fail validation (repair).
 pub fn setup_only(status: &SetupStatus) -> bool {
-    status.mode == "setup" || status.mode == "restore"
+    matches!(status.mode.as_str(), "setup" | "restore" | "repair")
 }
 
-/// Whether `path` must be replaced by `/setup`: any path while the hub serves only the wizard,
-/// and the landing page until setup is finished.
+/// Where the setup app lives: `/repair` while the settings fail validation, `/setup` otherwise.
+pub fn setup_home(status: &SetupStatus) -> &'static str {
+    if status.mode == "repair" {
+        REPAIR_PATH
+    } else {
+        "/setup"
+    }
+}
+
+/// Whether `path` must be replaced by [`setup_home`]: any other path while the hub serves only
+/// its setup routes, and the landing page until setup is finished.
 pub fn redirects_to_setup(status: &SetupStatus, path: &str) -> bool {
-    if path == "/setup" {
+    if path == setup_home(status) {
         return false;
     }
     setup_only(status) || (!status.finished && path == "/")
@@ -229,6 +269,7 @@ mod tests {
             database: None,
             restarting: false,
             restore_pending: false,
+            problems: Vec::new(),
         }
     }
 
@@ -248,6 +289,25 @@ mod tests {
         assert!(!redirects_to_setup(&s, "/setup"));
         assert!(setup_only(&s));
         assert!(!setup_only(&status("running", false, SetupStep::Devices)));
+    }
+
+    #[test]
+    fn repair_mode_sends_every_path_to_repair() {
+        let s = status("repair", true, SetupStep::Done);
+        assert!(setup_only(&s));
+        assert_eq!(setup_home(&s), "/repair");
+        assert!(redirects_to_setup(&s, "/"));
+        assert!(redirects_to_setup(&s, "/settings"));
+        assert!(redirects_to_setup(&s, "/setup"));
+        assert!(!redirects_to_setup(&s, "/repair"));
+        // Outside repair mode the wizard stays home, and `/repair` is just another path.
+        let setup = status("setup", false, SetupStep::Welcome);
+        assert_eq!(setup_home(&setup), "/setup");
+        assert!(redirects_to_setup(&setup, "/repair"));
+        assert_eq!(
+            setup_home(&status("running", true, SetupStep::Done)),
+            "/setup"
+        );
     }
 
     #[test]

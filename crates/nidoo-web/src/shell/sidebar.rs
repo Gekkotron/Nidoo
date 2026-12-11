@@ -9,6 +9,7 @@ use wasm_bindgen::JsCast;
 use super::route::{Section, section_for};
 use crate::api::encode_id;
 use crate::app::landing_path;
+use crate::components::new_room::NewRoom;
 use crate::components::status_pill::StatusPill;
 use crate::dashboards::create_dashboard;
 use crate::house::House;
@@ -41,9 +42,11 @@ pub fn Sidebar(
     });
     let current = move |entry: Section| move || (section.get() == entry).then_some("page");
 
-    // The rooms that have something on Home; Favorites and Unassigned are not rooms of their own.
+    // The rooms that have something on Home, and the ones still empty; Favorites and Unassigned
+    // are not rooms of their own.
     let chips = use_room_chips();
-    let rooms = Memo::new(move |_| chips.with(|list| sidebar_rooms(list)));
+    let rooms =
+        Memo::new(move |_| chips.with(|list| house.areas.with(|areas| sidebar_rooms(list, areas))));
 
     // With two or more dashboards (the house counts) they unfold under Overview; "New dashboard"
     // is there at any count.
@@ -104,6 +107,18 @@ pub fn Sidebar(
                 navigate(&format!("/dashboards/{id}?edit=1"), Default::default());
             }
         });
+    };
+
+    // A room just made opens, and the drawer closes as a link would close it.
+    let room_created = {
+        let navigate = use_navigate();
+        Callback::new(move |area: nidoo_api::AreaView| {
+            drawer_open.set(false);
+            navigate(
+                &format!("/rooms/{}", encode_id(&area.id)),
+                Default::default(),
+            );
+        })
     };
 
     // A small surprise for the curious.
@@ -242,6 +257,9 @@ pub fn Sidebar(
                             }
                         }
                     />
+                    <li>
+                        <NewRoom button_class="sidebar__sublink sidebar__new-room" on_created=room_created />
+                    </li>
                 </ul>
                 <h2 class="sidebar__heading">{move || t(Key::HomeSection)}</h2>
                 <ul class="sidebar__list">

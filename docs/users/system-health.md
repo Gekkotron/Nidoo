@@ -52,10 +52,18 @@ The hub writes a small file, `system-heartbeat.json`, in its data directory (`./
 
 At the next start the hub reads that file:
 
-- **Clean stop**: the note is there. Stopping with `docker compose stop`, `docker compose restart` or `docker compose up -d --build` counts as clean, so a rebuild or an update does not look like a fault. A stop that arrives while the hub is still starting is clean too.
+- **Clean stop**: the note is there. Stopping with `docker compose stop`, `docker compose restart` or `docker compose up -d` counts as clean, so an update does not look like a fault. A stop that arrives while the hub is still starting is clean too.
 - **Unexpected stop**: there is no note, only the last heartbeat. A crash, a `kill -9`, a power cut or a host that froze all look like this. The downtime is counted from the last heartbeat, so it is accurate to about a minute.
 
 Only an unexpected restart or a task failure sends a push. A clean restart is recorded and shown in the list, and nothing is sent.
+
+## Repair mode
+
+Nidoo checks its settings each time it starts. If some of them are not valid, for example a weather setting with no city, the hub does not exit. It starts in **repair mode**: only the web page runs, with no devices, flows, alarm, history or other services, so nothing acts on settings that are wrong. The log and the startup banner give the address to open.
+
+The page opens with the heading **Some settings are not valid**, then lists every problem, grouped by the part of the settings it belongs to: Advanced, Climate, Weather, Location or Solar forecast. Press **Fix** beside a group to open its form. The Advanced and Climate groups open as text (JSON) instead, since no form shows every value they check. An error shows, with nothing saved, if the text is not valid JSON or if a key was renamed, added or removed: the hub would ignore an unknown key and reset a missing one to its default.
+
+When you save, the hub restarts. It stays in repair mode while any problem is left and starts normally once none is. A save is accepted as soon as the group you edited is valid, even if another group still needs work. Nothing is changed for you: a value keeps what it holds until you change it.
 
 ## Notify me
 
@@ -69,6 +77,12 @@ At the bottom of the page, **Notify me** is off by default. Turn it on to receiv
 The switch is also `PUT /api/v1/system/notify` in the [HTTP API](../reference/http-api.md#system-health).
 
 The restart push still goes out if the database is down at that moment, because the hub keeps the restart record until the database is back.
+
+## Broker logins
+
+With the broker that comes with Nidoo, the page also has a **Broker logins** panel. Each client of the broker has its own login (see [Security](security.md#the-broker)), but a client set up before those logins existed may still connect with the hub's. The panel lists them: client id, address and when it last connected. A client shows up when it connects, so restart the broker once (`docker compose restart mosquitto`) to see every one. When the list is empty, **Change the hub's password** closes the hub's login to everyone else; see [Moving the clients off the hub's login](security.md#moving-the-clients-off-the-hubs-login).
+
+The list comes from the broker's log. Without `log_dest topic` in `mosquitto.conf` the panel says the broker sends the hub no log; `init-bundled` adds that line on an upgrade.
 
 ## Sensor supervisor
 

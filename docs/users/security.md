@@ -12,11 +12,13 @@ No port forwarding, and no exposure through a reverse proxy without authenticati
 
 ## The native alarm
 
-The hub can run the alarm itself, optional and off by default (see [Alarm](alarm.md)). It has **no codes or PINs**: the panel asks for none to arm or disarm, because the hub has no authentication to protect a code with. Anyone who can reach the hub on your LAN can disarm it. Anything that can publish on the broker can disarm it too: the panel's command topic `<alarm prefix>/panel/set` takes `DISARM` from any login allowed to publish there (the phone app's alarm buttons use it, so its login keeps that right), and a remote's button press is just a message on the broker. The hub cannot tell who sent such a message. The push **Disarm** button is checked: the hub acts only on the reply to a trigger alert it sent and that is still open, so a reply with a made-up id, or one to an alert already cleared, does nothing. Keep the broker private (no anonymous access, a login per client), keep the alarm's sirens and the hub on your own network, and read the caveat above before you rely on it.
+The hub can run the alarm itself, optional and off by default (see [Alarm](alarm.md)). It has **no codes or PINs**: the panel asks for none to arm or disarm, because the hub has no authentication to protect a code with. Anyone who can reach the hub on your LAN can disarm it. Anything that can publish on the broker can disarm it too: the panel's command topic `<alarm prefix>/panel/set` takes `DISARM` from any login allowed to publish there: on the bundled broker the hub's and the phone app's (the app's alarm buttons use it, so its login keeps that right), not Zigbee2MQTT's, nidoo-sound's or Frigate's, and a remote's button press is just a message on the broker. The hub cannot tell who sent such a message. The push **Disarm** button is checked: the hub acts only on the reply to a trigger alert it sent and that is still open, so a reply with a made-up id, or one to an alert already cleared, does nothing. Keep the broker private (no anonymous access, a login per client), keep the alarm's sirens and the hub on your own network, and read the caveat above before you rely on it.
 
 ## Settings and secrets
 
 The setup and settings routes have no login either: anyone on the LAN can read or change the hub's settings, and can reach the wizard of a hub that has not finished setup. Secrets are write-only through the API (a read says only `{"set": true}`; the one exception is the [phone setup code](#the-phone-setup-code)), the MQTT, database and Frigate passwords and the Home Assistant token must be entered again when their address (host and port) changes, and no log line or error carries one. They are stored in the hub's database (and in `data/settings-cache.json` and `data/hub.json`, both readable by the hub's user only). Back up and protect `./data/` and the database like any other secret store. See the [Settings reference](../reference/configuration.md#secrets).
+
+The connection tests of the wizard and the Settings pages connect to whatever address they are given, so they could be used to probe other machines on your LAN through the hub. They are rate-limited: together they may connect 10 times in a row, then once every 6 seconds (see [HTTP API](../reference/http-api.md#limits)). The database test only reads: it never creates tables in the database it is pointed at; that happens when you save it.
 
 ### The phone setup code
 
@@ -41,17 +43,72 @@ That guard is for browsers only. A client that is not a browser (curl, a script,
 - A Mac satellite trusts the first `nidoo-sound` that connects to it and refuses any other server after that (**Forget server** resets it). A connection that has not finished the handshake no longer cuts the music. See [A Mac as a satellite](mac-satellite.md).
 - The ESP32 satellites use Sendspin's unpaired key: any device on the LAN can still connect to one as its server, play on it or set its volume. Keep them on your own network.
 
+## Speech input
+
+The satellites sign what they send the hub with one shared key (`voice_key`, see [Talk to a satellite](talk-to-a-satellite.md)). The hub shows it once, when it is made, and no route reads it back. Making the first key needs nothing. Once a key exists, replacing it needs the current one (`POST /api/v1/assist/stt/key` with `{"current": "…"}`; **Replace key** asks for it). Without it the hub answers `403` and keeps the key, so a device on the LAN cannot cut the satellites off or get a key to send speech in their name. If every copy of the key is lost, delete `data/assist/stt/key` on the hub's host: the next **Create key** makes a new one.
+
 ## The broker
 
-The broker that comes with Nidoo refuses anonymous clients, and its login travels in clear on port 1883 (no TLS yet). The hub, Zigbee2MQTT, the satellites and nidoo-sound share the `nidoo` login. The phone app has its own, `nidoo-app`, because the setup QR carries it to every phone (see [Mobile app](mobile-app.md#the-apps-own-broker-login)).
+The broker that comes with Nidoo refuses anonymous clients, and each client has its own login. The logins travel in clear on port 1883 (no TLS yet). The passwords are in `data/bundled.json` on the host:
 
-The broker's ACL, `data/mosquitto/config/acl`, keeps every login's access as it was, except that `nidoo-app` cannot:
+| Login | Client | May write |
+| --- | --- | --- |
+| `nidoo` | the hub | everything, and it reads the broker's own log (`$SYS/#`) |
+| `nidoo-app` | the phone app, through the setup QR (see [Mobile app](mobile-app.md#the-apps-own-broker-login)) | everything but alerts (`nidoo/push/notification/#`), the alarm settings, the flow label catalog and `$SYS/#` |
+| `nidoo-z2m` | Zigbee2MQTT | `zigbee2mqtt/#` and its discovery (topics ending in `/config` under `nidoo/`) |
+| `nidoo-sound` | nidoo-sound | `nidoo-sound/#` and the discovery of its speakers, under `nidoo/` or `homeassistant/` |
+| `nidoo-frigate` | Frigate | `frigate/#` |
 
-- publish or read alerts on `nidoo/push/notification/#`, so a leaked app login cannot push a fake alert to every phone;
-- read or change the alarm settings, `nidoo/alarm/settings`;
-- read or change the flow label catalog, `nidoo/flow_labels`;
-- read the broker's own topics, `$SYS/#`.
+`nidoo-z2m` and `nidoo-sound` can neither write nor read the hub's own trees under `nidoo/`: alerts and push tokens (`nidoo/push/#`), flows (`nidoo/automation/#`), the alarm (`nidoo/alarm/#` and its discovery), the climate engine's documents (`nidoo/climate/house` and `nidoo/climate/zone/#`, not the discovery of a thermostat, which is under `nidoo/climate/` too), the flow labels, virtual entities, groups, network presence and solar documents. A leaked Zigbee2MQTT or sound login therefore cannot push a fake alert, register a phone, add a flow or disarm the alarm. Their discovery shares the `nidoo/` prefix with the hub's, so they can still publish discovery for a device of their own choosing.
 
-What it does not cover yet: the app login can still add or replace flows on `nidoo/automation/#`, send push replies and register push tokens, and the shared `nidoo` login can do anything. These have their own fixes on the backlog. Until then the hub bounds the damage on the push topics: it registers at most 32 installs and rate-limits alerts per source (see [Push notifications](push-notifications.md#limits)).
+A login is only as private as the client that holds it. The setup QR carries `nidoo-app`, so whoever reads it can still add or change flows, send push replies, register a push token and send `DISARM` on the alarm panel's topic (the app's buttons need these). These have their own items on the backlog.
 
-`init-bundled` writes the ACL once and never overwrites it, and on an install from before it, adds the `nidoo-app` login and an `acl_file` line to `mosquitto.conf` (unless that file already names one). If you changed the push, alarm or flow label prefixes in the advanced settings, edit the ACL to match, then reload the broker with `docker compose kill -s HUP mosquitto`; `tools/update.sh` does that reload for you. With your own broker, nothing changes: the file is a sample you can copy from `crates/nidoo/assets/mosquitto.acl`. With the [ACL watchdog](watchdogs.md#broker-acl) on, each denial becomes an alert.
+### Moving the clients off the hub's login
+
+An install from before these logins keeps working as it was: `init-bundled` adds the new logins to `passwd`, their passwords to `data/bundled.json` and their sections to the ACL, but every client keeps the login it was given, usually the hub's `nidoo`. nidoo-sound moves to `nidoo-sound` by itself at its next start, or, when the broker has not reloaded its logins by then, within 30 seconds of that reload (until then it stays on the hub's login and shows in the list below). For the others:
+
+1. **Settings → System → Broker logins** lists the clients that still connect with the hub's login, by client id and address. The list comes from the broker's log (`log_dest topic` in `mosquitto.conf`, which `init-bundled` adds), so a client shows up when it connects. Restart the broker once (`docker compose restart mosquitto`) to see every client.
+2. Give each one its own login: `nidoo-z2m` in Zigbee2MQTT's `configuration.yaml` (see [Install on Linux](install-on-linux.md#point-zigbee2mqtt-at-the-bundled-broker)), `nidoo-frigate` in Frigate's `mqtt` section. A device of your own (a hand-made bridge, the gateway) needs a login you add with `mosquitto_passwd` and a `user` section in the ACL, or the broker refuses all its topics.
+3. When the list is empty, press **Change the hub's password**. The hub writes a new password for `nidoo` into `passwd` and keeps its current one until the broker reloads. Run `docker compose kill -s HUP mosquitto` on the host: within ten seconds the hub sees the broker accept the new password, saves it and restarts. A broker restarted for another reason has the same effect. **Cancel** puts the old password back while the change is still waiting. Any client still on `nidoo` loses the broker at that reload.
+
+### The ACL file
+
+`init-bundled` writes `data/mosquitto/config/acl` once and never overwrites a file you edited. On an upgrade it replaces only the ACL it shipped before these logins (the one that gave every login full access), and only when `passwd` holds no login of your own that relied on that. Otherwise it appends a section for each new login and leaves the rest of the file as it was; under the old `pattern readwrite #` line the new logins still get full access, so remove that line once every client has its own section. If you changed the discovery, push, alarm, climate or flow prefixes in the advanced settings, edit the ACL to match, then reload the broker with `docker compose kill -s HUP mosquitto`; `tools/update.sh` does that reload for you. With your own broker, nothing changes: the file is a sample you can copy from `crates/nidoo/assets/mosquitto.acl`. With the [ACL watchdog](watchdogs.md#broker-acl) on, each denial becomes an alert.
+
+The hub bounds the damage on the push topics in any case: it registers at most 32 installs and rate-limits alerts per source (see [Push notifications](push-notifications.md#limits)).
+
+## Remote access
+
+The phone reaches the house from outside through [Nidoo-gateway](https://github.com/Gekkotron/Nidoo-gateway), usually exposed with Tailscale Funnel (see [Mobile app](mobile-app.md#remote-access)). The hub itself stays off the internet: only the gateway is public. The gateway decrypts each request with its key, refuses one older than 60 seconds or replayed, and forwards it on your network. Whoever holds the key can therefore send requests into your LAN, so the key's scope is what limits a stolen phone or a leaked setup code.
+
+### Give the app a scoped key
+
+On first start the gateway writes a key with the scope `*`: it may reach every address, the gateway host's own `localhost` included. Do not give that key to the app. A scope names endpoints, not TCP ports: `80` is the HTTP endpoint (`/gateway`), at any port of the allowed hosts, and `1883` the MQTT endpoints. Destinations are IP addresses or CIDR ranges; a host name sent to a scoped key is refused. The app needs:
+
+- `80` to the hub (history) and to Frigate (alert pictures and clips), when you have cameras;
+- `1883` to the broker.
+
+With the hub and the bundled broker on `192.0.2.10` and Frigate on `192.0.2.20`, run on the gateway host:
+
+```bash
+python -m server.add_secret --scope 80,1883 --dest 192.0.2.10,192.0.2.20 --comment "Nidoo app"
+```
+
+It prints the new key. Then:
+
+1. Put it in **Settings → Mobile app → Gateway key** and scan the new code on every phone (see [Mobile app](mobile-app.md#remote-access)).
+2. Delete the `*` line from the gateway's `data/secret_key.txt` and restart the gateway. A phone still on the old key loses remote access.
+3. The gateway's health check uses the first key of that file, so point its `HEALTH_CHECK_URL` at an address the key allows, such as the hub's `http://192.0.2.10:8081/health`.
+
+A key keeps the broker login out of the gateway: through `1883` the phone still logs in to the broker as `nidoo-app`, and the broker's ACL applies (see [The broker](#the-broker)). Through `80`, the hub has no login (see the top of this page), so a stolen key can still read the house and send commands through the hub. Scoping keeps it from reaching the rest of your network.
+
+### Tailscale
+
+Funnel publishes the gateway's port to anyone who finds its `*.ts.net` name; the gateway answers `GET /health` without a key and refuses any other request it cannot decrypt. Your own tailnet is a second way in that does not go through the gateway at all: a device on it reaches every open port of the gateway host. In the Tailscale admin console:
+
+- Write an access policy that lets your devices reach only the ports they need on the host (SSH, the hub's 8081), not `*:*`.
+- Protect the Tailscale login with a passkey or a security key, and turn on Tailnet Lock so a node needs a signature from one of your devices to join.
+
+### The gateway's container
+
+Run the gateway as its repository ships it: on its own Docker network, without `network_mode: host`, without the Docker socket mounted and without `privileged`. A flaw in the gateway then stays inside its container instead of reaching the host.

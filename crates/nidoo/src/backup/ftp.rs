@@ -7,9 +7,9 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use nidoo_api::{FtpCheck, FtpStep, RemoteBackup};
-use suppaftp::tokio::{AsyncDataStream, AsyncFtpStream, AsyncNoTlsStream};
+use suppaftp::tokio::{AsyncFtpStream, AsyncNoTlsStream, TransferStream};
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, Mode};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, ReadBuf};
@@ -91,7 +91,7 @@ impl std::fmt::Debug for FtpSettings {
 /// The data connection of a running download; hand it back to [`FtpStore::finish_download`].
 /// Reading it fails with `TimedOut` when the server sends nothing for the stall timeout.
 pub struct Download {
-    inner: AsyncDataStream<AsyncNoTlsStream>,
+    inner: TransferStream<AsyncNoTlsStream>,
     stall: Duration,
     idle: Pin<Box<tokio::time::Sleep>>,
 }
@@ -193,8 +193,10 @@ fn base(entry: &str) -> &str {
     entry.rsplit('/').next().unwrap_or(entry)
 }
 
-fn unix(naive: NaiveDateTime) -> DateTime<Utc> {
-    naive.and_utc()
+/// A server time (`MDTM` answers in UTC) as a chrono time; `None` if it is out of range.
+fn unix(civil: jiff::civil::DateTime) -> Option<DateTime<Utc>> {
+    let ts = jiff::tz::TimeZone::UTC.to_timestamp(civil).ok()?;
+    DateTime::from_timestamp(ts.as_second(), ts.subsec_nanosecond().try_into().ok()?)
 }
 
 impl FtpStore {
@@ -286,16 +288,12 @@ impl FtpStore {
         if let Err(e) = copied {
             // Close the data connection and read the server's answer so the control
             // connection is usable for the clean-up.
-            let _ = within(t.control, async {
-                let _ = stream.shutdown().await;
-                self.ftp.finalize_put_stream(stream).await
-            })
-            .await;
+            let _ = within(t.control, stream.finish()).await;
             self.discard(&partial).await;
             return Err(e);
         }
         // The server has the last byte only once it answers the end of the transfer.
-        if let Err(e) = within(t.stall, self.ftp.finalize_put_stream(stream)).await {
+        if let Err(e) = within(t.stall, stream.finish()).await {
             self.discard(&partial).await;
             return Err(io(e));
         }
@@ -320,7 +318,7 @@ impl FtpStore {
 
     /// Closes a download started with [`Self::download`] and checks the server saw it through.
     pub async fn finish_download(&mut self, stream: Download) -> Result<(), BackupError> {
-        within(self.t.stall, self.ftp.finalize_retr_stream(stream.inner))
+        within(self.t.stall, stream.inner.finish())
             .await
             .map_err(io)
     }
@@ -363,7 +361,8 @@ impl FtpStore {
             }
             // A file whose age we cannot read is not ours to guess about.
             if let Ok(modified) = within(c, self.ftp.mdtm(entry)).await
-                && now - unix(modified) > PARTIAL_TTL
+                && let Some(modified) = unix(modified)
+                && now - modified > PARTIAL_TTL
             {
                 doomed.push(entry.clone());
             }

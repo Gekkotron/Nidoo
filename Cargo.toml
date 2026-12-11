@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "0.1.29"
+version = "0.1.48"
 authors = ["Gekkotron <60887050+Gekkotron@users.noreply.github.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/Gekkotron/Nidoo"
@@ -12,7 +12,7 @@ repository = "https://github.com/Gekkotron/Nidoo"
 [workspace.dependencies]
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "component"] }
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
-rumqttc = "0.25"
+rumqttc = { version = "0.25", default-features = false }
 surge-ping = "0.9"
 axum = { version = "0.8", features = ["ws", "json"] }
 rmcp = { version = "3.5", features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client", "transport-streamable-http-client-reqwest", "transport-io"] }

@@ -258,3 +258,15 @@ fn no_mqtt_env_leaves_mqtt_unset() {
         Ok(())
     });
 }
+
+#[test]
+fn the_compose_image_pin_is_not_a_hub_setting() {
+    // compose.yml reads NIDOO_VERSION from .env, which is also the hub's env_file.
+    figment::Jail::expect_with(|jail| {
+        jail.set_env("NIDOO_VERSION", "0.1.9");
+        let f = HubFile::default().with_bootstrap_env().unwrap();
+        assert!(f.mqtt.is_none());
+        assert_eq!(f, HubFile::default());
+        Ok(())
+    });
+}

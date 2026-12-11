@@ -480,6 +480,84 @@ async fn patch_area_renames_and_keeps_the_app_fields() {
     );
 }
 
+async fn post_area(server: &Server, name: &str) -> reqwest::Response {
+    server
+        .client
+        .post(server.url("/api/v1/areas"))
+        .json(&json!({ "name": name }))
+        .send()
+        .await
+        .expect("POST")
+}
+
+#[tokio::test]
+async fn post_area_declares_a_room_and_keeps_the_others() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"dehors","name":"Dehors","order":7,"groupNames":{"cover":"Volets"},"newKey":true}]}"#,
+    );
+
+    let response = post_area(&server, "  Salle de bain ").await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Value = response.json().await.expect("json");
+    assert_eq!(created["id"], "salle_de_bain");
+    assert_eq!(created["name"], "Salle de bain");
+    assert_eq!(created["entity_count"], 0);
+    let published = server.publisher.try_recv().expect("the areas publish");
+    assert_eq!(published.topic, "nidoo/ui/_areas");
+    assert!(published.retain);
+    assert_eq!(
+        published.payload,
+        r#"{"areas":[{"id":"dehors","name":"Dehors","order":7,"groupNames":{"cover":"Volets"},"newKey":true},{"id":"salle_de_bain","name":"Salle de bain"}]}"#
+    );
+    let snapshot: Value = server
+        .get("/api/v1/snapshot")
+        .await
+        .json()
+        .await
+        .expect("json");
+    assert!(
+        snapshot["areas"]
+            .as_array()
+            .expect("areas")
+            .iter()
+            .any(|a| a["id"] == "salle_de_bain"),
+        "the new room is in the house right away"
+    );
+}
+
+#[tokio::test]
+async fn post_area_gives_a_free_id_and_refuses_bad_names() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"chambre","name":"Chambre d'amis"}]}"#,
+    );
+
+    // The name is free, the slug is not: the id takes a suffix.
+    let response = post_area(&server, "Chambre").await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Value = response.json().await.expect("json");
+    assert_eq!(created["id"], "chambre_2");
+    server.publisher.try_recv().expect("the areas publish");
+
+    for name in [" ", "Unassigned", "chambre d'AMIS", "CHAMBRE", "Chambré"] {
+        let response = post_area(&server, name).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{name:?}"
+        );
+    }
+    assert!(
+        server.publisher.try_recv().is_err(),
+        "a refused room publishes nothing"
+    );
+}
+
 async fn patch_group(server: &Server, path: &str, body: Value) -> reqwest::Response {
     server
         .client
@@ -782,6 +860,8 @@ mod fake_frigate {
                 .route("/api/events/1/clip.mp4", get(snapshot))
                 .route("/api/events/1/thumbnail.jpg", get(snapshot))
                 .route("/api/events/redirect/snapshot.jpg", get(redirect_to_config))
+                // An event Frigate has, whose snapshot answers 404 (no route).
+                .route("/api/events/live", get(|| async { "{}" }))
                 .route("/api/config/raw", get(config_raw))
                 .route("/api/config", get(camera_config))
                 .route("/api/front_door/latest.jpg", get(latest))
@@ -1153,6 +1233,102 @@ async fn media_proxy_gives_up_quickly_on_an_unreachable_frigate() {
         "took {:?}",
         started.elapsed()
     );
+}
+
+/// A `404` for an alert's snapshot removes a clip-less Frigate alert only when Frigate also
+/// says the event itself is gone, and the bridge does not follow it as in progress. An alert
+/// with a clip, another source's alert, an alert whose snapshot still loads, one whose event
+/// Frigate still has and one whose event is in progress all stay.
+#[tokio::test]
+async fn a_gone_frigate_snapshot_removes_its_clipless_alert() {
+    let fake = fake_frigate::Fake::start(false).await;
+    let mut cfg = frigate_config(&fake, true);
+    cfg.frigate.bridge = true;
+    let mut server = Server::start_with(cfg).await;
+    let origin = fake.origin();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let entry = |id: &str, event: &str, source: &str, clip: bool| {
+        let mut e = json!({"v": 1, "id": id, "channel": "camera", "title": "Front",
+            "sent_at": now, "source": source,
+            "image_url": format!("{origin}/api/events/{event}/snapshot.jpg")});
+        if clip {
+            e["video_url"] = json!(format!("{origin}/api/events/{event}/clip.mp4"));
+        }
+        e
+    };
+    let history = json!([
+        entry("frigate-gone", "gone", "frigate", false),
+        entry("frigate-clip", "clip", "frigate", true),
+        entry("mcp-gone", "other", "mcp", false),
+        entry("frigate-1", "1", "frigate", false),
+        // Frigate still has this event: its snapshot 404 is a live frame out of the cache.
+        entry("frigate-live", "live", "frigate", false),
+        // Frigate has not written this one down yet, but the bridge heard it start.
+        entry("frigate-busy", "busy", "frigate", false),
+    ]);
+    server
+        .hub
+        .ingest_message(HISTORY_TOPIC, history.to_string().as_bytes(), true);
+    server.hub.on_connected();
+    server.hub.on_suback();
+    tokio::time::sleep(Duration::from_millis(2_300)).await;
+    // Not announced again (it does not qualify), but the bridge follows it as in progress.
+    let started = json!({"type": "update", "before": {}, "after": {"id": "busy",
+        "camera": "front_door", "label": "person", "has_clip": false,
+        "false_positive": true}});
+    server
+        .hub
+        .ingest_message("frigate/events", started.to_string().as_bytes(), false);
+    while server.publisher.try_recv().is_ok() {}
+
+    for event in ["gone", "clip", "other", "live", "busy"] {
+        let response = server
+            .get(&format!(
+                "/api/v1/media?url={origin}/api/events/{event}/snapshot.jpg"
+            ))
+            .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{event}");
+    }
+    let response = server
+        .get(&format!("/api/v1/media?url={}", fake.snapshot_url()))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let mut last = None;
+    while let Ok(publish) = server.publisher.try_recv() {
+        if publish.topic == HISTORY_TOPIC {
+            last = Some(publish.payload);
+        }
+    }
+    let list: Value = serde_json::from_str(&last.expect("a history publish")).expect("json");
+    let ids: Vec<&str> = list
+        .as_array()
+        .expect("array")
+        .iter()
+        .filter_map(|e| e["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "frigate-clip",
+            "mcp-gone",
+            "frigate-1",
+            "frigate-live",
+            "frigate-busy"
+        ]
+    );
+    // Frigate was asked about the event only for the clip-less Frigate alerts it could have
+    // dropped: not for the one in progress, nor for the other alerts.
+    let asked: Vec<String> = fake
+        .paths()
+        .await
+        .into_iter()
+        .filter(|p| p.starts_with("/api/events/") && p.matches('/').count() == 3)
+        .collect();
+    assert_eq!(asked, ["/api/events/gone", "/api/events/live"]);
 }
 
 fn live_config(fake: &fake_frigate::Fake) -> Config {
@@ -2698,6 +2874,30 @@ async fn put_system_notify_rejects_unknown_fields() {
         .client
         .put(server.url("/api/v1/system/notify"))
         .json(&json!({ "notify": true, "extra": 1 }))
+        .send()
+        .await
+        .expect("PUT");
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn get_system_update_reports_current_version() {
+    let server = Server::start().await;
+    let res = server.get("/api/v1/system/update").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let view: Value = res.json().await.expect("json");
+    assert_eq!(view["current"], env!("CARGO_PKG_VERSION"), "{view}");
+    assert_eq!(view["enabled"], true, "{view}");
+    assert_eq!(view["available"], false, "{view}");
+}
+
+#[tokio::test]
+async fn put_system_update_rejects_unknown_fields() {
+    let server = Server::start().await;
+    let res = server
+        .client
+        .put(server.url("/api/v1/system/update"))
+        .json(&json!({ "enabled": false, "extra": 1 }))
         .send()
         .await
         .expect("PUT");

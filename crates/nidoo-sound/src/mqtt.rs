@@ -7,11 +7,13 @@ use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use rumqttc::{AsyncClient, Event, LastWill, MqttOptions, Packet, QoS};
+use rumqttc::{
+    AsyncClient, ConnectReturnCode, ConnectionError, Event, LastWill, MqttOptions, Packet, QoS,
+};
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::config::MqttSettings;
+use crate::config::{Login, MqttSettings};
 use crate::group::{Control, Published};
 use crate::hold::{HOLD_TOPIC, HoldRequest, parse_hold};
 use crate::http::Satellites;
@@ -266,16 +268,36 @@ pub fn route(topic: &str, payload: &[u8], ha_status: &str) -> Incoming {
     parse_command(topic, payload).map_or(Incoming::Ignored, Incoming::Control)
 }
 
-/// The broker session: keep-alive, login, the `offline` will and the packet limits.
-fn mqtt_options(cfg: &MqttSettings) -> MqttOptions {
+/// How often the own login is tried again while the link runs on the hub's.
+const OWN_LOGIN_RETRY: Duration = if cfg!(test) {
+    Duration::from_millis(100)
+} else {
+    Duration::from_secs(30)
+};
+/// How long one such try may take.
+const OWN_LOGIN_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The broker session: keep-alive, login (`login` in place of the configured one), the
+/// `offline` will and the packet limits.
+fn mqtt_options(cfg: &MqttSettings, login: Option<&Login>) -> MqttOptions {
     let mut options = MqttOptions::new(
         cfg.client_id.clone(),
         cfg.host.as_deref().unwrap_or("localhost"),
         cfg.port,
     );
     options.set_keep_alive(Duration::from_secs(30));
-    if let Some(user) = &cfg.user {
-        options.set_credentials(user.clone(), cfg.password.clone().unwrap_or_default());
+    match login {
+        Some(login) => {
+            options.set_credentials(
+                login.user.clone(),
+                login.password.clone().unwrap_or_default(),
+            );
+        }
+        None => {
+            if let Some(user) = &cfg.user {
+                options.set_credentials(user.clone(), cfg.password.clone().unwrap_or_default());
+            }
+        }
     }
     options.set_last_will(LastWill::new(
         STATUS_TOPIC,
@@ -287,9 +309,57 @@ fn mqtt_options(cfg: &MqttSettings) -> MqttOptions {
     options
 }
 
+/// True when the broker answered the connection with "wrong or unknown login".
+fn login_refused(error: &ConnectionError) -> bool {
+    matches!(
+        error,
+        ConnectionError::ConnectionRefused(
+            ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized
+        )
+    )
+}
+
+/// Whether the broker accepts the configured login now, asked over a short connection of its
+/// own (`<client_id>-probe`) so the running link is left alone.
+async fn own_login_accepted(cfg: &MqttSettings) -> bool {
+    let mut options = MqttOptions::new(
+        format!("{}-probe", cfg.client_id),
+        cfg.host.as_deref().unwrap_or("localhost"),
+        cfg.port,
+    );
+    if let Some(user) = &cfg.user {
+        options.set_credentials(user.clone(), cfg.password.clone().unwrap_or_default());
+    }
+    let (client, mut eventloop) = AsyncClient::new(options, 4);
+    let accepted = tokio::time::timeout(OWN_LOGIN_TIMEOUT, async {
+        loop {
+            match eventloop.poll().await {
+                Ok(Event::Incoming(Packet::ConnAck(_))) => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+    if accepted {
+        let _ = client.disconnect().await;
+        let _ = tokio::time::timeout(Duration::from_secs(1), async {
+            while eventloop.poll().await.is_ok() {}
+        })
+        .await;
+    }
+    accepted
+}
+
+/// Runs the link with the configured login. `hub_login` is the hub's own, given when the
+/// configured one is this service's login on the bundled broker: a broker that was running
+/// when that login was written refuses it until it reloads, so the link then runs on the
+/// hub's login, as it did before, and moves to its own once the broker accepts it.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_mqtt(
     cfg: &MqttSettings,
+    hub_login: Option<&Login>,
     discovery_prefix: &str,
     ui_prefix: &str,
     satellites: Satellites,
@@ -298,7 +368,11 @@ pub async fn run_mqtt(
     speak: mpsc::Sender<Waiting>,
     hold: mpsc::Sender<HoldRequest>,
 ) -> anyhow::Result<()> {
-    let (client, mut eventloop) = AsyncClient::new(mqtt_options(cfg), 256);
+    let (mut client, mut eventloop) = AsyncClient::new(mqtt_options(cfg, None), 256);
+    // True while the link uses `hub_login` instead of the configured login.
+    let mut on_hub_login = false;
+    let mut own_login_retry = tokio::time::interval(OWN_LOGIN_RETRY);
+    own_login_retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let ha_status = format!("{discovery_prefix}/status");
     let mut known: HashMap<String, (PlayerPrefs, bool, Option<Ipv4Addr>)> = HashMap::new();
     let mut announced: HashMap<String, String> = HashMap::new();
@@ -307,7 +381,12 @@ pub async fn run_mqtt(
         tokio::select! {
             event = eventloop.poll() => match event {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                    tracing::info!(host = cfg.host.as_deref().unwrap_or("localhost"), port = cfg.port, "connected to the broker");
+                    tracing::info!(
+                        host = cfg.host.as_deref().unwrap_or("localhost"),
+                        port = cfg.port,
+                        user = if on_hub_login { hub_login.map(|l| l.user.as_str()) } else { cfg.user.as_deref() },
+                        "connected to the broker"
+                    );
                     client.publish(STATUS_TOPIC, QoS::AtLeastOnce, true, "online").await?;
                     client.subscribe(format!("{TOPIC_ROOT}/+/+/set"), QoS::AtLeastOnce).await?;
                     client.subscribe(ha_status.clone(), QoS::AtLeastOnce).await?;
@@ -355,10 +434,49 @@ pub async fn run_mqtt(
                 },
                 Ok(_) => {}
                 Err(e) => {
-                    tracing::warn!(error = %e, "broker connection lost; retrying");
+                    // Refused on one login: try the other. The hub's is refused in turn once
+                    // its password has been changed, and by then the broker knows ours.
+                    if let (true, Some(hub)) = (login_refused(&e), hub_login) {
+                        on_hub_login = !on_hub_login;
+                        if on_hub_login {
+                            tracing::warn!(
+                                user = cfg.user.as_deref().unwrap_or_default(),
+                                "the broker refuses this service's own login (it has not reloaded \
+                                 its logins yet: docker compose kill -s HUP mosquitto); using the \
+                                 hub's login until it does"
+                            );
+                            own_login_retry.reset();
+                        } else {
+                            tracing::warn!("the broker refuses the hub's login; trying this service's own again");
+                        }
+                        let login = on_hub_login.then_some(hub);
+                        (client, eventloop) = AsyncClient::new(mqtt_options(cfg, login), 256);
+                        if on_hub_login {
+                            // The way back waits below, so two refusals never spin.
+                            continue;
+                        }
+                    } else {
+                        tracing::warn!(error = %e, "broker connection lost; retrying");
+                    }
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             },
+            _ = own_login_retry.tick(), if on_hub_login => {
+                if own_login_accepted(cfg).await {
+                    tracing::info!(
+                        user = cfg.user.as_deref().unwrap_or_default(),
+                        "the broker accepts this service's own login now; moving to it"
+                    );
+                    // A clean goodbye, so the broker does not publish the `offline` will.
+                    let _ = client.disconnect().await;
+                    let _ = tokio::time::timeout(Duration::from_secs(1), async {
+                        while eventloop.poll().await.is_ok() {}
+                    })
+                    .await;
+                    on_hub_login = false;
+                    (client, eventloop) = AsyncClient::new(mqtt_options(cfg, None), 256);
+                }
+            }
             msg = publish.recv() => {
                 let (short_id, prefs, connected, address) = match msg {
                     Some(Published::Player { short_id, prefs, connected, address }) => {

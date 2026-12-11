@@ -145,6 +145,22 @@ async fn run_restore(ctx: Arc<SetupCtx>, stop: Arc<Stop>) -> anyhow::Result<Exit
     Ok(ExitCode::SUCCESS)
 }
 
+/// Repair mode: the settings fail validation. Like restore mode, only HTTP, until they are fixed.
+async fn run_repair(ctx: Arc<SetupCtx>, stop: Arc<Stop>) -> anyhow::Result<ExitCode> {
+    for p in &ctx.problems {
+        tracing::error!(section = %p.section, "{}", p.message);
+    }
+    let http_cfg = ctx.file.lock().await.http.clone();
+    tracing::error!("repair mode: the settings are invalid; MQTT and the engine are off");
+    let http_task = http::serve(&http_cfg, http::setup_router(ctx)).await?;
+    banner::log_repair_banner(&http_cfg.bind);
+    stop.wait().await;
+    tracing::info!("shutting down");
+    http_task.abort();
+    tracing::info!("stopped");
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> anyhow::Result<ExitCode> {
     // Sets an environment variable: runs before any other thread exists.
     nidoo::assist::tts::limit_threads();
@@ -163,10 +179,11 @@ async fn run() -> anyhow::Result<ExitCode> {
             let (cfg, setup_ctx) = match resolve(&data_dir).await? {
                 Boot::Setup(ctx) => return run_setup(ctx, stop).await,
                 Boot::Restore(ctx) => return run_restore(ctx, stop).await,
+                Boot::Repair(ctx) => return run_repair(ctx, stop).await,
                 Boot::Run { cfg, ctx } => (*cfg, ctx),
             };
             cfg.validate_all()
-                .map_err(|e| anyhow::anyhow!("invalid config: {e}"))?;
+                .map_err(|p| anyhow::anyhow!("invalid config:\n{}", nidoo::config::joined(&p)))?;
             // Nothing leaves the LAN while weather is off.
             if cfg.weather.enabled && setup_ctx.file.lock().await.pending_city.is_some() {
                 spawn_location_lookup(Arc::clone(&setup_ctx), Endpoints::default());
@@ -190,6 +207,18 @@ async fn run() -> anyhow::Result<ExitCode> {
                 });
             }
             hub.set_setup(Arc::clone(&setup_ctx));
+            // Before the broker link, so the first (re)connect already subscribes to its log.
+            if let Some(stored) = nidoo::setup::bundled::load(&data_dir)
+                && cfg.mqtt.user.as_deref() == Some(stored.mqtt_user.as_str())
+            {
+                hub.set_broker_clients(Arc::new(nidoo::broker::BrokerClients::load(
+                    &data_dir,
+                    &stored.mqtt_user,
+                    &cfg.mqtt.client_id,
+                    nidoo::clock::now() as i64,
+                )));
+                nidoo::broker::rotate::resume_at_boot(&setup_ctx).await;
+            }
             let mut history_tasks = Vec::new();
             if cfg.history.enabled() {
                 match History::start(&cfg.history, hub.zone()) {
@@ -226,6 +255,9 @@ async fn run() -> anyhow::Result<ExitCode> {
             // Not core: one-shot migrations.
             tokio::spawn(nidoo::groups::migrate::spawn(Arc::clone(&hub)));
             tokio::spawn(nidoo::shutter_mark::spawn(Arc::clone(&hub)));
+            // Not core either: it idles while the switch is off and a failure only hides the
+            // "update available" note.
+            hub.start_update_check();
             let finished = setup_ctx.file.lock().await.finished;
             let http_task =
                 http::serve(&cfg.http, http::router(Arc::clone(&hub), setup_ctx)).await?;
@@ -325,12 +357,23 @@ async fn run() -> anyhow::Result<ExitCode> {
                     data_dir.join(bundled::BUNDLED_FILE).display()
                 ),
                 InitOutcome::Kept => println!("bundled credentials already exist; nothing changed"),
-                InitOutcome::AppLoginAdded => println!(
-                    "added the phone app's broker login ({}) and the broker ACL; reload \
-                     Mosquitto with `docker compose kill -s HUP mosquitto`, then scan the \
-                     setup QR again on each phone",
-                    bundled::APP_MQTT_USER
-                ),
+                InitOutcome::LoginsAdded { app } => {
+                    println!(
+                        "added the broker logins {} and their ACL sections; their passwords \
+                         are in {}. Reload Mosquitto with `docker compose kill -s HUP \
+                         mosquitto`. Each client keeps working on the hub's login until you \
+                         give it its own",
+                        bundled::CLIENT_LOGINS.join(", "),
+                        data_dir.join(bundled::BUNDLED_FILE).display()
+                    );
+                    if app {
+                        println!(
+                            "the phone app has its own login too ({}): scan the setup QR \
+                             again on each phone",
+                            bundled::APP_MQTT_USER
+                        );
+                    }
+                }
                 InitOutcome::HubConfigured => {
                     println!("this hub is already set up; no bundled credentials created")
                 }

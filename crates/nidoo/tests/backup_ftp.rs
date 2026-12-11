@@ -430,3 +430,19 @@ async fn keep_alive_reconnects_once_the_server_dropped_an_idle_session() {
     store.keep_alive(&s).await.unwrap();
     assert_eq!(store.list().await.unwrap().len(), 1);
 }
+
+/// A line break in a setting must not end the command and send a second one of its own
+/// (RUSTSEC-2026-0271): the folder is refused and the file it names stays.
+#[tokio::test]
+async fn a_line_break_in_the_folder_sends_no_second_command() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("keep.txt"), b"mine").unwrap();
+    let port = ftp_server(dir.path(), None).await;
+
+    let result = FtpStore::connect(&settings(port, "/\r\nDELE keep.txt")).await;
+
+    assert!(matches!(result, Err(BackupError::Folder(_))));
+    // Let the server act on anything that reached it.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(names(dir.path()), vec!["keep.txt".to_string()]);
+}

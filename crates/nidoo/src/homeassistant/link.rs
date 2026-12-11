@@ -29,6 +29,13 @@ pub enum LinkError {
     TimedOut,
     #[error("unreachable")]
     Unreachable,
+    /// HA's certificate does not chain to a public root: only those are trusted, so a
+    /// self-signed certificate is refused.
+    #[error("the certificate is not trusted")]
+    Certificate,
+    /// The TLS handshake failed for another reason (an `https://` address on a plain port).
+    #[error("the secure connection failed")]
+    Tls,
     /// The socket closed or sent something the bridge cannot follow.
     #[error("the connection was lost")]
     Lost,
@@ -87,10 +94,7 @@ pub async fn connect(
             connector,
         )
         .await
-        .map_err(|e| match e {
-            tokio_tungstenite::tungstenite::Error::Url(_) => LinkError::BadAddress,
-            _ => LinkError::Unreachable,
-        })?;
+        .map_err(classify)?;
         loop {
             match next(&mut socket).await? {
                 Incoming::AuthRequired => send(&mut socket, protocol::auth(token)).await?,
@@ -103,6 +107,22 @@ pub async fn connect(
     tokio::time::timeout(timeout, attempt)
         .await
         .map_err(|_| LinkError::TimedOut)?
+}
+
+/// Why a WebSocket connect failed. rustls reports a handshake failure as an I/O error that
+/// wraps its own.
+fn classify(error: tokio_tungstenite::tungstenite::Error) -> LinkError {
+    use tokio_tungstenite::tungstenite::Error;
+    match error {
+        Error::Url(_) => LinkError::BadAddress,
+        Error::Tls(_) => LinkError::Tls,
+        Error::Io(io) => match io.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()) {
+            Some(rustls::Error::InvalidCertificate(_)) => LinkError::Certificate,
+            Some(_) => LinkError::Tls,
+            None => LinkError::Unreachable,
+        },
+        _ => LinkError::Unreachable,
+    }
 }
 
 /// Sends a text frame.
@@ -165,6 +185,28 @@ mod tests {
         assert_eq!(websocket_url("ftp://x"), None);
         assert_eq!(websocket_url("http://"), None);
         assert_eq!(websocket_url("nope"), None);
+    }
+
+    #[test]
+    fn connect_failures_are_told_apart() {
+        use std::io::{Error as Io, ErrorKind};
+        use tokio_tungstenite::tungstenite::Error;
+        let tls = |e: rustls::Error| Error::Io(Io::new(ErrorKind::InvalidData, e));
+        assert_eq!(
+            classify(tls(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::UnknownIssuer
+            ))),
+            LinkError::Certificate
+        );
+        assert_eq!(
+            classify(tls(rustls::Error::General("bad".into()))),
+            LinkError::Tls
+        );
+        assert_eq!(
+            classify(Error::Io(Io::from(ErrorKind::ConnectionRefused))),
+            LinkError::Unreachable
+        );
+        assert_eq!(classify(Error::ConnectionClosed), LinkError::Unreachable);
     }
 
     #[test]

@@ -1,6 +1,11 @@
 # Nidoo single-host Docker Compose.
 # See docs/users/install-on-linux.md for the full install.
 #
+# The hub and nidoo-sound images are prebuilt for amd64 and arm64 and published to ghcr.io on
+# every release: `docker compose up -d` pulls them. `NIDOO_VERSION=0.1.30` in .env pins a
+# release (default: latest). `docker compose up -d --build` builds them from this checkout
+# instead (it compiles the whole workspace: long on a small machine).
+#
 # `docker compose up` starts four services:
 #   init         one-shot: writes the Mosquitto logins and ACL and the
 #                TimescaleDB credentials into ./data the first time (on an
@@ -9,12 +14,12 @@
 #   timescaledb  the history database, on port 5432.
 #   hub          Nidoo itself, on port 8081.
 #
-# Optional, only when named: `docker compose up -d --build sound` starts
+# Optional, only when named: `docker compose up -d sound` starts
 # nidoo-sound, music for the sound satellites (PCM in on port 4953, HTTP API
 # on 4954, players on 8927, see docs/users/sound.md). Its own image and the
-# `sound` profile keep it out of a whole-stack `up --build`, so rebuilding the
-# hub never restarts the music; tools/update.sh rebuilds it on its own once it
-# has been started.
+# `sound` profile keep it out of a whole-stack `up`, so updating the hub never
+# restarts the music; tools/update.sh updates it on its own once it has been
+# started.
 #
 # Already have a broker and a database? Start only the hub and point it at
 # them from the setup wizard: `docker compose up -d hub`.
@@ -29,9 +34,8 @@ x-nidoo-build: &nidoo-build
 services:
   init:
     build: *nidoo-build
-    # Same tag as the hub, so a fresh `docker compose up` builds it once
-    # instead of trying to pull it.
-    image: nidoo:local
+    # The hub's image: one pull (or one build) serves both.
+    image: ghcr.io/gekkotron/nidoo:${NIDOO_VERSION:-latest}
     command: ["init-bundled"]
     restart: "no"
     volumes:
@@ -85,7 +89,7 @@ services:
 
   hub:
     build: *nidoo-build
-    image: nidoo:local
+    image: ghcr.io/gekkotron/nidoo:${NIDOO_VERSION:-latest}
     container_name: nidoo-hub
     restart: unless-stopped
     network_mode: host
@@ -103,7 +107,7 @@ services:
     build:
       <<: *nidoo-build
       target: sound
-    image: nidoo-sound:local
+    image: ghcr.io/gekkotron/nidoo-sound:${NIDOO_VERSION:-latest}
     container_name: nidoo-sound
     # Started only when named (`docker compose up -d sound`, which turns the
     # profile on) or with `--profile sound`.

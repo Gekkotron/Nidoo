@@ -44,7 +44,8 @@ use crate::screens::wake_up::{WakeUpEditorScreen, WakeUpScreen};
 use crate::screens::weather::WeatherScreen;
 use crate::setup::wizard::SetupScreen;
 use crate::setup::{
-    Applying, ApplyingOverlay, SetupApp, SetupState, redirects_to_setup, reload_to, setup_only,
+    Applying, ApplyingOverlay, SetupApp, SetupState, redirects_to_setup, reload_to, setup_home,
+    setup_only,
 };
 use crate::shell::Shell;
 use crate::theme::install_theme;
@@ -64,7 +65,7 @@ fn HouseRedirect() -> impl IntoView {
     Effect::new(move |_| {
         // An unfinished setup takes the landing page; the wizard resumes where it stopped.
         let target = match setup.and_then(|s| s.0.get()) {
-            Some(status) if redirects_to_setup(&status, "/") => "/setup".to_owned(),
+            Some(status) if redirects_to_setup(&status, "/") => setup_home(&status).to_owned(),
             _ => landing_path(),
         };
         navigate(

@@ -121,8 +121,10 @@ fn mireds(kelvin: f64) -> Option<u64> {
 }
 
 /// The entity's label and its device block. With an HA device, the label drops the device
-/// name and is `null` when nothing is left. Without one, the entity gets a device of its own,
-/// named after it, and is that device (`null` label).
+/// name and is `null` when nothing is left, and the block's room is the device's own: it is
+/// shared by every entity of the device, so an entity moved to another room must not move it.
+/// Without one, the entity gets a device of its own, named after it and in its room, and is
+/// that device (`null` label).
 fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) {
     let row = reg.entities.get(&state.entity_id);
     let own = row.and_then(|r| {
@@ -142,7 +144,6 @@ fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) 
             .map_or(state.entity_id.as_str(), |(_, o)| o)
             .replace('_', " ")
     };
-    let area = reg.area_name(&state.entity_id);
     match reg.device_of(&state.entity_id) {
         Some(device) => {
             let device_name = device.display_name().map(str::to_owned);
@@ -175,8 +176,8 @@ fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) 
                     block.insert(key.into(), Value::from(v));
                 }
             }
-            if let Some(area) = area {
-                block.insert("suggested_area".into(), Value::from(area));
+            if let Some(area) = device.area_id.as_ref().and_then(|a| reg.areas.get(a)) {
+                block.insert("suggested_area".into(), Value::from(area.name.as_str()));
             }
             (name, Value::Object(block))
         }
@@ -188,7 +189,7 @@ fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) 
             let mut block = Map::new();
             block.insert("identifiers".into(), json!([object_id]));
             block.insert("name".into(), Value::from(name));
-            if let Some(area) = area {
+            if let Some(area) = reg.area_name(&state.entity_id) {
                 block.insert("suggested_area".into(), Value::from(area));
             }
             (Value::Null, Value::Object(block))
@@ -367,6 +368,12 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
     })
 }
 
+/// HA's word for a state it does not know.
+const UNKNOWN: &str = "unknown";
+
+/// The payload the hub reads as an unknown value.
+const NONE: &str = "None";
+
 fn on_off(word: &str) -> Option<&'static str> {
     match word {
         "on" => Some("ON"),
@@ -376,8 +383,9 @@ fn on_off(word: &str) -> Option<&'static str> {
 }
 
 /// The state publishes of the entity: `(suffix, payload)`, in a fixed order. Empty when it is
-/// unavailable, and when its state is unknown (a sensor then publishes `None`, which the hub
-/// reads as unknown).
+/// unavailable. An unknown state replaces the retained one, so a stale value never comes back:
+/// `None`, which the hub reads as unknown, or for a light (whose JSON state has no unknown)
+/// an empty payload that clears it. A cover, climate or media player publishes nothing.
 pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
     if !available(state) {
         return Vec::new();
@@ -388,15 +396,19 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
         "switch" | "input_boolean" | "binary_sensor" => {
             if let Some(w) = on_off(word) {
                 out.push(("state", w.to_owned()));
+            } else if word == UNKNOWN {
+                out.push(("state", NONE.to_owned()));
             }
         }
         "sensor" => {
-            let payload = if word == "unknown" { "None" } else { word };
+            let payload = if word == UNKNOWN { NONE } else { word };
             out.push(("state", payload.to_owned()));
         }
         "light" => {
             if let Some(w) = on_off(word) {
                 out.push(("state", light_payload(state, w)));
+            } else if word == UNKNOWN {
+                out.push(("state", String::new()));
             }
         }
         "cover" => {
@@ -429,6 +441,8 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                 "locked" | "unlocked" | "locking" | "unlocking" | "jammed" | "open" | "opening"
             ) {
                 out.push(("state", word.to_ascii_uppercase()));
+            } else if word == UNKNOWN {
+                out.push(("state", NONE.to_owned()));
             }
         }
         "fan" => {
@@ -440,6 +454,8 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                 if let Some(preset) = attr_str(state, "preset_mode") {
                     out.push(("preset", preset.to_owned()));
                 }
+            } else if word == UNKNOWN {
+                out.push(("state", NONE.to_owned()));
             }
         }
         "media_player" if word != "unknown" => {

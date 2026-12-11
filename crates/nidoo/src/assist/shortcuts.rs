@@ -146,18 +146,20 @@ impl Hub {
     /// version keeps the current list. A change is broadcast.
     ///
     /// The hub's own publishes come back from the broker, possibly after newer local changes:
-    /// an echo of a document this hub published is ignored (the local list is as new or newer),
-    /// together with the older publishes still waiting for theirs.
+    /// an echo of a document this hub published is ignored while a newer own publish still waits
+    /// for its echo (the local list is newer), and drops the older ones still waiting for theirs.
+    /// The echo of the last own publish is applied: a document written from outside in between
+    /// (a restore) may have replaced the list, and the broker retains this one.
     pub(crate) fn ingest_shortcuts(&self, payload: &[u8]) {
-        {
-            let mut in_flight = self.teach_guard();
-            if let Some(at) = in_flight.iter().position(|p| p.as_bytes() == payload) {
-                in_flight.drain(..=at);
+        let mut in_flight = self.teach_guard();
+        if let Some(at) = in_flight.iter().position(|p| p.as_bytes() == payload) {
+            in_flight.drain(..=at);
+            if !in_flight.is_empty() {
                 return;
             }
-            // Under the lock, so that a teach cannot read the list between check and apply.
-            self.apply_shortcuts(payload);
         }
+        // Under the lock, so that a teach cannot read the list between check and apply.
+        self.apply_shortcuts(payload);
     }
 
     fn apply_shortcuts(&self, payload: &[u8]) {

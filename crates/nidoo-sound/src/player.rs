@@ -13,7 +13,10 @@
 //! - a `client/state` field that is absent keeps its last value (states after
 //!   the first may carry only what changed);
 //! - audio never exceeds the player's `buffer_capacity` (13-byte header +
-//!   payload per chunk, released once the chunk has finished playing).
+//!   payload per chunk, released once the chunk has finished playing);
+//! - the group's PCM goes out as the first format in the player's
+//!   `supported_formats` the server can make from it: the PCM itself, or FLAC
+//!   of it (encoded per connection, one frame per chunk).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -32,10 +35,11 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::clock::Clock;
 use crate::proto::audio::{CHUNK_HEADER_LEN, MSG_JSON, Reassembler, encode_chunk};
+use crate::proto::flac::{FlacEncoder, codec_header_base64};
 use crate::proto::messages::{
     ACTIVITY_PLAYBACK, AudioFormat, ClientMsg, NoiseHandshake, PROTOCOL_VERSION, PlayerCommand,
     ROLE_PLAYER_V1, ServerActivate, ServerCommand, ServerError, ServerHello, ServerInit, ServerMsg,
-    ServerTime, StreamEnd, StreamStart,
+    ServerTime, StreamEnd, StreamFormat, StreamStart,
 };
 use crate::proto::noise::{
     NoiseServer, NoiseTransport, SENTINEL_CATEGORY, SENTINEL_PSK, ServerIdentity, Suite,
@@ -239,7 +243,11 @@ async fn session(
             other => tracing::debug!(?other, "ignored before client/hello"),
         }
     };
-    let mut s = State::new(info.buffer_capacity as usize, &info.supported_commands);
+    let mut s = State::new(
+        info.buffer_capacity as usize,
+        &info.supported_commands,
+        &info.supported_formats,
+    );
     events.send(PlayerEvent::Connected(info)).await.ok();
     *connected_id = Some(client_id.clone());
 
@@ -435,12 +443,17 @@ struct State {
     output_delay_us: i64,
     pending_volume: Option<u8>,
     pending_mute: Option<bool>,
+    /// From `client/hello`, in the player's order of preference.
+    formats: Vec<AudioFormat>,
     /// The group wants a stream in this format.
     wanted: Option<AudioFormat>,
-    /// The stream the player was told about with `stream/start`.
+    /// The group's format of the stream the player was told about with
+    /// `stream/start`.
     active: Option<AudioFormat>,
-    /// Chunks waiting for room in the player's buffer: (timestamp, pcm).
-    outbox: VecDeque<(i64, bytes::Bytes)>,
+    /// How the active stream goes on the wire.
+    codec: Option<WireCodec>,
+    /// Chunks waiting for room in the player's buffer.
+    outbox: VecDeque<Queued>,
     /// Chunks counted against `buffer_capacity`: (completion time, bytes).
     in_flight: VecDeque<(i64, usize)>,
     in_flight_bytes: usize,
@@ -448,7 +461,7 @@ struct State {
 }
 
 impl State {
-    fn new(capacity: usize, hello_commands: &[String]) -> Self {
+    fn new(capacity: usize, hello_commands: &[String], formats: &[AudioFormat]) -> Self {
         Self {
             ready: false,
             available: false,
@@ -460,8 +473,10 @@ impl State {
             output_delay_us: 0,
             pending_volume: None,
             pending_mute: None,
+            formats: formats.to_vec(),
             wanted: None,
             active: None,
+            codec: None,
             outbox: VecDeque::new(),
             in_flight: VecDeque::new(),
             in_flight_bytes: 0,
@@ -567,7 +582,11 @@ impl State {
             }
             PlayerCmd::Audio { timestamp_us, data } => {
                 if self.active.is_some() {
-                    self.outbox.push_back((timestamp_us, data));
+                    self.outbox.push_back(Queued {
+                        timestamp_us,
+                        pcm: data,
+                        wire: None,
+                    });
                 }
             }
             PlayerCmd::StreamEnd => {
@@ -620,17 +639,31 @@ impl State {
             conn.send(&ServerMsg::StreamEnd(StreamEnd::default()))
                 .await?;
             self.active = None;
+            self.codec = None;
             self.outbox.clear();
             self.in_flight.clear();
             self.in_flight_bytes = 0;
         }
         if let Some(format) = target {
+            let wire = wire_format(&self.formats, &format);
+            let (codec, codec_header) = if wire.codec == CODEC_FLAC {
+                let encoder = FlacEncoder::new(wire.sample_rate, wire.channels)?;
+                let header = codec_header_base64(wire.sample_rate, wire.channels, wire.bit_depth);
+                (WireCodec::Flac(Box::new(encoder)), Some(header))
+            } else {
+                (WireCodec::Pcm, None)
+            };
+            tracing::debug!(codec = %wire.codec, "stream start");
             let msg = ServerMsg::StreamStart(StreamStart {
                 server_transmitted: conn.clock.now_us(),
-                player: format.clone(),
+                player: StreamFormat {
+                    format: wire,
+                    codec_header,
+                },
             });
             conn.send(&msg).await?;
             self.active = Some(format);
+            self.codec = Some(codec);
         }
         Ok(())
     }
@@ -648,30 +681,90 @@ impl State {
             self.in_flight.pop_front();
             self.in_flight_bytes -= size;
         }
+        let done = |q: &Queued| q.timestamp_us + duration_us(&format, q.pcm.len());
         // Chunks that would finish before now are useless to the player.
-        while let Some((ts, data)) = self.outbox.front() {
-            if ts + duration_us(&format, data.len()) - self.output_delay_us > now {
+        while let Some(q) = self.outbox.front() {
+            if done(q) - self.output_delay_us > now {
                 break;
             }
             self.outbox.pop_front();
         }
-        while let Some((ts, data)) = self.outbox.front() {
-            let size = CHUNK_HEADER_LEN + data.len();
+        let Some(codec) = self.codec.as_mut() else {
+            return Ok(());
+        };
+        while let Some(q) = self.outbox.front_mut() {
+            // Encoded only when it is next, so dropped chunks cost nothing
+            // and FLAC frame numbers follow what was sent.
+            let wire = match &q.wire {
+                Some(wire) => wire.clone(),
+                None => match codec.encode(&q.pcm) {
+                    Ok(wire) => q.wire.insert(wire).clone(),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "dropping a chunk that did not encode");
+                        self.outbox.pop_front();
+                        continue;
+                    }
+                },
+            };
+            let size = CHUNK_HEADER_LEN + wire.len();
             if self.in_flight_bytes + size > self.capacity {
                 break;
             }
-            let (ts, data) = (*ts, data.clone());
+            let ts = q.timestamp_us;
+            let done = done(q) - self.output_delay_us;
             self.outbox.pop_front();
             let now = conn.clock.now_us();
             let send_ahead = (ts - now).clamp(0, i64::from(u32::MAX)) as u32;
-            conn.send_plain(&encode_chunk(ts, send_ahead, &data))
+            conn.send_plain(&encode_chunk(ts, send_ahead, &wire))
                 .await?;
-            let done = ts + duration_us(&format, data.len()) - self.output_delay_us;
             self.in_flight.push_back((done, size));
             self.in_flight_bytes += size;
         }
         Ok(())
     }
+}
+
+/// A group chunk waiting for room in the player's buffer.
+struct Queued {
+    timestamp_us: i64,
+    /// In the group's format.
+    pcm: bytes::Bytes,
+    /// `pcm` as it goes on the wire, once encoded.
+    wire: Option<bytes::Bytes>,
+}
+
+const CODEC_PCM: &str = "pcm";
+const CODEC_FLAC: &str = "flac";
+
+/// How the group's PCM goes on the wire to one player.
+enum WireCodec {
+    Pcm,
+    Flac(Box<FlacEncoder>),
+}
+
+impl WireCodec {
+    fn encode(&mut self, pcm: &bytes::Bytes) -> anyhow::Result<bytes::Bytes> {
+        match self {
+            WireCodec::Pcm => Ok(pcm.clone()),
+            WireCodec::Flac(encoder) => Ok(encoder.encode(pcm)?.into()),
+        }
+    }
+}
+
+/// The format to send `pcm`, the group's stream, in: the first entry of the
+/// player's `supported_formats` the server can make from it (the same PCM, or
+/// FLAC of it, at its rate, channels and 16 bits); `pcm` itself when none is.
+fn wire_format(supported: &[AudioFormat], pcm: &AudioFormat) -> AudioFormat {
+    supported
+        .iter()
+        .find(|f| {
+            (f.codec == CODEC_PCM || f.codec == CODEC_FLAC)
+                && f.sample_rate == pcm.sample_rate
+                && f.channels == pcm.channels
+                && f.bit_depth == pcm.bit_depth
+        })
+        .cloned()
+        .unwrap_or_else(|| pcm.clone())
 }
 
 /// Playing time of `bytes` of PCM in `format`, in microseconds.
@@ -681,4 +774,41 @@ fn duration_us(format: &AudioFormat, bytes: usize) -> i64 {
         return 0;
     }
     (bytes / frame) as i64 * 1_000_000 / i64::from(format.sample_rate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::messages::PCM_48K_STEREO_16;
+
+    fn fmt(codec: &'static str, sample_rate: u32, channels: u8, bit_depth: u8) -> AudioFormat {
+        AudioFormat {
+            codec: codec.into(),
+            sample_rate,
+            channels,
+            bit_depth,
+        }
+    }
+
+    #[test]
+    fn wire_format_takes_the_first_producible_entry() {
+        let pcm = PCM_48K_STEREO_16;
+        let flac = fmt("flac", 48_000, 2, 16);
+        // The player's order wins between FLAC and PCM.
+        assert_eq!(wire_format(&[flac.clone(), pcm.clone()], &pcm), flac);
+        assert_eq!(wire_format(&[pcm.clone(), flac.clone()], &pcm), pcm);
+        // Codecs the server does not make, and other rates, channels or
+        // depths, are skipped.
+        let list = [
+            fmt("opus", 48_000, 2, 16),
+            fmt("flac", 44_100, 2, 16),
+            fmt("flac", 48_000, 1, 16),
+            fmt("flac", 48_000, 2, 24),
+            flac.clone(),
+        ];
+        assert_eq!(wire_format(&list, &pcm), flac);
+        // Nothing usable: the group's PCM, as before formats were compared.
+        assert_eq!(wire_format(&[fmt("opus", 48_000, 2, 16)], &pcm), pcm);
+        assert_eq!(wire_format(&[], &pcm), pcm);
+    }
 }

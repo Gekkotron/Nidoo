@@ -75,18 +75,30 @@ fn db_failure(error: &sqlx::Error) -> TestResult {
 }
 
 /// Connects, checks TimescaleDB is there, runs the migrations and reports how far back the
-/// history goes (`detail.history_since`, RFC 3339 or null). `url` may hold a password: nothing
-/// from it is echoed.
+/// history goes (`detail.history_since`, RFC 3339 or null). For a database about to be saved:
+/// the test route uses [`database_read_only`]. `url` may hold a password: nothing from it is
+/// echoed.
 pub async fn database(url: &str) -> TestResult {
+    check_database(url, true).await
+}
+
+/// [`database`] without the migrations: it writes nothing, so a test cannot create tables in a
+/// database it was merely pointed at. `history_since` is null while the history table does not
+/// exist yet.
+pub async fn database_read_only(url: &str) -> TestResult {
+    check_database(url, false).await
+}
+
+async fn check_database(url: &str, migrate: bool) -> TestResult {
     let Ok(db) = Db::connect_lazy(url) else {
         return result(false, "the address is not valid");
     };
-    let outcome = check_database(&db).await;
+    let outcome = check_connected(&db, migrate).await;
     db.close().await;
     outcome
 }
 
-async fn check_database(db: &Db) -> TestResult {
+async fn check_connected(db: &Db, migrate: bool) -> TestResult {
     let ext = sqlx::query("SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'")
         .fetch_optional(db.pool())
         .await;
@@ -95,14 +107,10 @@ async fn check_database(db: &Db) -> TestResult {
         Ok(None) => return result(false, "TimescaleDB extension is not available"),
         Ok(Some(_)) => {}
     }
-    if let Err(e) = db.migrate().await {
+    if migrate && let Err(e) = db.migrate().await {
         return result(false, &format!("migration failed: {e}"));
     }
-    let since = sqlx::query("SELECT MIN(time) FROM entity_state")
-        .fetch_one(db.pool())
-        .await
-        .and_then(|row| row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>(0));
-    match since {
+    match history_since(db).await {
         Ok(t) => TestResult {
             ok: true,
             message: "connected".into(),
@@ -110,6 +118,22 @@ async fn check_database(db: &Db) -> TestResult {
         },
         Err(e) => db_failure(&e),
     }
+}
+
+/// The oldest history row. A database the migrations have not prepared has no history table:
+/// it reads as no history (`to_regclass` is null for a missing table, and a query naming one
+/// would fail to parse).
+async fn history_since(db: &Db) -> Result<Option<chrono::DateTime<chrono::Utc>>, sqlx::Error> {
+    let exists: bool = sqlx::query_scalar("SELECT to_regclass('entity_state') IS NOT NULL")
+        .fetch_one(db.pool())
+        .await?;
+    if !exists {
+        return Ok(None);
+    }
+    sqlx::query("SELECT MIN(time) FROM entity_state")
+        .fetch_one(db.pool())
+        .await
+        .and_then(|row| row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>(0))
 }
 
 /// One sites request to Solcast with `key`. `detail.sites` lists `{id, name}` per rooftop site.
@@ -225,8 +249,7 @@ pub async fn homeassistant(
             message: "connected".into(),
             detail: Some(json!({ "version": version, "entities": entities })),
         },
-        Ok(Err(LinkError::Refused)) => result(false, "bad credentials"),
-        Ok(Err(LinkError::BadAddress)) => result(false, "the address is not valid"),
-        Ok(Err(_)) => result(false, "refused"),
+        // Fixed texts: `bad credentials`, `unreachable`, `the certificate is not trusted`…
+        Ok(Err(e)) => result(false, &e.to_string()),
     }
 }

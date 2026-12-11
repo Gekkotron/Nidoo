@@ -5,6 +5,7 @@ pub mod alerts;
 pub mod ambiances;
 pub mod assist;
 pub mod backup;
+pub mod broker;
 pub mod cli;
 pub mod climate;
 pub mod clock;
