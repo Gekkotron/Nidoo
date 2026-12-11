@@ -1,12 +1,15 @@
-//! The MCP server: forty-five tools and the `nidoo://snapshot` resource over the hub, served at
-//! `/mcp` over streamable HTTP with stateful sessions, and the stdio proxy in front of it.
+//! The MCP server: tools (listed in `docs/reference/mcp-tools.md`) and the `nidoo://snapshot`
+//! resource over the hub, served at `/mcp` over streamable HTTP with stateful sessions, and the
+//! stdio proxy in front of it.
 //!
 //! A failed tool call is answered in-band (`isError: true` with the reason as text) rather
 //! than as a JSON-RPC error, so the assistant reads why and retries with better arguments.
 
 mod alarm_tools;
 mod ambiance_tools;
+mod assist_tools;
 mod climate_tools;
+mod dashboard_tools;
 mod flow_tools;
 mod params;
 mod stdio_proxy;
@@ -55,8 +58,10 @@ impl NidooMcp {
             tool_router: Self::tool_router()
                 + Self::flow_tool_router()
                 + Self::ambiance_tool_router()
+                + Self::dashboard_tool_router()
                 + Self::climate_tool_router()
-                + Self::alarm_tool_router(),
+                + Self::alarm_tool_router()
+                + Self::assist_tool_router(),
         }
     }
 }
@@ -158,6 +163,7 @@ fn instructions() -> String {
          `supervisor_status` lists the sensors that look stuck, stopped reporting or read an \
          impossible value (open problems with their evidence), so you can answer \
          \"is any sensor misbehaving?\". \
+         Dashboards are the web UI's widget pages: `list_dashboards` and `set_dashboard` read and change them (`house` is generated and read-only), and `list_assist_turns` reads the recent voice assistant turns. \
          Ambiances are one-tap house states: `list_ambiances`, `set_ambiance` (create or replace, validated against the house, retained on `<ui_prefix>/ambiances/<id>`), `delete_ambiance` and `apply_ambiance` (runs the actions once, in order, and returns one report line per action: `ok`, `failed` or `skipped` with the entities and reasons). An action is `category` (`what`: `lights`, `plugs` or `covers`; `to`: `on`/`off` or `open`/`close`; optional `brightness` in %, `area`, `except`. The set is resolved at apply time, so new devices are included; only switches typed `showAs: plug` are plugs; an untyped switch is a plain switch and is left out), `device` (`entity` plus the same `command` JSON as `send_command`), `climate` (`zone` or null for every active zone, `setpoint` and/or `mode` for `hours`, or `clear: true`) or `flow` (`flow` id, `do`: `enable`, `disable` or `run`). \
          A flow is a \
          graph of nodes: `trigger.state` (an entity's state changes), `trigger.signal` (a remote press, an event or a tag scan: `entity` is a `device_automation.*`, `event.*` or `tag.*` id and `signal` optionally names one of its announced signals; the trigger value is the signal name, and `trigger.state` is refused on those entities), `trigger.schedule` (a \

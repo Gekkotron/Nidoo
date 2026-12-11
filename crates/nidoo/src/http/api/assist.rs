@@ -9,6 +9,7 @@ use nidoo_assist::view::{
 };
 
 use super::{Body, HttpError, HubState, get_one, optional_limit, parse_query};
+use crate::assist::assist_turn_limit;
 
 /// `POST /assist` — a sentence or the answer to a pending question; `200` with the turn,
 /// `422` without text or reply, or for a question that expired.
@@ -27,9 +28,9 @@ pub(super) async fn assist_turns(
     RawQuery(q): RawQuery,
 ) -> Result<Json<AssistTurns>, HttpError> {
     let params = parse_query(q.as_deref());
-    let limit = optional_limit(&params)?.unwrap_or(50);
+    let limit = assist_turn_limit(optional_limit(&params)?);
     let before = get_one(&params, "before").filter(|id| !id.is_empty());
-    Ok(Json(hub.assist_turns(limit.min(200), before).await))
+    Ok(Json(hub.assist_turns(limit, before).await))
 }
 
 /// `GET /assist/shortcuts` — the learned shortcuts, newest first.

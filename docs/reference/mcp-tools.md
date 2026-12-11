@@ -58,6 +58,7 @@ See [Flow nodes](flow-nodes.md) for the document format.
 | `delete_flow` | Removes a flow, valid or not. Args: `id`. |
 | `set_flow_enabled` | Turns a flow on or off without touching its definition. Args: `id`, `enabled`. |
 | `run_flow` | Starts a manual run and returns the run as it starts. Refused when the flow is disabled, invalid or already running, except that a card press (`node`) on a `restart` flow replaces the active run instead. Args: `id`, optional `node` (the id of a `trigger.manual` card to start from; the run carries its value, and a card that is not a manual trigger of the flow is refused). |
+| `preview_schedule` | The next ticks of a 5-field cron expression read in the house time zone, for checking a `trigger.schedule` card while writing a flow. Args: `cron`, optional `count` (3 by default, 1 to 10). Returns `{timezone, next}`, the ticks as RFC 3339. A bad expression is answered as `bad_request: <reason>`. Read-only. |
 | `list_flow_labels` | The label catalog (`labels` with `id`, `name`, `color`, `choice`; `choices` with `id`, `name`, `current`) and `counts`, how many flows carry each label. Read-only. |
 | `edit_flow_labels` | One catalog edit, `op` plus its fields: `create_label` (`name`, optional `choice`), `create_choice` (`name`), `rename_label`, `recolor_label`, `move_label`, `rename_choice`, `delete_label` (removed from every flow carrying it) or `delete_choice` (its labels stay). No edit switches flows. Returns the catalog as `list_flow_labels` does. A flow's labels are set with `set_flow` (its `labels` field). |
 | `switch_flow_label` | Switches a label. Args: `label`, `action` (`pick` for a label in a choice of at least two labels: its flows on, the choice's other labels' flows off, and it becomes the current label; `on` / `off`: every flow carrying it). Returns `{label, action, enabled, disabled, skipped}`: the flows turned on and off and the ones it could not switch. |
@@ -158,6 +159,18 @@ See [Ambiances](../users/ambiances.md) for the action types, the category rules 
 | `delete_ambiance` | Removes an ambiance, valid or not. Args: `id`. |
 | `apply_ambiance` | Runs the actions once, in order, and returns one report line per action (`ok`, `failed` or `skipped`, with the entities and reasons). Args: `id`. Refused while the same ambiance is already running. |
 
+## Dashboards
+
+The dashboards are the same as the REST routes under `/api/v1/dashboards`. `house` is the generated dashboard: it can be read but not set or deleted. See [Web UI](../users/web-ui.md) for the widget kinds.
+
+| Tool | What it does |
+| --- | --- |
+| `list_dashboards` | The dashboards in display order, each with its `dashboard` and a `synthesized` flag. Read-only. |
+| `get_dashboard` | One dashboard with its widgets. Args: `id`. Fails when the id is unknown. Read-only. |
+| `set_dashboard` | Creates or replaces a dashboard and returns it. Args: `dashboard` (the whole document: `id`, `name`, `order`, `widgets` and the optional `show_header`, false by default). `house` is refused. |
+| `delete_dashboard` | Removes a dashboard. Args: `id`. `house` is refused. |
+| `reorder_dashboards` | Sets the display order. Args: `order` (every dashboard id you created, once each, first to last; `house` is ignored and stays first). Returns `{order}`. |
+
 ## Alarm
 
 The native alarm (optional, off by default). Its settings are a whole document and are off until `enabled` is true. Arming and disarming are not tools: they are `send_command` on the alarm entity `nidoo_alarm_house`, with `{"type":"arm","mode":"away"}` (or `home`, `night`) and `{"type":"disarm"}`. See [Alarm](../users/alarm.md).
@@ -167,6 +180,30 @@ The native alarm (optional, off by default). Its settings are a whole document a
 | `alarm_status` | The settings (`enabled`, delays, sensors, sirens, remotes, presence), the panel state (`disarmed`, `arming`, `armed_away`, `armed_home`, `armed_night`, `pending`, `triggered`), its mode and source, `deadline`, `cause`, `open_at_arm`, any refused settings and the run-time warnings. |
 | `set_alarm_settings` | Replaces the settings document. Read them with `alarm_status` first and send the whole document back. A refusal names the reason and the previous document is kept. Args: `settings`. |
 
+## Assistant
+
+| Tool | What it does |
+| --- | --- |
+| `list_assist_turns` | The recent assistant turns, newest first. Args: optional `limit` (50 by default, 200 at most), optional `before` (a turn id: only older turns; empty means absent). Returns `{turns, kept, more}`. `more` says older turns exist: page back with `before` set to the oldest id shown. `kept: false` means only the hub's memory holds them. Read-only. |
+| `mark_assist_wrong` | Marks a turn as wrongly understood. Args: `id`. Returns `{id}`. Refused when the id is unknown. |
+
+## REST only on purpose
+
+Some routes have no tool, because they are admin routes, stream binary data or have a physical side effect.
+
+- Backup and restore: see [Backup](http-api.md#backup) and [Restore](http-api.md#restore).
+- Speech and speech input models, uploads, keys and audio files: see [Speech](http-api.md#speech) and [Speech input](http-api.md#speech-input).
+- Camera streams and stills, and media: see [Media](http-api.md#media).
+- Push status and alert actions: see [Alerts and push](http-api.md#alerts-and-push).
+- The alarm test chirp: see [Alarm](http-api.md#alarm).
+- The flow wake-up, area and labels shortcuts: `set_flow` covers them. See [Flows](http-api.md#flows).
+- Renaming a room: `set_areas` covers it. See [Areas](http-api.md#areas).
+- The setup wizard and its connection tests: it only runs while the hub is being set up. See [Setup and settings](http-api.md#setup-and-settings).
+- Talking to the assistant: it is a live conversation from a page, so it has no tool. See [Assist](http-api.md#assist).
+- Removing a satellite: it publishes a command to the sound service, so it stays in the web UI. See [Sound](http-api.md#sound).
+- Entity pictures: they are binary data. See [Entities](http-api.md#entities).
+- The system notify switch and the supervisor settings: read them with `system_status` and `supervisor_status`, and change them in the web UI. See [System health](http-api.md#system-health).
+
 ## Count
 
-Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs` and two in `alarm_tools.rs`: 32 + 9 + 11 + 4 + 2 = 58.
+Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs`, two in `alarm_tools.rs` and three in `assist_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 + 3 = 66.

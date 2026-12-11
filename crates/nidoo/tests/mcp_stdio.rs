@@ -23,67 +23,6 @@ const SWITCH_TOPIC: &str = "nidoo/switch/0x847127fffe24e322/switch/config";
 const LINKQUALITY_FIXTURE: &str = "discovery/sensor__0x847127fffe24e322__linkquality.json";
 const LINKQUALITY_TOPIC: &str = "nidoo/sensor/0x847127fffe24e322/linkquality/config";
 
-const EXPECTED_TOOLS: &[&str] = &[
-    "bridge_info",
-    "system_status",
-    "supervisor_status",
-    "get_home_settings",
-    "set_home_settings",
-    "get_settings",
-    "set_settings",
-    "list_areas",
-    "set_areas",
-    "list_devices",
-    "list_entities",
-    "get_entity",
-    "set_override",
-    "clear_override",
-    "send_command",
-    "search",
-    "list_ignored",
-    "list_flows",
-    "get_flow",
-    "set_flow",
-    "delete_flow",
-    "set_flow_enabled",
-    "run_flow",
-    "list_flow_labels",
-    "edit_flow_labels",
-    "switch_flow_label",
-    "set_virtual",
-    "delete_virtual",
-    "list_network_watches",
-    "set_network_watch",
-    "delete_network_watch",
-    "list_groups",
-    "set_group",
-    "delete_group",
-    "list_ambiances",
-    "set_ambiance",
-    "delete_ambiance",
-    "apply_ambiance",
-    "get_history",
-    "get_grid_day",
-    "send_notification",
-    "speak",
-    "list_alerts",
-    "climate_status",
-    "get_climate_zone",
-    "set_climate_settings",
-    "set_climate_zone",
-    "approve_climate_proposal",
-    "reject_climate_proposal",
-    "set_climate_override",
-    "clear_climate_override",
-    "set_climate_eco",
-    "clear_climate_eco",
-    "learn_climate_zone",
-    "get_weather",
-    "get_solar",
-    "alarm_status",
-    "set_alarm_settings",
-];
-
 fn fixtures() -> PathBuf {
     PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -176,7 +115,7 @@ async fn stdio_proxy_forwards_list_tools() {
     let tools = client.list_all_tools().await.expect("list tools");
     let mut names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     names.sort_unstable();
-    let mut expected = EXPECTED_TOOLS.to_vec();
+    let mut expected = crate::mcp::EXPECTED_TOOLS.to_vec();
     expected.sort_unstable();
     assert_eq!(names, expected);
 

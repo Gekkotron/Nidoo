@@ -26,6 +26,7 @@ mod history_db;
 mod home_settings;
 mod homeassistant;
 mod http;
+mod http_docs;
 mod http_flows_config;
 mod http_static_ui;
 mod hub;

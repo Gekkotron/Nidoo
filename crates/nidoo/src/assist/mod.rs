@@ -9,4 +9,4 @@ mod shortcuts;
 pub mod stt;
 pub mod tts;
 
-pub use hub::{AssistState, MAX_CLIENT_LEN, PENDING_TTL_S};
+pub use hub::{AssistState, MAX_CLIENT_LEN, PENDING_TTL_S, assist_turn_limit};

@@ -604,6 +604,77 @@ pub struct AmbianceList {
     pub ambiances: Vec<AmbianceView>,
 }
 
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetDashboardParams {
+    /// The whole dashboard: `id`, `name`, `order`, `widgets` and the optional `show_header`
+    /// (false by default). `house` is reserved.
+    pub dashboard: nidoo_core::dashboard::Dashboard,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardIdParams {
+    /// The dashboard id.
+    pub id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReorderDashboardsParams {
+    /// The dashboard ids in the order to show them.
+    pub order: Vec<String>,
+}
+
+/// The dashboards, `house` first.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardList {
+    pub dashboards: Vec<nidoo_api::DashboardView>,
+}
+
+/// The order `reorder_dashboards` applied.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Reordered {
+    pub order: Vec<String>,
+}
+
+/// Arguments of `list_assist_turns`.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssistTurnsParams {
+    /// How many turns to return: 50 by default, 200 at most.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// A turn id: only turns older than it are returned. Empty means absent.
+    #[serde(default)]
+    pub before: Option<String>,
+}
+
+/// Arguments of `mark_assist_wrong`.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TurnIdParams {
+    /// The turn id, from `list_assist_turns`.
+    pub id: String,
+}
+
+/// The turn `mark_assist_wrong` flagged.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MarkedWrong {
+    pub id: String,
+}
+
+/// Arguments of `preview_schedule`.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewScheduleParams {
+    /// A 5-field cron expression, read in the house time zone.
+    pub cron: String,
+    /// How many ticks to return: 3 by default, 1 to 10.
+    #[serde(default)]
+    pub count: Option<usize>,
+}
+
 /// Which history slice to return.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
