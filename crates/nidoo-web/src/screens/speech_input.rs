@@ -29,6 +29,17 @@ pub fn secrets_line(key: &str) -> String {
     format!("voice_key: \"{key}\"")
 }
 
+/// The key out of what was pasted: the key alone or the whole `secrets.yaml` line.
+pub fn pasted_key(text: &str) -> String {
+    let text = text.trim();
+    let value = text.strip_prefix("voice_key:").unwrap_or(text);
+    value
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .trim()
+        .to_owned()
+}
+
 /// Settings → Assistant → Listening (`/settings/assistant-listening`): the speech input card,
 /// inside the Settings sub-page frame.
 #[component]
@@ -47,6 +58,7 @@ pub fn SpeechInputSection() -> impl IntoView {
     let error = RwSignal::new(None::<String>);
     let key = RwSignal::new(None::<String>);
     let confirm_replace = RwSignal::new(false);
+    let current = RwSignal::new(String::new());
     let form = RwSignal::new(SttSettings::default());
 
     let load = move || {
@@ -119,11 +131,16 @@ pub fn SpeechInputSection() -> impl IntoView {
             }
         });
     };
-    let make_key = move || {
-        confirm_replace.set(false);
+    // Replacing sends the current key, the first key none: the hub refuses a replacement
+    // without it.
+    let make_key = move |replacing: bool| {
+        error.set(None);
+        let given = replacing.then(|| pasted_key(&current.get_untracked()));
         spawn_local(async move {
-            match stt::new_key().await {
+            match stt::new_key(given).await {
                 Ok(k) => {
+                    confirm_replace.try_set(false);
+                    current.try_set(String::new());
                     key.try_set(Some(k.key));
                     load();
                 }
@@ -273,7 +290,7 @@ pub fn SpeechInputSection() -> impl IntoView {
                 when=has_key
                 fallback=move || view! {
                     <div class="assist-set__row">
-                        <button type="button" class="btn assist-set__btn speech-in__create" on:click=move |_| make_key()>
+                        <button type="button" class="btn assist-set__btn speech-in__create" on:click=move |_| make_key(false)>
                             {t(T::CreateKey)}
                         </button>
                     </div>
@@ -293,14 +310,35 @@ pub fn SpeechInputSection() -> impl IntoView {
                 </div>
                 <Show when=move || confirm_replace.get()>
                     <p class="assist-set__error speech-in__warning">{move || t(T::ReplaceWarning)}</p>
+                    <div class="speech-in__fields">
+                        <label>
+                            <span>{move || t(T::CurrentKey)}</span>
+                            <input
+                                type="password"
+                                class="field__input speech-in__current"
+                                autocomplete="off"
+                                spellcheck="false"
+                                prop:value=move || current.get()
+                                on:input=move |ev| current.set(event_target_value(&ev))
+                            />
+                        </label>
+                    </div>
                     <div class="assist-set__row">
-                        <button type="button" class="btn assist-set__btn speech-in__confirm" on:click=move |_| make_key()>
+                        <button
+                            type="button"
+                            class="btn assist-set__btn speech-in__confirm"
+                            disabled=move || pasted_key(&current.get()).is_empty()
+                            on:click=move |_| make_key(true)
+                        >
                             {move || t(T::Replace)}
                         </button>
                         <button
                             type="button"
                             class="btn assist-set__btn speech-in__keep"
-                            on:click=move |_| confirm_replace.set(false)
+                            on:click=move |_| {
+                                confirm_replace.set(false);
+                                current.set(String::new());
+                            }
                         >
                             {move || t(T::Keep)}
                         </button>
@@ -356,6 +394,15 @@ mod tests {
             error: None,
         });
         assert!(stt_moving(&s));
+    }
+
+    #[test]
+    fn a_pasted_line_gives_its_key() {
+        assert_eq!(pasted_key("  ab12 "), "ab12");
+        assert_eq!(pasted_key(&secrets_line("ab12")), "ab12");
+        assert_eq!(pasted_key("voice_key: 'ab12'"), "ab12");
+        assert_eq!(pasted_key("voice_key:ab12\n"), "ab12");
+        assert_eq!(pasted_key("  "), "");
     }
 
     #[test]

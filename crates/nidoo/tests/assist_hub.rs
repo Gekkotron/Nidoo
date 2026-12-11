@@ -1306,10 +1306,189 @@ async fn a_shortcut_only_matches_its_language() {
     hub.teach_shortcut(teach("il fait sombre ici", "allume la lumière du salon"))
         .await
         .expect("teach");
-    let turn = hub.assist(english("il fait sombre ici")).await.unwrap();
+    // Nothing in "bonne nuit" reads as French: on an English screen it stays English.
+    hub.teach_shortcut(teach("bonne nuit", "éteins la lumière du salon"))
+        .await
+        .expect("teach");
+    let turn = hub.assist(english("bonne nuit")).await.unwrap();
     assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
     assert_eq!(turn.trace.shortcut, None);
     assert_eq!(turn.trace.lang, Some(Lang::En));
+}
+
+#[tokio::test]
+async fn a_french_shortcut_typed_on_an_english_screen_still_runs() {
+    let (hub, rx) = house().await;
+    let log = echo(rx, Arc::clone(&hub));
+    hub.teach_shortcut(teach("il fait sombre ici", "allume la lumière du salon"))
+        .await
+        .expect("teach");
+    let turn = hub.assist(english("il fait sombre ici")).await.unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::Acted, "{turn:?}");
+    assert!(log.lock().unwrap().iter().any(|t| t == LED_COMMAND_TOPIC));
+    assert!(turn.trace.shortcut.is_some());
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+}
+
+#[tokio::test]
+async fn an_english_question_on_a_french_screen_is_answered_in_english() {
+    let (hub, _rx) = house().await;
+    // No `lang`: the screen is French, the default.
+    let turn = say(&hub, "What is the temperature of the salon?").await;
+    assert_eq!(turn.outcome, OutcomeKind::Answered, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    // The test house has no thermometer; the answer says so in English.
+    assert_eq!(turn.reply, "No thermometer in the Salon.");
+
+    let turn = say(&hub, "turn on the lights in the salon").await;
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert!(!turn.reply.contains("allum"), "{}", turn.reply);
+}
+
+#[tokio::test]
+async fn a_french_question_on_an_english_screen_is_answered_in_french() {
+    let (hub, _rx) = house().await;
+    let turn = hub
+        .assist(english("quelle est la température du salon ?"))
+        .await
+        .unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::Answered, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert!(turn.reply.contains("Salon"), "{}", turn.reply);
+}
+
+/// The house of [`house`] with the LED in "Salle de bain", plus an "Open space".
+async fn mixed_names_house() -> (Arc<Hub>, mpsc::Receiver<Publish>) {
+    let (hub, rx) = house().await;
+    let area = |id: &str, name: &str| Area {
+        id: id.into(),
+        name: name.into(),
+        ..Area::default()
+    };
+    hub.set_areas(AreasDocument {
+        areas: vec![
+            area("living", "Salon"),
+            area("office", "Bureau"),
+            area("bath", "Salle de bain"),
+            area("open", "Open space"),
+        ],
+    })
+    .await
+    .expect("areas");
+    place(&hub, "0x60a423fffe94d1c6", "bath").await;
+    (hub, rx)
+}
+
+/// The words of a room name ("de", "open") may tell the other language: a sentence the
+/// guessed language does not understand is still read in the screen's.
+#[tokio::test]
+async fn a_name_of_the_other_language_keeps_the_screen_language() {
+    let (hub, rx) = mixed_names_house().await;
+    let log = echo(rx, Arc::clone(&hub));
+    let turn = hub.assist(english("salle de bain on")).await.unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::Acted, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert!(log.lock().unwrap().iter().any(|t| t == LED_COMMAND_TOPIC));
+    // No light is called "lampe" here: the English parser still finds the room, and asks.
+    let turn = hub
+        .assist(english("turn on lampe de la salle de bain"))
+        .await
+        .unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::Asked, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert_eq!(turn.trace.room.as_deref(), Some("bath"));
+
+    // French screen, English-named room: "open" is not the English verb here.
+    let turn = say(&hub, "température open space").await;
+    assert_eq!(turn.outcome, OutcomeKind::Answered, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert_eq!(turn.reply, "Pas de thermomètre dans l'Open space.");
+}
+
+/// What neither language understands stays in the screen's language, whatever its words
+/// read as: the Teach form sends the trace's language back with a sentence of the screen's.
+#[tokio::test]
+async fn a_sentence_no_language_understands_keeps_the_screen_language() {
+    let (hub, _rx) = house().await;
+    let turn = say(&hub, "what is the meaning of it all").await;
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert_eq!(turn.reply, "Je n'ai pas compris.");
+
+    // "volume" reads as English, and no language understands the sentence.
+    let turn = say(&hub, "volume à 50").await;
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::Fr));
+    assert_eq!(turn.reply, "Je n'ai pas compris.");
+    // Taught as the web does, with the turn's language and a French sentence.
+    hub.teach_shortcut(TeachShortcut {
+        lang: turn.trace.lang.expect("a language"),
+        phrase: "volume à 50".into(),
+        means: "allume la lumière du salon".into(),
+    })
+    .await
+    .expect("teach");
+    let turn = say(&hub, "volume à 50").await;
+    assert!(turn.trace.shortcut.is_some(), "{turn:?}");
+    assert_eq!(turn.trace.intent.as_deref(), Some("lights_on"));
+
+    // The other way round, on an English screen.
+    let turn = hub.assist(english("que sera sera")).await.unwrap();
+    assert_eq!(turn.outcome, OutcomeKind::NotUnderstood, "{turn:?}");
+    assert_eq!(turn.trace.lang, Some(Lang::En));
+    assert_eq!(turn.reply, "I didn't understand.");
+}
+
+#[tokio::test]
+async fn an_english_answer_to_a_french_question_is_understood() {
+    let (hub, _rx) = house().await;
+    let turn = say(&hub, "mets le salon à 25").await;
+    assert_eq!(turn.outcome, OutcomeKind::Confirming, "{turn:?}");
+    let turn = say(&hub, "yes please").await;
+    assert_eq!(turn.outcome, OutcomeKind::Acted, "{turn:?}");
+    assert_eq!(
+        overrides(&hub, "living")[0].setpoint,
+        Some(Setpoint::Temp(25.0))
+    );
+}
+
+/// An answer is read in the language of its question, whatever the screen's: most answers
+/// ("sure", "ouais") carry no word that tells their language.
+#[tokio::test]
+async fn an_answer_is_read_in_the_language_of_its_question() {
+    let (hub, _rx) = house().await;
+    // English questions on a French screen (a satellite is always one).
+    for (answer, outcome) in [
+        ("sure", OutcomeKind::Acted),
+        ("yeah", OutcomeKind::Acted),
+        ("go ahead", OutcomeKind::Acted),
+        ("confirm", OutcomeKind::Acted),
+        ("nope", OutcomeKind::Answered),
+        ("cancel", OutcomeKind::Answered),
+        ("never mind", OutcomeKind::Answered),
+    ] {
+        let turn = say(&hub, "set the heating in the salon to 25").await;
+        assert_eq!(turn.outcome, OutcomeKind::Confirming, "{turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::En));
+        let turn = say(&hub, answer).await;
+        assert_eq!(turn.outcome, outcome, "{answer}: {turn:?}");
+        assert!(turn.trace.tapped, "{answer}: {turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::En), "{answer}");
+    }
+    // French questions on an English screen.
+    for (answer, outcome) in [
+        ("ouais", OutcomeKind::Acted),
+        ("vas-y", OutcomeKind::Acted),
+        ("annule", OutcomeKind::Answered),
+    ] {
+        let turn = hub.assist(english("mets le salon à 25")).await.unwrap();
+        assert_eq!(turn.outcome, OutcomeKind::Confirming, "{turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::Fr));
+        let turn = hub.assist(english(answer)).await.unwrap();
+        assert_eq!(turn.outcome, outcome, "{answer}: {turn:?}");
+        assert!(turn.trace.tapped, "{answer}: {turn:?}");
+        assert_eq!(turn.trace.lang, Some(Lang::Fr), "{answer}");
+    }
 }
 
 #[tokio::test]
@@ -1524,6 +1703,35 @@ async fn a_stale_echo_does_not_revert_a_newer_list() {
     hub.ingest(SHORTCUTS_TOPIC, docs[1].payload.as_bytes());
     assert_eq!(means_of(&hub), both);
     assert!(events.try_recv().is_err(), "no change, nothing told");
+}
+
+/// A restore republishes the document from outside while the hub writes it too: the hub ends
+/// on what the broker retains, the last document it delivered.
+#[tokio::test]
+async fn an_outside_document_between_own_publishes_ends_on_the_last() {
+    let (hub, mut rx) = house().await;
+    drain(&mut rx);
+    hub.teach_shortcut(teach("a", "allume la lumière du salon"))
+        .await
+        .unwrap();
+    hub.teach_shortcut(teach("b", "éteins la lumière du salon"))
+        .await
+        .unwrap();
+    let docs: Vec<Publish> = drain(&mut rx)
+        .into_iter()
+        .filter(|p| p.topic == SHORTCUTS_TOPIC)
+        .collect();
+    assert_eq!(docs.len(), 2);
+    let both = means_of(&hub);
+    let other = serde_json::json!({"v": 1, "shortcuts": [{
+        "id": "0000000000000001", "lang": "fr", "phrase": "z",
+        "means": "éteins la lumière du salon", "at": 1
+    }]});
+    // The broker's order: own P1, the outside X, own P2 (retained).
+    hub.ingest(SHORTCUTS_TOPIC, docs[0].payload.as_bytes());
+    hub.ingest(SHORTCUTS_TOPIC, other.to_string().as_bytes());
+    hub.ingest(SHORTCUTS_TOPIC, docs[1].payload.as_bytes());
+    assert_eq!(means_of(&hub), both);
 }
 
 #[tokio::test]

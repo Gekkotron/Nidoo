@@ -480,6 +480,84 @@ async fn patch_area_renames_and_keeps_the_app_fields() {
     );
 }
 
+async fn post_area(server: &Server, name: &str) -> reqwest::Response {
+    server
+        .client
+        .post(server.url("/api/v1/areas"))
+        .json(&json!({ "name": name }))
+        .send()
+        .await
+        .expect("POST")
+}
+
+#[tokio::test]
+async fn post_area_declares_a_room_and_keeps_the_others() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"dehors","name":"Dehors","order":7,"groupNames":{"cover":"Volets"},"newKey":true}]}"#,
+    );
+
+    let response = post_area(&server, "  Salle de bain ").await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Value = response.json().await.expect("json");
+    assert_eq!(created["id"], "salle_de_bain");
+    assert_eq!(created["name"], "Salle de bain");
+    assert_eq!(created["entity_count"], 0);
+    let published = server.publisher.try_recv().expect("the areas publish");
+    assert_eq!(published.topic, "nidoo/ui/_areas");
+    assert!(published.retain);
+    assert_eq!(
+        published.payload,
+        r#"{"areas":[{"id":"dehors","name":"Dehors","order":7,"groupNames":{"cover":"Volets"},"newKey":true},{"id":"salle_de_bain","name":"Salle de bain"}]}"#
+    );
+    let snapshot: Value = server
+        .get("/api/v1/snapshot")
+        .await
+        .json()
+        .await
+        .expect("json");
+    assert!(
+        snapshot["areas"]
+            .as_array()
+            .expect("areas")
+            .iter()
+            .any(|a| a["id"] == "salle_de_bain"),
+        "the new room is in the house right away"
+    );
+}
+
+#[tokio::test]
+async fn post_area_gives_a_free_id_and_refuses_bad_names() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"chambre","name":"Chambre d'amis"}]}"#,
+    );
+
+    // The name is free, the slug is not: the id takes a suffix.
+    let response = post_area(&server, "Chambre").await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Value = response.json().await.expect("json");
+    assert_eq!(created["id"], "chambre_2");
+    server.publisher.try_recv().expect("the areas publish");
+
+    for name in [" ", "Unassigned", "chambre d'AMIS", "CHAMBRE", "Chambré"] {
+        let response = post_area(&server, name).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{name:?}"
+        );
+    }
+    assert!(
+        server.publisher.try_recv().is_err(),
+        "a refused room publishes nothing"
+    );
+}
+
 async fn patch_group(server: &Server, path: &str, body: Value) -> reqwest::Response {
     server
         .client
@@ -2796,6 +2874,30 @@ async fn put_system_notify_rejects_unknown_fields() {
         .client
         .put(server.url("/api/v1/system/notify"))
         .json(&json!({ "notify": true, "extra": 1 }))
+        .send()
+        .await
+        .expect("PUT");
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn get_system_update_reports_current_version() {
+    let server = Server::start().await;
+    let res = server.get("/api/v1/system/update").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let view: Value = res.json().await.expect("json");
+    assert_eq!(view["current"], env!("CARGO_PKG_VERSION"), "{view}");
+    assert_eq!(view["enabled"], true, "{view}");
+    assert_eq!(view["available"], false, "{view}");
+}
+
+#[tokio::test]
+async fn put_system_update_rejects_unknown_fields() {
+    let server = Server::start().await;
+    let res = server
+        .client
+        .put(server.url("/api/v1/system/update"))
+        .json(&json!({ "enabled": false, "extra": 1 }))
         .send()
         .await
         .expect("PUT");

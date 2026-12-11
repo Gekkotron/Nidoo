@@ -145,6 +145,22 @@ async fn run_restore(ctx: Arc<SetupCtx>, stop: Arc<Stop>) -> anyhow::Result<Exit
     Ok(ExitCode::SUCCESS)
 }
 
+/// Repair mode: the settings fail validation. Like restore mode, only HTTP, until they are fixed.
+async fn run_repair(ctx: Arc<SetupCtx>, stop: Arc<Stop>) -> anyhow::Result<ExitCode> {
+    for p in &ctx.problems {
+        tracing::error!(section = %p.section, "{}", p.message);
+    }
+    let http_cfg = ctx.file.lock().await.http.clone();
+    tracing::error!("repair mode: the settings are invalid; MQTT and the engine are off");
+    let http_task = http::serve(&http_cfg, http::setup_router(ctx)).await?;
+    banner::log_repair_banner(&http_cfg.bind);
+    stop.wait().await;
+    tracing::info!("shutting down");
+    http_task.abort();
+    tracing::info!("stopped");
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> anyhow::Result<ExitCode> {
     // Sets an environment variable: runs before any other thread exists.
     nidoo::assist::tts::limit_threads();
@@ -163,10 +179,11 @@ async fn run() -> anyhow::Result<ExitCode> {
             let (cfg, setup_ctx) = match resolve(&data_dir).await? {
                 Boot::Setup(ctx) => return run_setup(ctx, stop).await,
                 Boot::Restore(ctx) => return run_restore(ctx, stop).await,
+                Boot::Repair(ctx) => return run_repair(ctx, stop).await,
                 Boot::Run { cfg, ctx } => (*cfg, ctx),
             };
             cfg.validate_all()
-                .map_err(|e| anyhow::anyhow!("invalid config: {e}"))?;
+                .map_err(|p| anyhow::anyhow!("invalid config:\n{}", nidoo::config::joined(&p)))?;
             // Nothing leaves the LAN while weather is off.
             if cfg.weather.enabled && setup_ctx.file.lock().await.pending_city.is_some() {
                 spawn_location_lookup(Arc::clone(&setup_ctx), Endpoints::default());
@@ -238,6 +255,9 @@ async fn run() -> anyhow::Result<ExitCode> {
             // Not core: one-shot migrations.
             tokio::spawn(nidoo::groups::migrate::spawn(Arc::clone(&hub)));
             tokio::spawn(nidoo::shutter_mark::spawn(Arc::clone(&hub)));
+            // Not core either: it idles while the switch is off and a failure only hides the
+            // "update available" note.
+            hub.start_update_check();
             let finished = setup_ctx.file.lock().await.finished;
             let http_task =
                 http::serve(&cfg.http, http::router(Arc::clone(&hub), setup_ctx)).await?;

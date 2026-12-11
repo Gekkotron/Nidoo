@@ -1,7 +1,7 @@
 //! The speech input routes: status, settings, the model download and the satellites' key.
 
 use gloo_net::http::Request;
-use nidoo_api::{ApiError, DownloadView, SttKey, SttSettings, SttStatus};
+use nidoo_api::{ApiError, DownloadView, NewSttKey, SttKey, SttSettings, SttStatus};
 
 use super::core::{check, read_json};
 
@@ -36,8 +36,13 @@ pub async fn remove_model() -> Result<(), ApiError> {
     Ok(())
 }
 
-/// A new key; the old one stops working.
-pub async fn new_key() -> Result<SttKey, ApiError> {
-    let response = check(Request::post(&format!("{BASE}/key")).build(), None).await?;
+/// A new key; the old one stops working. Replacing a key needs the `current` one; the first
+/// key needs none.
+pub async fn new_key(current: Option<String>) -> Result<SttKey, ApiError> {
+    let response = check(
+        Request::post(&format!("{BASE}/key")).json(&NewSttKey { current }),
+        None,
+    )
+    .await?;
     read_json(response).await
 }

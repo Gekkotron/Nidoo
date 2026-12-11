@@ -12,7 +12,7 @@ A backup holds:
 
 - **Settings**: every **Settings** page, secrets included (push key, Solcast key, FTP password, backup password). The file is encrypted, so they are safe without the password.
 - **House fields of `hub.json`**: location, time zone, web address, log level and the Zigbee2MQTT base topic.
-- **Configuration kept on the broker**: flows, dashboards, ambiances, room and device overrides, flow labels, groups, network watches, climate zone settings, alarm settings, push tokens and push history, and the solar cache.
+- **Configuration kept on the broker**: flows, dashboards, ambiances, room and device overrides, flow labels, the assistant's learned shortcuts, groups, network watches, climate zone settings, alarm settings, push tokens and push history, and the solar cache.
 - **The history**: every table of the database, with all its rows.
 - **Zigbee2MQTT's data**, when the **Include Zigbee2MQTT data** switch is on (it is on by default). This is the zip Zigbee2MQTT makes for its own backup: the Zigbee network key, the paired devices and the coordinator backup. See [Zigbee2MQTT data](#zigbee2mqtt-data).
 

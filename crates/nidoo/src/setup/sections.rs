@@ -150,12 +150,25 @@ impl Default for AdvancedSection {
 
 /// Stored without a restart (see `Hub::set_system_notify`), so it is not in the generic
 /// settings routes.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SystemSection {
     pub notify: bool,
     /// The sensor supervisor, saved live like `notify` (see `Hub::set_supervisor`).
     pub supervisor: nidoo_api::SupervisorSettings,
+    /// The release check, saved live like `notify` (see `Hub::set_update_check`). On by
+    /// default, so a row stored before it existed reads as on.
+    pub update_check: bool,
+}
+
+impl Default for SystemSection {
+    fn default() -> Self {
+        Self {
+            notify: false,
+            supervisor: nidoo_api::SupervisorSettings::default(),
+            update_check: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -275,6 +288,7 @@ pub fn assemble(file: &HubFile, s: &Sections) -> Config {
         system: SystemConfig {
             notify: s.system.notify,
             supervisor: s.system.supervisor.clone(),
+            update_check: s.system.update_check,
         },
         ..Config::default()
     };

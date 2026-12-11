@@ -57,3 +57,11 @@ pub struct SttStatus {
 pub struct SttKey {
     pub key: String,
 }
+
+/// The body of `POST /assist/stt/key`. Once a key exists, replacing it needs the current one,
+/// as each board's `secrets.yaml` holds it; the first key needs nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewSttKey {
+    #[serde(default)]
+    pub current: Option<String>,
+}

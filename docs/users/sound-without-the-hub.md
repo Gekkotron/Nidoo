@@ -30,11 +30,11 @@ cross routers.
 git clone https://github.com/Gekkotron/Nidoo.git
 cd Nidoo
 echo 'NIDOO_SOUND_HTTP_BIND=0.0.0.0' >> .env   # only if the music app runs on another machine
-docker compose up -d --build sound
+docker compose up -d sound
 ```
 
-This builds and starts `nidoo-sound` alone. The hub, broker and database in the
-same `compose.yml` are not started. The first build takes several minutes.
+This pulls and starts `nidoo-sound` alone. The hub, broker and database in the
+same `compose.yml` are not started.
 
 **Without Docker**, from the same clone, with [Rust](https://rustup.rs):
 

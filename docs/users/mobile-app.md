@@ -28,6 +28,8 @@ To use the app away from home, the code must also carry the address of your encr
 
 Press **Save**. The hub does not restart. Once both fields are set, the code is redrawn with the gateway and the row reads **At home and away**. Scan the new code with the phone. The fields are also described in the [Settings reference](../reference/configuration.md#mobile).
 
+Give the app a key of its own, limited to the hub, the broker and Frigate, not the full-access key the gateway writes on first start. [Security](security.md#remote-access) shows how.
+
 ## The app's own broker login
 
 With the broker that comes with Nidoo, the code carries a login of its own, `nidoo-app`, not the hub's. The broker's ACL lets that login do everything the app needs, but not send alerts to every phone, change the alarm settings or the flow labels, or read the broker's own log. Anyone who reads the code therefore cannot forge an alert or quietly change how the alarm behaves. It can still add or change flows, a gap with its own fix on the backlog. See [Security](security.md#the-broker).

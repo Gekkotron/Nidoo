@@ -1,9 +1,12 @@
 //! Overrides, areas and virtual entities.
 
 use crate::virtual_entities as virtuals;
+use std::collections::BTreeSet;
+
+use nidoo_api::search::fold;
 use nidoo_api::{AreaView, EntityView, OverridePatch, VirtualKind, VirtualSpec, area_views};
 use nidoo_core::command::Publish;
-use nidoo_core::model::{AreasDocument, PatchError, StateValue, UNASSIGNED_AREA, UiOverride};
+use nidoo_core::model::{Area, AreasDocument, PatchError, StateValue, UNASSIGNED_AREA, UiOverride};
 
 use super::{Hub, HubError};
 
@@ -108,6 +111,41 @@ impl Hub {
         self.set_areas(doc).await
     }
 
+    /// Declares a new room named `name` (trimmed) with an id made from it, every other room
+    /// kept, and returns its view. Refused when the name is blank, is `Unassigned`, or is
+    /// already the name of a room (ignoring case and accents).
+    pub async fn create_area(&self, name: &str) -> Result<AreaView, HubError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(HubError::Rejected("a room name cannot be blank".to_owned()));
+        }
+        let (mut doc, taken) = {
+            let reg = self.read();
+            let known = reg.effective_areas();
+            let wanted = fold(name);
+            if wanted == fold(UNASSIGNED_AREA)
+                || known.iter().any(|area| fold(&area.name) == wanted)
+            {
+                return Err(HubError::Rejected(format!(
+                    "a room named `{name}` already exists"
+                )));
+            }
+            let taken: BTreeSet<String> = known.into_iter().map(|area| area.id).collect();
+            (reg.areas_document().clone(), taken)
+        };
+        let id = area_id(name, &taken);
+        doc.areas.push(Area {
+            id: id.clone(),
+            name: name.to_owned(),
+            ..Area::default()
+        });
+        self.set_areas(doc)
+            .await?
+            .into_iter()
+            .find(|area| area.id == id)
+            .ok_or(HubError::UnknownArea(id))
+    }
+
     /// Creates or replaces virtual entity `id`: publishes its discovery config retained and
     /// applies it locally. The initial state (`OFF`, the number's `min`, or `initial`) is
     /// published retained only when the entity did not exist, so redefining one keeps its
@@ -208,5 +246,81 @@ impl Hub {
         self.ingest(&topic, payload.as_bytes());
         self.entity_view(id)
             .ok_or_else(|| HubError::UnknownEntity(id.to_owned()))
+    }
+}
+
+/// The longest id [`area_id`] makes.
+const AREA_ID_MAX: usize = 48;
+
+/// A room id from its name: lowercase, accents folded, whitespace, `-`, `.` and `'` as `_`
+/// (never two in a row, none at either end), anything else outside `[a-z0-9_]` dropped, at most
+/// 48 characters, `room` when nothing is left, then `_2`, `_3`, … on collision with `taken`.
+pub(crate) fn area_id(name: &str, taken: &BTreeSet<String>) -> String {
+    let mut slug = String::new();
+    for c in fold(name).chars() {
+        let c = match c {
+            c if c.is_ascii_lowercase() || c.is_ascii_digit() => c,
+            c if c == '_' || c == '-' || c == '.' || c == '\'' || c.is_whitespace() => '_',
+            _ => continue,
+        };
+        if c == '_' && (slug.is_empty() || slug.ends_with('_')) {
+            continue;
+        }
+        slug.push(c);
+    }
+    slug.truncate(AREA_ID_MAX);
+    let slug = slug.trim_end_matches('_');
+    let slug = if slug.is_empty() { "room" } else { slug };
+    if !taken.contains(slug) {
+        return slug.to_owned();
+    }
+    (2..)
+        .map(|n| {
+            let suffix = format!("_{n}");
+            let mut base = slug.to_owned();
+            base.truncate(AREA_ID_MAX - suffix.len());
+            format!("{}{suffix}", base.trim_end_matches('_'))
+        })
+        .find(|candidate| !taken.contains(candidate))
+        .unwrap_or_else(|| slug.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::area_id;
+
+    fn taken(ids: &[&str]) -> BTreeSet<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn area_id_folds_accents_and_joins_words() {
+        let none = taken(&[]);
+        assert_eq!(area_id("Salle de bain", &none), "salle_de_bain");
+        assert_eq!(area_id("Chambre d'Élise", &none), "chambre_d_elise");
+        assert_eq!(area_id("  Rez--de-chaussée. ", &none), "rez_de_chaussee");
+        assert_eq!(area_id("Bureau 2", &none), "bureau_2");
+    }
+
+    #[test]
+    fn area_id_falls_back_to_room() {
+        assert_eq!(area_id("!!!", &taken(&[])), "room");
+        assert_eq!(area_id("客厅", &taken(&["room"])), "room_2");
+    }
+
+    #[test]
+    fn area_id_suffixes_on_collision_within_the_limit() {
+        assert_eq!(
+            area_id("Garage", &taken(&["garage", "garage_2"])),
+            "garage_3"
+        );
+        let long = "a".repeat(60);
+        assert_eq!(area_id(&long, &taken(&[])).len(), 48);
+        let first = "a".repeat(48);
+        let next = area_id(&long, &taken(&[first.as_str()]));
+        assert_eq!(next.len(), 48);
+        assert!(next.ends_with("_2"));
     }
 }

@@ -29,6 +29,8 @@ Open **Settings → Home Assistant**, switch **Enabled** on and fill in:
 
 **Test** connects with the address and token in the form, before you save, and tells you how many entities would come in. Saving restarts the hub, which then connects.
 
+The bridge publishes its entities under the first discovery prefix (**Settings → Zigbee2MQTT**), `nidoo` by default. It cannot be `homeassistant`: Home Assistant's own MQTT integration reads that prefix, and would show every bridged entity a second time in Home Assistant. Saving is refused if it would set that up. A hub already set up that way keeps the bridge off and says why in its log; put `nidoo` first.
+
 See the [Settings reference](../reference/configuration.md#home-assistant) for the stored fields. An assistant can read and change them with `get_settings` and `set_settings` ([MCP tools](../reference/mcp-tools.md)).
 
 ## What shows up
@@ -41,11 +43,13 @@ Within those, the bridge skips:
 - entities that Home Assistant itself reads from MQTT. Their devices are already on your broker, so Nidoo sees them directly; bridging them too would show each one twice;
 - entities the Include and Exclude patterns leave out.
 
-Each entity keeps its Home Assistant device, so the device's name, maker, model and room carry over, and its entities sit together in Nidoo. An entity with no device gets a device of its own. Entity ids in Nidoo start with `ha_`, for example `ha_light_kitchen` for `light.kitchen`.
+Each entity keeps its Home Assistant device, so the device's name, maker, model and room carry over, and its entities sit together in Nidoo. The room is the device's: an entity you moved to another room in Home Assistant stays with its device in Nidoo. An entity with no device gets a device of its own, in the entity's room. Entity ids in Nidoo start with `ha_`, for example `ha_light_kitchen` for `light.kitchen`.
 
 What each kind can do follows what the entity supports in Home Assistant: a cover without a position only opens, closes and stops; a light shows brightness, colour temperature or colour when it has them; a media player shows only the controls it accepts.
 
-The list follows Home Assistant while the link is up: a new entity appears, a removed or newly disabled one goes away, and a renamed device or a moved entity is updated.
+The list follows Home Assistant while the link is up: a new entity appears, a removed or newly disabled one goes away, and a renamed device or a moved device is updated. A new entity that Home Assistant reads from MQTT, or creates hidden or disabled, never comes in, not even for a moment.
+
+When Home Assistant reports a state as `unknown`, a switch, binary sensor, lock or fan shows as unknown in Nidoo, and a light keeps its last state only until the hub restarts.
 
 ## When the link drops
 
@@ -58,7 +62,10 @@ Turning the bridge off removes every bridged entity from Nidoo. Flows and dashbo
 ## Troubleshooting
 
 - **Test says "bad credentials"**: the token is wrong, revoked, or belongs to a deleted user. Make a new one.
-- **Test says "refused" or "timed out"**: the address is wrong, or the hub cannot reach Home Assistant. From the hub's host, `curl <address>/api/` should answer `401`. In Docker, `localhost` is the hub's own container, not Home Assistant: use the host's address.
+- **Test says "unreachable" or "timed out"**: the address is wrong, or the hub cannot reach Home Assistant. From the hub's host, `curl <address>/api/` should answer `401`. In Docker, `localhost` is the hub's own container, not Home Assistant: use the host's address.
+- **Test says "the certificate is not trusted"**: Home Assistant answers `https://` with a certificate the hub does not trust. The hub only trusts certificates from a public authority (Let's Encrypt, Home Assistant Cloud and the like); a self-signed certificate, or one from your own authority, is refused, and there is no switch to accept it. On your own network, use the `http://` address (for example `http://192.168.1.20:8123`), or give Home Assistant a certificate from a public authority.
+- **Test says "the secure connection failed"**: the address starts with `https://` but Home Assistant answers plain HTTP on that port. Use `http://`.
+- **The bridge stays off and the log says the first discovery prefix is `homeassistant`**: put `nidoo` first in the discovery prefixes (see above).
 - **An entity is missing**: check its kind is in the list above, that it is not disabled or hidden in Home Assistant, that it does not come from Home Assistant's MQTT integration, and that your patterns let it in.
 - **An entity shows twice**: one copy comes from the broker and one from the bridge. This happens when the device publishes to the broker but Home Assistant does not read it through MQTT (an add-on such as Zigbee2MQTT talking to Home Assistant another way, for example). Exclude it from the bridge.
 

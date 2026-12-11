@@ -1,9 +1,10 @@
 //! `GET`/`PUT /api/v1/settings/{section}` and the Solcast and Frigate connection tests.
 //!
-//! A `PUT` is Run mode only. It builds the candidate sections, checks them the way the boot
-//! will (`assemble` then `validate_all`), saves them to the database, then to the cache, and
-//! restarts the hub so every service picks the change up. No body, log line or error from here
-//! carries a secret: reads show `{"set": bool}` and failures use fixed text.
+//! A `PUT` is Run or Repair mode only (in repair only the edited section's problems block it).
+//! It builds the candidate sections, checks them the way the boot will (`assemble` then
+//! `validate_all`), saves them to the database, then to the cache, and restarts the hub so every
+//! service picks the change up. No body, log line or error from here carries a secret: reads
+//! show `{"set": bool}` and failures use fixed text.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -11,8 +12,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nidoo_api::{
-    FrigateInput, FrigateView, HomeAssistantInput, HomeAssistantView, PushInput, PushView, Secret,
-    SecretView, SolcastInput, SolcastView, TestResult,
+    ConfigProblem, FrigateInput, FrigateView, HomeAssistantInput, HomeAssistantView, PushInput,
+    PushView, Secret, SecretView, SolcastInput, SolcastView, TestResult,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::backup;
-use crate::config::{FrigateConfig, HomeAssistantConfig};
+use crate::config::{FrigateConfig, HomeAssistantConfig, joined};
 use crate::setup::SetupCtx;
 use crate::setup::routes::{RESTART_DELAY, RouteState, error};
 use crate::setup::sections::{
@@ -69,6 +70,7 @@ fn not_running(mode: Mode) -> Option<&'static str> {
         Mode::Run => None,
         Mode::Restore => Some("finish the restore first"),
         Mode::Setup => Some("finish MQTT and database setup first"),
+        Mode::Repair => None,
     }
 }
 
@@ -249,6 +251,11 @@ fn frigate_candidate(old: &FrigateConfig, input: FrigateInput) -> Result<Frigate
 }
 
 /// The Home Assistant config a request would save, on top of the stored one.
+/// Why a save that turns the bridge on under Home Assistant's own discovery prefix is refused.
+const HA_PREFIX_CLASH: &str = "The Home Assistant bridge cannot publish under the homeassistant \
+discovery prefix: Home Assistant would show every entity twice. Put nidoo first in the \
+discovery prefixes";
+
 fn homeassistant_candidate(
     old: &HomeAssistantConfig,
     input: HomeAssistantInput,
@@ -352,8 +359,40 @@ fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Res
 /// Whether the hub could boot with `file` and `sections`: the check `main` runs before
 /// anything starts. Every write that leads to a restart runs it first, so a saved change can
 /// never leave a hub that refuses to start.
-pub(crate) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), String> {
+pub(crate) fn check_boot(file: &HubFile, sections: &Sections) -> Result<(), Vec<ConfigProblem>> {
     assemble(file, sections).validate_all()
+}
+
+/// The problems a save of `edited` must fix. In `Run` that is all of them: the hub restarts
+/// into the saved settings, so any problem would keep it from booting. In `Repair` the hub boots
+/// back into repair mode anyway, so only the problems of the section being edited block.
+pub(super) fn blocking(mode: Mode, edited: &str, problems: &[ConfigProblem]) -> Vec<ConfigProblem> {
+    problems
+        .iter()
+        .filter(|p| mode != Mode::Repair || p.section == edited)
+        .cloned()
+        .collect()
+}
+
+/// Whether a save of the `edited` section may go ahead, given the `problems` the saved
+/// settings still have: see [`blocking`].
+pub(super) fn accepts(mode: Mode, edited: &str, problems: &[ConfigProblem]) -> bool {
+    blocking(mode, edited, problems).is_empty()
+}
+
+/// [`check_boot`] as a save of `edited` sees it: the blocking problems, or `Ok`.
+pub(super) fn check_save(
+    mode: Mode,
+    edited: &str,
+    file: &HubFile,
+    sections: &Sections,
+) -> Result<(), Vec<ConfigProblem>> {
+    match check_boot(file, sections) {
+        Err(problems) if !accepts(mode, edited, &problems) => {
+            Err(blocking(mode, edited, &problems))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Replaces the `section` with `body`: validates, saves its row to the database and the
@@ -391,7 +430,15 @@ pub async fn write_section(
     let file = ctx.file.lock().await.clone();
     let mut next = held.clone();
     merge(section, body, &mut next, &file)?;
-    check_boot(&file, &next).map_err(|message| unprocessable(&message))?;
+    check_save(ctx.mode, section, &file, &next)
+        .map_err(|problems| unprocessable(&joined(&problems)))?;
+    // Only a save that brings the clash in is refused; one already there (an older hub) leaves
+    // the bridge off without blocking every other save.
+    if assemble(&file, &next).homeassistant_prefix_clash()
+        && !assemble(&file, &held).homeassistant_prefix_clash()
+    {
+        return Err(unprocessable(HA_PREFIX_CLASH));
+    }
     // Only the edited row: the others in memory may be defaults the hub fell back to while
     // the database was down, and must not overwrite the stored ones.
     if let Err(error) = save_section(db, section, &next).await {
@@ -511,11 +558,16 @@ async fn test_homeassistant(State(s): State<RouteState>, Json(body): Json<Value>
         Err(e) => return e.into_response(),
     };
     let old = s.ctx.sections.lock().await.homeassistant.clone();
+    // A test runs whether or not the bridge is switched on: a missing token is reported as a
+    // failed test below, not refused as a save would be.
+    let input = HomeAssistantInput {
+        enabled: false,
+        ..input
+    };
     let mut cfg = match homeassistant_candidate(&old, input) {
         Ok(cfg) => cfg,
         Err(e) => return e.into_response(),
     };
-    // A test runs whether or not the bridge is switched on.
     cfg.enabled = true;
     let Some((url, token)) = cfg.link() else {
         return failed("Enter the Home Assistant address and token");
@@ -550,6 +602,54 @@ mod tests {
         );
         assert_eq!(project_id("{not json"), None);
         assert_eq!(project_id(r#"{"project_id":3}"#), None);
+    }
+
+    fn problem(section: &str) -> ConfigProblem {
+        ConfigProblem {
+            section: section.into(),
+            message: format!("[{section}] broken"),
+        }
+    }
+
+    #[test]
+    fn accepts_follows_the_mode_and_the_edited_section() {
+        let advanced_and_weather = [problem("advanced"), problem("weather")];
+        let location = [problem("location")];
+        // (mode, edited section, problems, accepted)
+        let cases: [(Mode, &str, &[ConfigProblem], bool); 10] = [
+            // Run: any problem refuses, whichever section is edited.
+            (Mode::Run, "weather", &[], true),
+            (Mode::Run, "weather", &advanced_and_weather, false),
+            (Mode::Run, "advanced", &advanced_and_weather, false),
+            // repair_save_fixing_its_section_restarts
+            (Mode::Repair, "weather", &[problem("advanced")], true),
+            // repair_save_of_a_clean_section_restarts_back_into_repair
+            (Mode::Repair, "climate", &advanced_and_weather, true),
+            // repair_save_leaving_its_own_problem_is_refused
+            (Mode::Repair, "advanced", &advanced_and_weather, false),
+            (Mode::Repair, "weather", &advanced_and_weather, false),
+            // repair_weather_save_ignores_the_location_problem
+            (Mode::Repair, "weather", &location, true),
+            // repair_location_put_is_checked
+            (Mode::Repair, "location", &location, false),
+            (Mode::Repair, "location", &advanced_and_weather, true),
+        ];
+        for (mode, edited, problems, want) in cases {
+            assert_eq!(
+                accepts(mode, edited, problems),
+                want,
+                "{mode:?} {edited} {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn blocking_keeps_only_the_problems_the_save_must_fix() {
+        let all = [problem("advanced"), problem("weather"), problem("advanced")];
+        assert_eq!(blocking(Mode::Run, "weather", &all).len(), 3);
+        let repair = blocking(Mode::Repair, "advanced", &all);
+        assert_eq!(repair.len(), 2);
+        assert!(repair.iter().all(|p| p.section == "advanced"));
     }
 
     #[tokio::test]

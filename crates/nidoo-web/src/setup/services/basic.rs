@@ -17,7 +17,7 @@ fn parse_minutes(text: &str) -> Option<u64> {
 }
 
 /// What a form shows until its section has loaded, or when it could not.
-fn load_note(
+pub(crate) fn load_note(
     loaded: RwSignal<Option<Result<Value, String>>>,
     form: impl Fn(Value) -> AnyView + Send + Sync + 'static,
 ) -> impl IntoView {

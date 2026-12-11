@@ -430,7 +430,8 @@ body {
   font-weight: 600;
 }
 
-.sidebar__new {
+.sidebar__new,
+.sidebar__new-room {
   gap: 6px;
   padding-left: 38px;
 }
@@ -462,6 +463,45 @@ body {
 .sidebar__new-glyph svg {
   width: 100%;
   height: 100%;
+}
+
+/* "New room" (`NewRoom`): a button that opens a name field with Add and Cancel. */
+.new-room__glyph {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.new-room__glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
+.new-room {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.new-room__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.new-room__problem {
+  margin: 0;
+  font: var(--type-label);
+  color: var(--danger);
+}
+
+.new-room__problem:empty {
+  display: none;
+}
+
+/* In the sidebar the form lines up with the entries' labels. */
+.sidebar__rooms .new-room {
+  padding: 0 8px 0 38px;
 }
 
 /* Counts and the Beta pill sit at the right end of the entry. */
@@ -10499,6 +10539,39 @@ dialog.popup::backdrop {
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
+}
+
+/* Settings → About: the update note and the release-check hint. */
+.about__update {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-mint) 12%, transparent);
+}
+
+.about__update-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.about__update-how {
+  margin: 0;
+  font: var(--type-label);
+  color: var(--muted);
+}
+
+.about__notes {
+  font: var(--type-label);
+  color: var(--accent-mint);
+}
+
+.about__hint {
+  margin: 6px 0 0;
+  font: var(--type-label);
+  color: var(--muted);
 }
 
 /* The sensor supervisor card, under "Notify me". */

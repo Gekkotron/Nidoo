@@ -20,7 +20,7 @@ Claude Desktop only speaks stdio, so it launches `nidoo mcp-stdio --server http:
 
 | Tool | What it does |
 | --- | --- |
-| `bridge_info` | The Zigbee2MQTT bridge (version, coordinator, permit join, online or not) and the state of the link to the broker. |
+| `bridge_info` | The Zigbee2MQTT bridge (version, coordinator, permit join, online or not, the discovery topic it publishes under) and the state of the link to the broker. |
 | `system_status` | The hub's System view, the same as `GET /api/v1/system` (uptime, restarts, server and hub figures, services, the notify switch). No arguments. Read-only. |
 | `supervisor_status` | The [sensor supervisor](../users/system-health.md#sensor-supervisor) view, the same as `GET /api/v1/supervisor` (its settings, open problems and learning count). No arguments. Read-only. |
 | `list_areas` | The rooms, each with its entity count and the count of entities shown by default (`primary_count`): declared areas first, then those only carried by entities, then `Unassigned`. |

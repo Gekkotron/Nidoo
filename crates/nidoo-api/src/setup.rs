@@ -16,6 +16,14 @@ pub struct Location {
     pub timezone: String,
 }
 
+/// One thing wrong in the settings: the message, and the section of the settings page that
+/// holds the field to fix (`advanced`, `climate`, `weather`, `location` or `solcast`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConfigProblem {
+    pub section: String,
+    pub message: String,
+}
+
 /// The wizard step the browser resumes at.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -283,7 +291,7 @@ pub struct PushInput {
 /// Where the setup stands, as `GET /api/v1/setup` reports it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SetupStatus {
-    /// `"setup"`, `"restore"` or `"running"`.
+    /// `"setup"`, `"restore"`, `"repair"` or `"running"`.
     pub mode: String,
     pub step: SetupStep,
     pub finished: bool,
@@ -296,6 +304,9 @@ pub struct SetupStatus {
     /// Whether the hub is set to restore a backup rather than finish the setup by hand.
     #[serde(default)]
     pub restore_pending: bool,
+    /// What fails validation, in repair mode; empty otherwise.
+    #[serde(default)]
+    pub problems: Vec<ConfigProblem>,
 }
 
 #[cfg(test)]

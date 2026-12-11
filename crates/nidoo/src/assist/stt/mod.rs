@@ -34,6 +34,8 @@ pub enum SttError {
     Invalid(String),
     #[error("{0}")]
     Conflict(String),
+    #[error("{0}")]
+    Forbidden(String),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("not enough disk space: need {need} bytes, {free} free")]
@@ -63,6 +65,17 @@ pub struct Stt {
     /// The latest load; an older one that finishes late is dropped.
     load_gen: AtomicU64,
     snapshot: watch::Sender<SttSnapshot>,
+    /// Held while the key is checked and replaced, so two first keys cannot both be made.
+    key_change: Mutex<()>,
+}
+
+/// Compares two keys in constant time, so the answer's timing tells nothing about the key.
+fn same_key(a: &Key, b: &Key) -> bool {
+    a.to_hex()
+        .bytes()
+        .zip(b.to_hex().bytes())
+        .fold(0u8, |diff, (x, y)| diff | (x ^ y))
+        == 0
 }
 
 impl Stt {
@@ -99,6 +112,7 @@ impl Stt {
             engine: Mutex::new((EngineState::NoModel, None)),
             load_gen: AtomicU64::new(0),
             snapshot: watch::channel(snapshot).0,
+            key_change: Mutex::new(()),
         });
         stt.load();
         stt
@@ -210,8 +224,21 @@ impl Stt {
         self.store.key()
     }
 
-    /// A new shared key; satellites with the old one stop being heard.
-    pub fn new_key(&self) -> Result<Key, SttError> {
+    /// A new shared key; satellites with the old one stop being heard. Once a key exists,
+    /// `current` must be it: anyone on the network can ask, and a free rotation would cut
+    /// every satellite off and hand the caller a key to forge speech with. The first key
+    /// needs nothing.
+    pub fn new_key(&self, current: Option<&str>) -> Result<Key, SttError> {
+        let _one_at_a_time = self.key_change.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stored) = self.store.key() {
+            let given = current.and_then(|c| Key::from_hex(c.trim()));
+            if !given.is_some_and(|g| same_key(&g, &stored)) {
+                return Err(SttError::Forbidden(
+                    "replacing the key needs the current one (voice_key in secrets.yaml)"
+                        .to_owned(),
+                ));
+            }
+        }
         let key = self.store.new_key()?;
         self.refresh();
         Ok(key)

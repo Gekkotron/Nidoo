@@ -43,6 +43,10 @@ That guard is for browsers only. A client that is not a browser (curl, a script,
 - A Mac satellite trusts the first `nidoo-sound` that connects to it and refuses any other server after that (**Forget server** resets it). A connection that has not finished the handshake no longer cuts the music. See [A Mac as a satellite](mac-satellite.md).
 - The ESP32 satellites use Sendspin's unpaired key: any device on the LAN can still connect to one as its server, play on it or set its volume. Keep them on your own network.
 
+## Speech input
+
+The satellites sign what they send the hub with one shared key (`voice_key`, see [Talk to a satellite](talk-to-a-satellite.md)). The hub shows it once, when it is made, and no route reads it back. Making the first key needs nothing. Once a key exists, replacing it needs the current one (`POST /api/v1/assist/stt/key` with `{"current": "…"}`; **Replace key** asks for it). Without it the hub answers `403` and keeps the key, so a device on the LAN cannot cut the satellites off or get a key to send speech in their name. If every copy of the key is lost, delete `data/assist/stt/key` on the hub's host: the next **Create key** makes a new one.
+
 ## The broker
 
 The broker that comes with Nidoo refuses anonymous clients, and each client has its own login. The logins travel in clear on port 1883 (no TLS yet). The passwords are in `data/bundled.json` on the host:
@@ -72,3 +76,39 @@ An install from before these logins keeps working as it was: `init-bundled` adds
 `init-bundled` writes `data/mosquitto/config/acl` once and never overwrites a file you edited. On an upgrade it replaces only the ACL it shipped before these logins (the one that gave every login full access), and only when `passwd` holds no login of your own that relied on that. Otherwise it appends a section for each new login and leaves the rest of the file as it was; under the old `pattern readwrite #` line the new logins still get full access, so remove that line once every client has its own section. If you changed the discovery, push, alarm, climate or flow prefixes in the advanced settings, edit the ACL to match, then reload the broker with `docker compose kill -s HUP mosquitto`; `tools/update.sh` does that reload for you. With your own broker, nothing changes: the file is a sample you can copy from `crates/nidoo/assets/mosquitto.acl`. With the [ACL watchdog](watchdogs.md#broker-acl) on, each denial becomes an alert.
 
 The hub bounds the damage on the push topics in any case: it registers at most 32 installs and rate-limits alerts per source (see [Push notifications](push-notifications.md#limits)).
+
+## Remote access
+
+The phone reaches the house from outside through [Nidoo-gateway](https://github.com/Gekkotron/Nidoo-gateway), usually exposed with Tailscale Funnel (see [Mobile app](mobile-app.md#remote-access)). The hub itself stays off the internet: only the gateway is public. The gateway decrypts each request with its key, refuses one older than 60 seconds or replayed, and forwards it on your network. Whoever holds the key can therefore send requests into your LAN, so the key's scope is what limits a stolen phone or a leaked setup code.
+
+### Give the app a scoped key
+
+On first start the gateway writes a key with the scope `*`: it may reach every address, the gateway host's own `localhost` included. Do not give that key to the app. A scope names endpoints, not TCP ports: `80` is the HTTP endpoint (`/gateway`), at any port of the allowed hosts, and `1883` the MQTT endpoints. Destinations are IP addresses or CIDR ranges; a host name sent to a scoped key is refused. The app needs:
+
+- `80` to the hub (history) and to Frigate (alert pictures and clips), when you have cameras;
+- `1883` to the broker.
+
+With the hub and the bundled broker on `192.0.2.10` and Frigate on `192.0.2.20`, run on the gateway host:
+
+```bash
+python -m server.add_secret --scope 80,1883 --dest 192.0.2.10,192.0.2.20 --comment "Nidoo app"
+```
+
+It prints the new key. Then:
+
+1. Put it in **Settings → Mobile app → Gateway key** and scan the new code on every phone (see [Mobile app](mobile-app.md#remote-access)).
+2. Delete the `*` line from the gateway's `data/secret_key.txt` and restart the gateway. A phone still on the old key loses remote access.
+3. The gateway's health check uses the first key of that file, so point its `HEALTH_CHECK_URL` at an address the key allows, such as the hub's `http://192.0.2.10:8081/health`.
+
+A key keeps the broker login out of the gateway: through `1883` the phone still logs in to the broker as `nidoo-app`, and the broker's ACL applies (see [The broker](#the-broker)). Through `80`, the hub has no login (see the top of this page), so a stolen key can still read the house and send commands through the hub. Scoping keeps it from reaching the rest of your network.
+
+### Tailscale
+
+Funnel publishes the gateway's port to anyone who finds its `*.ts.net` name; the gateway answers `GET /health` without a key and refuses any other request it cannot decrypt. Your own tailnet is a second way in that does not go through the gateway at all: a device on it reaches every open port of the gateway host. In the Tailscale admin console:
+
+- Write an access policy that lets your devices reach only the ports they need on the host (SSH, the hub's 8081), not `*:*`.
+- Protect the Tailscale login with a passkey or a security key, and turn on Tailnet Lock so a node needs a signature from one of your devices to join.
+
+### The gateway's container
+
+Run the gateway as its repository ships it: on its own Docker network, without `network_mode: host`, without the Docker socket mounted and without `privileged`. A flaw in the gateway then stays inside its container instead of reaching the host.

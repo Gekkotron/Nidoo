@@ -65,9 +65,9 @@ pub use home::{EnergyView, HomeSettings, OffPeakDevice, OffPeakEntry, OffPeakWin
 pub use mobile::{MobileCode, MobileInput, MobileView};
 pub use network::{NetworkWatchSpec, NetworkWatchView, WatchState, WatchStatus};
 pub use setup::{
-    DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace, HomeAssistantInput,
-    HomeAssistantView, Location, MqttInput, MqttView, PushInput, PushView, Secret, SecretView,
-    SetupStatus, SetupStep, SolcastInput, SolcastView, TestResult,
+    ConfigProblem, DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace,
+    HomeAssistantInput, HomeAssistantView, Location, MqttInput, MqttView, PushInput, PushView,
+    Secret, SecretView, SetupStatus, SetupStep, SolcastInput, SolcastView, TestResult,
 };
 pub use snapshot::{Snapshot, area_views, device_views, entity_views, snapshot};
 pub use solar::{
@@ -75,11 +75,11 @@ pub use solar::{
     SolarSpan, SolarToday, SolarView,
 };
 pub use sound::{SoundSpeakReply, SoundSpeakRequest};
-pub use stt::{STT_MODEL_ID, SttKey, SttSettings, SttStatus};
+pub use stt::{NewSttKey, STT_MODEL_ID, SttKey, SttSettings, SttStatus};
 pub use supervisor::{ProblemView, SupervisorSensitivity, SupervisorSettings, SupervisorView};
 pub use system::{
-    CpuView, DiskView, InternalsView, MemView, NotifyInput, RestartView, ServiceState, ServiceView,
-    StopKind, SystemService, SystemView,
+    CpuView, DiskView, InternalsView, MemView, NotifyInput, ReleaseCheckInput, ReleaseView,
+    RestartView, ServiceState, ServiceView, StopKind, SystemService, SystemView,
 };
 pub use tts::{
     AvailableLanguage, DEFAULT_VOICE, DownloadRequest, DownloadView, EngineState, HouseRequest,

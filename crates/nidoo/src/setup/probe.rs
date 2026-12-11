@@ -249,8 +249,7 @@ pub async fn homeassistant(
             message: "connected".into(),
             detail: Some(json!({ "version": version, "entities": entities })),
         },
-        Ok(Err(LinkError::Refused)) => result(false, "bad credentials"),
-        Ok(Err(LinkError::BadAddress)) => result(false, "the address is not valid"),
-        Ok(Err(_)) => result(false, "refused"),
+        // Fixed texts: `bad credentials`, `unreachable`, `the certificate is not trusted`…
+        Ok(Err(e)) => result(false, &e.to_string()),
     }
 }

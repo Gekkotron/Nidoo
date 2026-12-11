@@ -149,6 +149,33 @@ pub struct NotifyInput {
     pub notify: bool,
 }
 
+/// Whether a newer Nidoo release exists, as the hub last heard from GitHub.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseView {
+    /// The version this hub runs, such as `0.1.25`.
+    pub current: String,
+    /// Whether the hub checks for new releases.
+    pub enabled: bool,
+    /// The newest release the hub has seen, without the `v`; absent before the first check.
+    pub latest: Option<String>,
+    /// Whether `latest` is newer than `current` (always false while the check is off).
+    pub available: bool,
+    /// The release's page, with its notes.
+    pub url: Option<String>,
+    /// When the last check succeeded or failed, Unix seconds.
+    pub checked_at: Option<u64>,
+    /// Why the last check failed; absent after a success.
+    pub error: Option<String>,
+}
+
+/// The body that switches the update check.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseCheckInput {
+    pub enabled: bool,
+}
+
 /// The ids of the system sensors.
 pub mod ids {
     pub const CPU: &str = "system_cpu";
@@ -249,5 +276,31 @@ mod tests {
         assert!(bad.is_err());
         let ok: NotifyInput = serde_json::from_value(json!({"notify": true})).unwrap();
         assert!(ok.notify);
+    }
+
+    #[test]
+    fn release_check_input_rejects_unknown_fields() {
+        let bad = serde_json::from_value::<ReleaseCheckInput>(json!({"enabled": true, "x": 1}));
+        assert!(bad.is_err());
+        let ok: ReleaseCheckInput = serde_json::from_value(json!({"enabled": false})).unwrap();
+        assert!(!ok.enabled);
+    }
+
+    #[test]
+    fn release_view_is_camel_case() {
+        let view = ReleaseView {
+            current: "0.1.25".into(),
+            enabled: true,
+            latest: Some("0.1.30".into()),
+            available: true,
+            url: Some("https://github.com/Gekkotron/Nidoo/releases/tag/v0.1.30".into()),
+            checked_at: Some(1_700_000_000),
+            error: None,
+        };
+        let value = serde_json::to_value(&view).unwrap();
+        assert_eq!(value["checkedAt"], 1_700_000_000);
+        assert_eq!(value["latest"], "0.1.30");
+        let back: ReleaseView = serde_json::from_value(value).unwrap();
+        assert_eq!(back, view);
     }
 }

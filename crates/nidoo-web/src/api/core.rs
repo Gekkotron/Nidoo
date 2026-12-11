@@ -4,8 +4,8 @@ use gloo_net::http::{Request, Response};
 use nidoo_api::{
     ApiError, CamerasView, CommandResponse, Dashboard, DashboardReorder, DashboardView, EntityView,
     FlowView, FlowWriteOutcome, FlowsConfigView, GroupSpec, GroupView, NetworkWatchSpec,
-    NetworkWatchView, NotifyInput, OverridePatch, RunView, SchedulePreview, SupervisorSettings,
-    SupervisorView, SystemView,
+    NetworkWatchView, NotifyInput, OverridePatch, ReleaseCheckInput, ReleaseView, RunView,
+    SchedulePreview, SupervisorSettings, SupervisorView, SystemView,
 };
 use nidoo_core::flow::Flow;
 use nidoo_core::model::{AreasDocument, Command};
@@ -274,6 +274,22 @@ pub async fn set_system_notify(notify: bool) -> Result<NotifyInput, ApiError> {
     read_json(response).await
 }
 
+/// The running version and the newest release the hub has heard of.
+pub async fn get_system_update() -> Result<ReleaseView, ApiError> {
+    let response = check(Request::get("/api/v1/system/update").build(), None).await?;
+    read_json(response).await
+}
+
+/// Switches the release check; the reply is the view with the value the hub saved.
+pub async fn set_update_check(enabled: bool) -> Result<ReleaseView, ApiError> {
+    let response = check(
+        Request::put("/api/v1/system/update").json(&ReleaseCheckInput { enabled }),
+        None,
+    )
+    .await?;
+    read_json(response).await
+}
+
 /// The sensor supervisor: settings, open problems, sensors still learning.
 pub async fn get_supervisor() -> Result<SupervisorView, ApiError> {
     let response = check(Request::get("/api/v1/supervisor").build(), None).await?;
@@ -322,6 +338,13 @@ pub async fn rename_area(id: &str, name: &str) -> Result<Vec<nidoo_api::AreaView
     let url = format!("/api/v1/areas/{}", encode_id(id));
     let body = serde_json::json!({ "name": name });
     let response = check(Request::patch(&url).json(&body), None).await?;
+    read_json(response).await
+}
+
+/// Declares a room named `name`; the hub answers with it (its id made from the name).
+pub async fn create_area(name: &str) -> Result<nidoo_api::AreaView, ApiError> {
+    let body = serde_json::json!({ "name": name });
+    let response = check(Request::post("/api/v1/areas").json(&body), None).await?;
     read_json(response).await
 }
 

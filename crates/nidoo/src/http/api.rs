@@ -43,8 +43,8 @@ use dashboards::{
     delete_dashboard, get_dashboard, list_dashboards, put_dashboard, reorder_dashboards,
 };
 use entities::{
-    alert_action, alerts, clear_override, command, delete_virtual, entity_picture, ignored,
-    push_status, put_virtual, rename_area, set_areas, set_override, snapshot,
+    alert_action, alerts, clear_override, command, create_area, delete_virtual, entity_picture,
+    ignored, push_status, put_virtual, rename_area, set_areas, set_override, snapshot,
 };
 use flows::{
     delete_flow, edit_flow_labels, flow_labels, flows, flows_config, get_flow, put_flow, run_flow,
@@ -60,7 +60,7 @@ use home::{home_settings, put_home_settings, solar, weather};
 use media::{camera_latest, camera_stream, cameras, media};
 use system::{
     delete_network_watch, list_network_watches, put_network_watch, put_supervisor,
-    put_system_notify, supervisor_view, system_view,
+    put_system_notify, put_update_check, release_view, supervisor_view, system_view,
 };
 
 type HubState = State<Arc<Hub>>;
@@ -91,7 +91,7 @@ fn short_routes() -> Router<Arc<Hub>> {
             patch(set_override).delete(clear_override),
         )
         .route("/entities/{id}/picture", get(entity_picture))
-        .route("/areas", put(set_areas))
+        .route("/areas", put(set_areas).post(create_area))
         .route("/areas/{id}", patch(rename_area))
         .route("/ignored", get(ignored))
         .route("/alerts", get(alerts))
@@ -123,6 +123,7 @@ fn short_routes() -> Router<Arc<Hub>> {
         )
         .route("/system", get(system_view))
         .route("/system/notify", put(put_system_notify))
+        .route("/system/update", get(release_view).put(put_update_check))
         .route("/supervisor", get(supervisor_view).put(put_supervisor))
         .route("/ambiances", get(list_ambiances))
         .route("/ambiances/{id}", put(put_ambiance).delete(delete_ambiance))
@@ -255,6 +256,7 @@ impl From<crate::assist::stt::SttError> for HttpError {
             E::NotFound(_) => StatusCode::NOT_FOUND,
             E::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
             E::Conflict(_) => StatusCode::CONFLICT,
+            E::Forbidden(_) => StatusCode::FORBIDDEN,
             E::Upstream(_) => StatusCode::BAD_GATEWAY,
             E::NoSpace { .. } => StatusCode::INSUFFICIENT_STORAGE,
             E::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
