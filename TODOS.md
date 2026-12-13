@@ -137,7 +137,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 
 ### Web UI
 
-- [ ] **P2** An "offline, reconnecting" banner *(unchecked)*: the connection state shows only in the sidebar badge (`crates/nidoo-web/src/ws.rs:26-76`), hidden in the drawer on a phone. Disable the dashboard cards while offline.
+- [x] **P2** An "offline, reconnecting" banner *(unchecked)*: the connection state shows only in the sidebar badge (`crates/nidoo-web/src/ws.rs:26-76`), hidden in the drawer on a phone. Disable the dashboard cards while offline. Done 2026-12-13: a banner over the screen (`components/connection_banner.rs`, in the shell so a phone sees it) while the link is down or being retaken after it was up; the dashboard widgets grey out and stop taking taps meanwhile.
 - [ ] **P2** Release profile for size: `[profile.release]` only sets `incremental = true` (`Cargo.toml:67`); try `lto`, `opt-level = "s"` and `codegen-units = 1` for the wasm bundle. Measure the bundle first.
 - [ ] **P3** The devices page renders every row *(unchecked)*: add a render cap or windowing for houses with 300+ devices.
 - [x] **P3** A test that the docs list every dashboard widget kind and span (`nidoo_core::dashboard::WidgetKind` against `docs/users/web-ui.md`). Done 2026-12-09: `web-ui.md` has a widget table (kind, sizes) that `nidoo-core/tests/dashboard_docs.rs` checks against `WidgetKind::ALL` and `allowed_spans`; it added the missing media player row.
