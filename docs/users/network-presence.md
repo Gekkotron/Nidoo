@@ -54,6 +54,29 @@ A **When** card on `network_<id>` with the value off fires when the host disconn
 }
 ```
 
+### Alert when a host stays on too long
+
+Add a **for** to the **When** card to fire only once the value has held that long. This flow pushes a reminder when the NAS has been connected for 10 hours without a break, for a NAS you switch on by hand and sometimes forget:
+
+```json
+{
+  "id": "nas_on_too_long", "name": "NAS on for 10 hours", "enabled": true, "mode": "single",
+  "nodes": [
+    { "id": "on_10h", "type": "trigger.state", "params": { "entity": "network_nas", "to": true, "for": "10h" } },
+    { "id": "alert", "type": "notify", "params": {
+        "title": "NAS on for 10 hours", "body": "Remember to switch it off.",
+        "channel": "system", "severity": "warning", "entity_id": "network_nas", "id": "nas_on_too_long" } }
+  ],
+  "edges": [
+    { "from": "on_10h", "to": "alert" }
+  ]
+}
+```
+
+- The wait starts when the host connects. A disconnect (3 missed pings) cancels it, and the next connection starts a new 10 hours.
+- The fixed notification `id` makes a later alert replace the previous one instead of stacking.
+- A wait in progress is lost when the hub restarts, and only the next connection starts a new one. If the hub restarts while the NAS is on, that day's reminder does not come.
+
 See [Flows](flows.md) for the cards. The same watches are available over REST and MCP; see the [HTTP API](../reference/http-api.md#network-presence) and the [MCP tools](../reference/mcp-tools.md#network-presence).
 
 ## The hub cannot send pings
