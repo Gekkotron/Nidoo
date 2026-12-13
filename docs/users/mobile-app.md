@@ -32,7 +32,7 @@ Give the app a key of its own, limited to the hub, the broker and Frigate, not t
 
 ## The app's own broker login
 
-With the broker that comes with Nidoo, the code carries a login of its own, `nidoo-app`, not the hub's. The broker's ACL lets that login do everything the app needs, but not send alerts to every phone, change the alarm settings the flow labels or the flows, or read the broker's own log. Anyone who reads the code therefore cannot forge an alert, quietly change how the alarm behaves or add a flow that sends commands. The app edits flows through the hub's API. See [Security](security.md#the-broker).
+With the broker that comes with Nidoo, the code carries a login of its own, `nidoo-app`, not the hub's. The broker's ACL lets that login do everything the app needs, but not send alerts to every phone, change the alarm settings, the flow labels or the flows, or read the broker's own log. Anyone who reads the code therefore cannot forge an alert, quietly change how the alarm behaves or add a flow that sends commands. The app edits flows through the hub's API. An install from before this deny gets it at its next `init-bundled` (the `init` service of `docker compose up`), then needs a broker reload (`docker compose kill -s HUP mosquitto`; `tools/update.sh` does it for you). See [Security](security.md#the-broker).
 
 A phone paired before the upgrade that added this login keeps the hub's login until you scan the code again. With your own broker the code carries the hub's login, as before.
 

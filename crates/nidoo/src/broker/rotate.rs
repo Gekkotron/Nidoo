@@ -240,6 +240,7 @@ mod tests {
             logins: Default::default(),
             pending_mqtt_password: pending.map(str::to_owned),
             pending_since: pending.map(|_| 5),
+            app_flows_denied: false,
         };
         bundled::write_bundled(dir.path(), &b).unwrap();
         let passwd = bundled::passwd_path(dir.path());

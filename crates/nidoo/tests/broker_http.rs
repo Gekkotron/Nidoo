@@ -31,6 +31,7 @@ fn bundled() -> Bundled {
         .collect(),
         pending_mqtt_password: None,
         pending_since: None,
+        app_flows_denied: false,
     }
 }
 

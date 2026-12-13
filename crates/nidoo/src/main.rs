@@ -374,6 +374,12 @@ async fn run() -> anyhow::Result<ExitCode> {
                         );
                     }
                 }
+                InitOutcome::AclUpdated => println!(
+                    "denied the phone app's broker login ({}) the flows in {}. Reload \
+                     Mosquitto with `docker compose kill -s HUP mosquitto`",
+                    bundled::APP_MQTT_USER,
+                    data_dir.join("mosquitto/config/acl").display()
+                ),
                 InitOutcome::HubConfigured => {
                     println!("this hub is already set up; no bundled credentials created")
                 }
