@@ -146,6 +146,7 @@ fn the_shipped_acl_has_one_section_per_login() {
             "topic deny nidoo/push/notification/#",
             "topic deny nidoo/alarm/settings",
             "topic deny nidoo/flow_labels",
+            "topic deny nidoo/automation/#",
             "topic deny $SYS/#",
         ]
     );
@@ -218,9 +219,9 @@ fn upgrade_adds_the_app_login_and_keeps_the_rest() {
         assert!(line_matches(line, name, b.login(name).unwrap()), "{name}");
     }
     // No ACL yet and a login of the user's own: it keeps its full access through the
-    // #205 file, and the new logins get their sections.
+    // #205 file, its app section denied the flows, and the new logins get their sections.
     let acl = read(dir, "mosquitto/config/acl");
-    assert!(acl.starts_with(MOSQUITTO_ACL_V1));
+    assert!(acl.starts_with(&with_app_flows_denied(MOSQUITTO_ACL_V1).unwrap()));
     assert_eq!(
         users(&acl),
         ["nidoo-app", "nidoo-z2m", "nidoo-sound", "nidoo-frigate"]
@@ -296,13 +297,88 @@ fn unknown_login_blocks_acl_replacement() {
     .unwrap();
     init_bundled(dir).unwrap();
     let acl = read(dir, "mosquitto/config/acl");
-    assert!(acl.starts_with(MOSQUITTO_ACL_V1));
+    assert!(acl.starts_with(&with_app_flows_denied(MOSQUITTO_ACL_V1).unwrap()));
     assert_eq!(
         users(&acl),
         ["nidoo-app", "nidoo-z2m", "nidoo-sound", "nidoo-frigate"]
     );
     assert!(acl.ends_with('\n'));
     assert!(read(dir, "mosquitto/config/passwd").contains("\nheater:$7$101$abc$def\n"));
+}
+
+/// A bundled install with every login and the ACL shipped before the app's flows deny.
+fn install_before_flows_deny(dir: &Path) -> String {
+    assert_eq!(init_bundled(dir).unwrap(), InitOutcome::Created);
+    let mut b = load(dir).unwrap();
+    b.app_flows_denied = false;
+    write_bundled(dir, &b).unwrap();
+    // The app's section comes first: its line is the first one.
+    let old = MOSQUITTO_ACL.replacen(&format!("{APP_FLOWS_DENY}\n"), "", 1);
+    assert_eq!(old.matches(APP_FLOWS_DENY).count(), 2);
+    std::fs::write(dir.join("mosquitto/config/acl"), &old).unwrap();
+    old
+}
+
+#[test]
+fn upgrade_denies_the_app_the_flows_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    install_before_flows_deny(dir);
+    assert_eq!(init_bundled(dir).unwrap(), InitOutcome::AclUpdated);
+    assert_eq!(read(dir, "mosquitto/config/acl"), MOSQUITTO_ACL);
+    assert!(load(dir).unwrap().app_flows_denied);
+    assert_eq!(init_bundled(dir).unwrap(), InitOutcome::Kept);
+    // A user who takes the line out again keeps it out.
+    let mine = MOSQUITTO_ACL.replacen(&format!("{APP_FLOWS_DENY}\n"), "", 1);
+    std::fs::write(dir.join("mosquitto/config/acl"), &mine).unwrap();
+    assert_eq!(init_bundled(dir).unwrap(), InitOutcome::Kept);
+    assert_eq!(read(dir, "mosquitto/config/acl"), mine);
+}
+
+#[test]
+fn upgrade_with_the_deny_already_there_only_marks_it_done() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    install_before_flows_deny(dir);
+    std::fs::write(dir.join("mosquitto/config/acl"), MOSQUITTO_ACL).unwrap();
+    assert_eq!(init_bundled(dir).unwrap(), InitOutcome::Kept);
+    assert_eq!(read(dir, "mosquitto/config/acl"), MOSQUITTO_ACL);
+    assert!(load(dir).unwrap().app_flows_denied);
+}
+
+#[test]
+fn flows_deny_goes_into_the_app_section_only() {
+    // No flow-label deny: after the section's last topic line, before the next user.
+    assert_eq!(
+        with_app_flows_denied(
+            "user nidoo\ntopic readwrite #\n\nuser nidoo-app\n# mine\ntopic readwrite #\ntopic deny a\n\nuser x\ntopic readwrite b"
+        )
+        .unwrap(),
+        format!(
+            "user nidoo\ntopic readwrite #\n\nuser nidoo-app\n# mine\ntopic readwrite #\ntopic deny a\n{APP_FLOWS_DENY}\n\nuser x\ntopic readwrite b"
+        )
+    );
+    // The last line, without a newline.
+    assert_eq!(
+        with_app_flows_denied("user nidoo-app\ntopic readwrite #").unwrap(),
+        format!("user nidoo-app\ntopic readwrite #\n{APP_FLOWS_DENY}\n")
+    );
+    // No topic line: right after the user line.
+    assert_eq!(
+        with_app_flows_denied("user nidoo-app\n").unwrap(),
+        format!("user nidoo-app\n{APP_FLOWS_DENY}\n")
+    );
+    // No app section, a commented one, or the line already there (spaced differently).
+    assert!(with_app_flows_denied("user nidoo\ntopic readwrite #\n").is_none());
+    assert!(with_app_flows_denied("# user nidoo-app\ntopic readwrite #\n").is_none());
+    assert!(with_app_flows_denied("user nidoo-app\n  topic  deny nidoo/automation/#\n").is_none());
+    // Another login's deny does not count for the app.
+    assert!(
+        with_app_flows_denied(&format!(
+            "user nidoo-z2m\n{APP_FLOWS_DENY}\nuser nidoo-app\n"
+        ))
+        .is_some()
+    );
 }
 
 #[test]

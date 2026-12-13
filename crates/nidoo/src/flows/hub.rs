@@ -55,6 +55,10 @@ impl Hub {
                 }
                 true
             }
+            StoreApplied::Rejected => {
+                tracing::warn!(flow = id, "flow refused: the store is full");
+                false
+            }
             StoreApplied::Unchanged | StoreApplied::NotFound => false,
         }
     }
@@ -837,6 +841,9 @@ impl Hub {
             .flow(&flow.id)
             .is_some_and(|view| view.definition.enabled);
         let payload = flow.encode();
+        self.flow_store()
+            .check_limits(&flow.id, payload.len())
+            .map_err(HubError::InvalidFlow)?;
         self.publish(Publish {
             topic: self.flow_topic(&flow.id),
             payload: payload.clone(),

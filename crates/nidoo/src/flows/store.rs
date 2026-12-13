@@ -5,6 +5,12 @@ use std::collections::{BTreeMap, VecDeque};
 use nidoo_api::{FlowView, RunStatus, RunView, StepOutcome, StepView, TriggerInfo};
 use nidoo_core::flow::{Flow, validate};
 
+/// The largest flow payload the store decodes. A real flow is a few KiB; a bigger payload is kept
+/// as an invalid entry without being parsed or copied.
+pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024;
+/// The most flows the store holds. A new id beyond it is refused; known ids can still change.
+pub const MAX_FLOWS: usize = 500;
+
 /// What `apply` did, so the caller knows whether to republish and re-arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreApplied {
@@ -16,6 +22,8 @@ pub enum StoreApplied {
     Removed,
     /// An empty payload for an id the store never held.
     NotFound,
+    /// A new id while the store already holds `MAX_FLOWS` flows; nothing was stored.
+    Rejected,
 }
 
 /// A retained payload, decoded: either a runnable flow or the reason it is not.
@@ -72,6 +80,28 @@ impl FlowStore {
                 None => StoreApplied::NotFound,
             };
         }
+        if !self.entries.contains_key(id) && self.entries.len() >= MAX_FLOWS {
+            return StoreApplied::Rejected;
+        }
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            // Never parsed or copied: only the reason is kept, so a repeat is `Unchanged`.
+            let reason = Self::too_large(payload.len());
+            self.last_payload.remove(id);
+            if matches!(self.entries.get(id), Some(Entry::Invalid { reason: r, .. }) if *r == reason)
+            {
+                return StoreApplied::Unchanged;
+            }
+            self.entries.insert(
+                id.to_owned(),
+                Entry::Invalid {
+                    reason,
+                    name: None,
+                    area: None,
+                    labels: Vec::new(),
+                },
+            );
+            return StoreApplied::Changed;
+        }
         if self
             .last_payload
             .get(id)
@@ -83,6 +113,22 @@ impl FlowStore {
         self.entries
             .insert(id.to_owned(), Self::decode(id, payload));
         StoreApplied::Changed
+    }
+
+    fn too_large(len: usize) -> String {
+        format!("payload too large: {len} bytes, the limit is {MAX_PAYLOAD_BYTES}")
+    }
+
+    /// Whether a write of `len` bytes for `id` would be kept, so a local save can fail before it
+    /// publishes anything. The error is the reason to show.
+    pub fn check_limits(&self, id: &str, len: usize) -> Result<(), String> {
+        if len > MAX_PAYLOAD_BYTES {
+            return Err(Self::too_large(len));
+        }
+        if !self.entries.contains_key(id) && self.entries.len() >= MAX_FLOWS {
+            return Err(format!("the limit of {MAX_FLOWS} flows is reached"));
+        }
+        Ok(())
     }
 
     /// `Flow::decode` requires `id`, but a flow published without one means "the topic's id".

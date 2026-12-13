@@ -39,6 +39,10 @@ pub struct Bundled {
     /// When that change started (unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_since: Option<i64>,
+    /// Whether the ACL has had its `nidoo-app` section denied the flows prefix: done once by
+    /// `init-bundled`, so a deny the user removes afterwards stays removed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub app_flows_denied: bool,
 }
 
 impl Bundled {
@@ -75,6 +79,7 @@ impl fmt::Debug for Bundled {
                 &self.pending_mqtt_password.as_ref().map(|_| "***"),
             )
             .field("pending_since", &self.pending_since)
+            .field("app_flows_denied", &self.app_flows_denied)
             .finish()
     }
 }
@@ -96,6 +101,9 @@ const MOSQUITTO_ACL_V1: &str = include_str!("../../assets/mosquitto.acl.v1");
 const ACL_FILE_LINE: &str = "acl_file /mosquitto/config/acl";
 /// The line an upgrade appends to a `mosquitto.conf` that does not log to `$SYS/broker/log`.
 const LOG_TOPIC_LINE: &str = "log_dest topic";
+/// The rule an upgrade adds to an existing `nidoo-app` section: the app edits flows through the
+/// hub's API, so whoever reads the setup QR cannot add a flow that sends commands.
+const APP_FLOWS_DENY: &str = "topic deny nidoo/automation/#";
 /// The phone app's broker user; `mosquitto.acl` names it.
 pub const APP_MQTT_USER: &str = "nidoo-app";
 /// The other clients' broker users, each with its own section in `mosquitto.acl`.
@@ -117,6 +125,8 @@ pub enum InitOutcome {
     LoginsAdded {
         app: bool,
     },
+    /// Every login was there, but the ACL's `nidoo-app` section got [`APP_FLOWS_DENY`].
+    AclUpdated,
     HubConfigured,
     DatabaseWithoutCredentials,
 }
@@ -152,14 +162,22 @@ pub fn random_secret() -> String {
 
 /// Creates the bundled broker and database credentials unless they, or a hub that does not
 /// use them, already exist; adds the missing logins and their ACL sections to an install from
-/// before them. `bundled.json` is written last: a run that stops earlier leaves it as it was,
-/// so the next run starts over.
+/// before them, and denies the app's login the flows once (see [`deny_app_flows`]).
+/// `bundled.json` is written last: a run that stops earlier leaves it as it was, so the next
+/// run starts over.
 pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
     if dir.join(BUNDLED_FILE).exists() {
-        return match load(dir) {
-            Some(b) => add_missing_logins(dir, b),
-            None => Ok(InitOutcome::Kept),
+        let Some(mut b) = load(dir) else {
+            return Ok(InitOutcome::Kept);
         };
+        // After the logins: their upgrade swaps an unchanged #205 ACL for the shipped one,
+        // which already has the deny; this one would make it differ.
+        let outcome = add_missing_logins(dir, &mut b)?;
+        let acl_updated = deny_app_flows(dir, &mut b)?;
+        return Ok(match outcome {
+            InitOutcome::Kept if acl_updated => InitOutcome::AclUpdated,
+            outcome => outcome,
+        });
     }
     if dir.join(HUB_FILE).exists() {
         return Ok(InitOutcome::HubConfigured);
@@ -185,6 +203,7 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
         logins,
         pending_mqtt_password: None,
         pending_since: None,
+        app_flows_denied: true,
     };
     for line in [
         password_line(&bundled.mqtt_user, &bundled.mqtt_password)?,
@@ -222,7 +241,7 @@ pub fn init_bundled(dir: &Path) -> anyhow::Result<InitOutcome> {
 /// other line kept, a stale line of an added login replaced), their sections to the ACL, and
 /// `acl_file` and `log_dest topic` lines to a `mosquitto.conf` that lacks them. An install with
 /// every login is left as it is.
-fn add_missing_logins(dir: &Path, mut bundled: Bundled) -> anyhow::Result<InitOutcome> {
+fn add_missing_logins(dir: &Path, bundled: &mut Bundled) -> anyhow::Result<InitOutcome> {
     let mut added: Vec<(&str, String)> = Vec::new();
     let app = bundled.app_login().is_none();
     if app {
@@ -275,8 +294,77 @@ fn add_missing_logins(dir: &Path, mut bundled: Bundled) -> anyhow::Result<InitOu
     write_private_atomic_as_dir_owner(&passwd_path, passwd.as_bytes())
         .context("writing the broker password file")?;
     add_conf_lines(&config)?;
-    write_bundled(dir, &bundled)?;
+    write_bundled(dir, bundled)?;
     Ok(InitOutcome::LoginsAdded { app })
+}
+
+/// Adds [`APP_FLOWS_DENY`] to the ACL's `nidoo-app` section, once per install: the ACL from
+/// before it (every bundled install since the app login) lets the setup QR's login write
+/// flows. `bundled.json` remembers it is done, so a user who removes the line keeps it
+/// removed. `true` when the ACL changed; the broker sees it at its next start or SIGHUP.
+fn deny_app_flows(dir: &Path, bundled: &mut Bundled) -> anyhow::Result<bool> {
+    if bundled.app_flows_denied {
+        return Ok(false);
+    }
+    let path = dir.join("mosquitto/config/acl");
+    let updated = match std::fs::read_to_string(&path) {
+        Ok(text) => match with_app_flows_denied(&text) {
+            Some(text) => {
+                write_private_atomic_as_dir_owner(&path, text.as_bytes())
+                    .context("writing the broker ACL")?;
+                true
+            }
+            None => false,
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e).context("reading the broker ACL"),
+    };
+    bundled.app_flows_denied = true;
+    write_bundled(dir, bundled)?;
+    Ok(updated)
+}
+
+/// `acl` with [`APP_FLOWS_DENY`] in its `nidoo-app` section: after its flow-label deny, where
+/// the shipped file has it, else after its last `topic` line, else after the `user` line.
+/// `None` when there is no such section or it already has the line.
+fn with_app_flows_denied(acl: &str) -> Option<String> {
+    let lines: Vec<&str> = acl.split_inclusive('\n').collect();
+    fn words(l: &str) -> Vec<&str> {
+        l.split_whitespace().collect()
+    }
+    let start = lines
+        .iter()
+        .position(|l| words(l).get(..2) == Some(&["user", APP_MQTT_USER][..]))?;
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| words(l).first() == Some(&"user"))
+        .map_or(lines.len(), |i| start + 1 + i);
+    let section = &lines[start..end];
+    let deny = words(APP_FLOWS_DENY);
+    if section.iter().any(|l| words(l) == deny) {
+        return None;
+    }
+    let after = section
+        .iter()
+        .position(|l| words(l) == ["topic", "deny", "nidoo/flow_labels"])
+        .or_else(|| {
+            section
+                .iter()
+                .rposition(|l| words(l).first() == Some(&"topic"))
+        })
+        .unwrap_or(0);
+    let mut out = String::with_capacity(acl.len() + APP_FLOWS_DENY.len() + 2);
+    for (i, line) in lines.iter().enumerate() {
+        out.push_str(line);
+        if i == start + after {
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(APP_FLOWS_DENY);
+            out.push('\n');
+        }
+    }
+    Some(out)
 }
 
 /// The ACL after an upgrade that added `names`. A missing file counts as the #205 one, which

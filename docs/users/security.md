@@ -54,14 +54,14 @@ The broker that comes with Nidoo refuses anonymous clients, and each client has 
 | Login | Client | May write |
 | --- | --- | --- |
 | `nidoo` | the hub | everything, and it reads the broker's own log (`$SYS/#`) |
-| `nidoo-app` | the phone app, through the setup QR (see [Mobile app](mobile-app.md#the-apps-own-broker-login)) | everything but alerts (`nidoo/push/notification/#`), the alarm settings, the flow label catalog and `$SYS/#` |
+| `nidoo-app` | the phone app, through the setup QR (see [Mobile app](mobile-app.md#the-apps-own-broker-login)) | everything but alerts (`nidoo/push/notification/#`), the alarm settings, the flow label catalog, the flows (`nidoo/automation/#`) and `$SYS/#` |
 | `nidoo-z2m` | Zigbee2MQTT | `zigbee2mqtt/#` and its discovery (topics ending in `/config` under `nidoo/`) |
 | `nidoo-sound` | nidoo-sound | `nidoo-sound/#` and the discovery of its speakers, under `nidoo/` or `homeassistant/` |
 | `nidoo-frigate` | Frigate | `frigate/#` |
 
 `nidoo-z2m` and `nidoo-sound` can neither write nor read the hub's own trees under `nidoo/`: alerts and push tokens (`nidoo/push/#`), flows (`nidoo/automation/#`), the alarm (`nidoo/alarm/#` and its discovery), the climate engine's documents (`nidoo/climate/house` and `nidoo/climate/zone/#`, not the discovery of a thermostat, which is under `nidoo/climate/` too), the flow labels, virtual entities, groups, network presence and solar documents. A leaked Zigbee2MQTT or sound login therefore cannot push a fake alert, register a phone, add a flow or disarm the alarm. Their discovery shares the `nidoo/` prefix with the hub's, so they can still publish discovery for a device of their own choosing.
 
-A login is only as private as the client that holds it. The setup QR carries `nidoo-app`, so whoever reads it can still add or change flows, send push replies, register a push token and send `DISARM` on the alarm panel's topic (the app's buttons need these). These have their own items on the backlog.
+A login is only as private as the client that holds it. The setup QR carries `nidoo-app`, so whoever reads it can still send push replies, register a push token and send `DISARM` on the alarm panel's topic (the app's buttons need these). These have their own items on the backlog.
 
 ### Moving the clients off the hub's login
 
@@ -73,7 +73,7 @@ An install from before these logins keeps working as it was: `init-bundled` adds
 
 ### The ACL file
 
-`init-bundled` writes `data/mosquitto/config/acl` once and never overwrites a file you edited. On an upgrade it replaces only the ACL it shipped before these logins (the one that gave every login full access), and only when `passwd` holds no login of your own that relied on that. Otherwise it appends a section for each new login and leaves the rest of the file as it was; under the old `pattern readwrite #` line the new logins still get full access, so remove that line once every client has its own section. If you changed the discovery, push, alarm, climate or flow prefixes in the advanced settings, edit the ACL to match, then reload the broker with `docker compose kill -s HUP mosquitto`; `tools/update.sh` does that reload for you. With your own broker, nothing changes: the file is a sample you can copy from `crates/nidoo/assets/mosquitto.acl`. With the [ACL watchdog](watchdogs.md#broker-acl) on, each denial becomes an alert.
+`init-bundled` writes `data/mosquitto/config/acl` once and never overwrites a file you edited. On an upgrade it replaces only the ACL it shipped before these logins (the one that gave every login full access), and only when `passwd` holds no login of your own that relied on that. Otherwise it appends a section for each new login and leaves the rest of the file as it was; under the old `pattern readwrite #` line the new logins still get full access, so remove that line once every client has its own section. The ACLs shipped before the flows deny let `nidoo-app` write the flows: on the first upgrade past it, `init-bundled` adds `topic deny nidoo/automation/#` to the `nidoo-app` section of the file you have, whatever else you changed in it, and only once, so a line you take out again stays out. That deny names the default flow prefix. If you changed the discovery, push, alarm, climate or flow prefixes in the advanced settings, edit the ACL to match, then reload the broker with `docker compose kill -s HUP mosquitto`; `tools/update.sh` does that reload for you. With your own broker, nothing changes: the file is a sample you can copy from `crates/nidoo/assets/mosquitto.acl`. With the [ACL watchdog](watchdogs.md#broker-acl) on, each denial becomes an alert.
 
 The hub bounds the damage on the push topics in any case: it registers at most 32 installs and rate-limits alerts per source (see [Push notifications](push-notifications.md#limits)).
 
