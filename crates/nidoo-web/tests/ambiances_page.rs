@@ -132,6 +132,18 @@ async fn settle() {
     tick().await;
 }
 
+/// Waits until the stub has seen `n` requests (up to ~4 s), then lets the handlers finish.
+/// A fixed `settle()` raced the click handler's write-through on a loaded runner.
+async fn wait_requests(stub: &FetchStub, n: usize) {
+    for _ in 0..80 {
+        if stub.requests().len() >= n {
+            break;
+        }
+        gloo_timers::future::TimeoutFuture::new(50).await;
+    }
+    settle().await;
+}
+
 /// Waits until `selector` matches at least `n` elements, then lets the handlers attach.
 async fn wait_for(host: &web_sys::Element, selector: &str, n: usize) {
     for _ in 0..80 {
@@ -283,7 +295,7 @@ async fn pin_and_move_write_through_put() {
         .unwrap()
         .unchecked_into::<web_sys::HtmlElement>()
         .click();
-    settle().await;
+    wait_requests(&stub, 1).await;
     let puts = stub.requests();
     assert_eq!(puts.len(), 1);
     assert_eq!(puts[0].method, "PUT");
@@ -296,7 +308,7 @@ async fn pin_and_move_write_through_put() {
         .unwrap()
         .unchecked_into::<web_sys::HtmlElement>()
         .click();
-    settle().await;
+    wait_requests(&stub, 3).await;
     let puts = stub.requests();
     assert_eq!(puts.len(), 3, "{puts:?}");
     let body = |id: &str| {

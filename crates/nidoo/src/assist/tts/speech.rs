@@ -201,6 +201,28 @@ impl Clips {
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn a_clip_expires_after_its_ttl() {
+        let clips = Clips::default();
+        let (id, _) = clips.create(16_000);
+        assert!(clips.get(&id).is_some());
+        tokio::time::advance(Duration::from_secs(CLIP_TTL_S - 1)).await;
+        assert!(clips.get(&id).is_some(), "still alive just before the ttl");
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert!(clips.get(&id).is_none(), "gone after the ttl");
+        assert!(clips.get("nope").is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn creating_a_clip_drops_expired_ones() {
+        let clips = Clips::default();
+        let (old, _) = clips.create(16_000);
+        tokio::time::advance(Duration::from_secs(CLIP_TTL_S + 1)).await;
+        let (fresh, _) = clips.create(16_000);
+        assert!(clips.get(&old).is_none());
+        assert!(clips.get(&fresh).is_some());
+    }
+
     #[test]
     fn a_clip_keeps_its_rate() {
         let clips = Clips::default();
