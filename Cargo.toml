@@ -66,3 +66,17 @@ opt-level = 1
 # much faster `cargo build --release` after small edits.
 [profile.release]
 incremental = true
+
+# The wasm bundle for the web UI: `trunk build --release` selects it through
+# `data-cargo-profile-release` in `crates/nidoo-web/index.html`; dev builds (`trunk serve`,
+# plain `trunk build`) keep the fast dev profile.
+# Fat LTO, one codegen unit and size-first optimisation cut the wasm from 19.8 MB to
+# 13.6 MB (brotli 4.1 MB to 3.1 MB). It lives apart from `release` so the native hub keeps
+# its fast incremental release builds. Panics stay unwinding: the web UI's error handling
+# relies on them.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+incremental = false
