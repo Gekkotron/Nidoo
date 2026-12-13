@@ -57,7 +57,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # build for wasm32-unknown-unknown.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    cargo chef cook --release --target wasm32-unknown-unknown -p nidoo-web --recipe-path recipe.json
+    cargo chef cook --profile wasm-release --target wasm32-unknown-unknown -p nidoo-web --recipe-path recipe.json
 
 # brotli for the web assets' pre-compressed copies (crates/nidoo-web/compress.sh). Its own
 # layer after the cooked deps, so adding it did not invalidate them.
