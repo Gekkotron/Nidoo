@@ -188,17 +188,14 @@ async fn a_second_fetch_gets_the_whole_clip() {
     assert_eq!(&second[4..8], &(36u32 + 9_600).to_le_bytes());
 }
 
+/// Expiry itself is covered without I/O by `Clips` unit tests in `speech.rs`: a paused clock
+/// over real sockets auto-advances while the request is in flight and expires the clip early.
 #[tokio::test]
-async fn expired_or_unknown_is_404() {
+async fn unknown_is_404() {
     let r = ready_rig().await;
-    tokio::time::pause();
     let (_, t) = r.post_speech(json!({"text": "un"})).await;
     let url = t["url"].as_str().unwrap().to_owned();
     assert_eq!(r.get_url(&url).await.status(), StatusCode::OK);
-    tokio::time::advance(Duration::from_secs(61)).await;
-    let (s, _) = r.post_speech(json!({"text": "deux"})).await;
-    assert_eq!(s, StatusCode::CREATED);
-    assert_eq!(r.get_url(&url).await.status(), StatusCode::NOT_FOUND);
     assert_eq!(
         r.get_url("/api/v1/assist/speech/nope.wav").await.status(),
         StatusCode::NOT_FOUND

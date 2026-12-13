@@ -307,9 +307,16 @@ async fn missed_ticks_fire_once() {
 
 #[tokio::test(start_paused = true)]
 async fn link_back_catches_up_skipped_tick() {
+    // One tick an hour, 3 minutes ahead of the real clock: it always lands inside the offline
+    // gap below, never in the first seconds. A `*/5` schedule collided with its own boundary
+    // whenever the test started within 10 s of one.
+    let cron = format!(
+        "{} * * * *",
+        (Utc::now() + chrono::Duration::minutes(3)).minute()
+    );
     let retained = vec![flow_retained(
         "often",
-        flow_doc("often", schedule_trigger("at", "*/5 * * * *", Some(60))),
+        flow_doc("often", schedule_trigger("at", &cron, Some(60))),
     )];
     let (hub, _log) = boot(&retained);
     settle().await;
