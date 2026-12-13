@@ -20,6 +20,10 @@ Every entity sheet has a **View history →** link to `/history/<id>`, a full-sc
 
 Under the range chips, a row of value chips lists everything the entity reports: a vacuum's Activité, Batterie and Vitesse d'aspiration, a light's brightness and colour temperature, a thermostat's target, fan mode and action. Tap a chip to show or hide that value on the one chart; the choice is kept in the URL as `?show=`. At most one number and one word are shown at a time, so a new pick of the same kind replaces the old one. A vacuum opens on Activité and Batterie. A number draws a line you can hover. A word draws shaded periods behind the line, one colour per value: the value held longest (a vacuum's "À la base") stays unshaded and the others (Nettoyage, Retour…) stand out, even a few seconds long. A legend under the chart names each value, and hovering shows the time, the number and the word in force. A word picked alone fills the chart with its periods. An entity with a single value shows no chips. The values read the states already recorded, so they cover the past too.
 
+### Export to CSV
+
+Under the chart of an entity's history page, **Export CSV** downloads what the chart draws as a file: one row per point (`time`, `unix`, `mean`, `min`, `max`) for a line, or one row per hour, day or month (`time`, `unix`, `kwh`) for energy bars. The same button sits under the grid day chart of the Energy tab, with one row per half hour (`time`, `unix`, `off_peak_kwh`, `peak_kwh`, `export_kwh`). `time` is house time (Europe/Paris) in ISO 8601, `unix` the same instant in seconds. The file is comma separated UTF-8; in a French spreadsheet, import it with the comma as separator. The export is built in the browser from the data already on screen, so it covers exactly the period shown.
+
 ### Compare several sensors
 
 **History** (`/history`) draws up to 8 entities on one time axis, so you can see how they move together. Open it from **History** in the sidebar, under Home after Energy, or from **Compare with other sensors** on an entity's history page. That opens it with the entity already picked and the same period.

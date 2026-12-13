@@ -443,10 +443,33 @@ pub fn HistoryChart(
                             today=today.get() />
                     }
                 });
-                view! { {row} {body} {summary} }
+                let export = (on_show.is_some() && entity_plot)
+                    .then(|| export_button(entity_id.get_untracked(), &win, now_s, &state.get()));
+                view! { {row} {body} {summary} {export} }
             }}
         </div>
     }
+}
+
+/// The "Export CSV" button for what the chart draws, if it draws data.
+fn export_button(
+    entity: String,
+    win: &ChartWindow,
+    now_s: i64,
+    state: &State,
+) -> Option<impl IntoView + use<>> {
+    use crate::components::csv_button::CsvButton;
+    let per = window_per(win, Flavor::Counter).unwrap_or(DailyPer::Day);
+    let build: Callback<(), String> = match state.clone() {
+        State::Series(s) => Callback::new(move |()| crate::csv::series_csv(&s)),
+        State::Bars(d) => Callback::new(move |()| crate::csv::daily_csv(&d, per)),
+        _ => return None,
+    };
+    let tag = match win {
+        ChartWindow::Dates { shown, .. } => format!("{}-{}", shown.from, shown.to),
+        ChartWindow::Preset(r) => format!("{r:?}-{}", crate::csv::day_of(now_s)),
+    };
+    Some(view! { <CsvButton name=crate::csv::file_name(&entity, &tag) make=build /> })
 }
 
 /// The kind a field's series is worded with: a plain continuous number, whatever the entity. A

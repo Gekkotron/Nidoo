@@ -11,6 +11,7 @@ pub mod climate;
 pub mod command_form;
 pub mod commands;
 pub mod components;
+pub mod csv;
 pub mod dashboards;
 pub mod energy;
 pub mod energy_circles;

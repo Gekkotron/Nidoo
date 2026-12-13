@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::history::HistoryApiError;
+use crate::components::csv_button::CsvButton;
 use crate::components::now::Now;
 use crate::energy_day::{
     GridDay, aria_summary, day_label, has_data, scale, shift_day, shown_day, tick_hours, tooltip,
@@ -295,6 +296,8 @@ pub fn GridDayCard() -> impl IntoView {
             };
             let tariffs = d.tariffs;
             let has_export = d.has_export;
+            let file = crate::csv::file_name("grid", &d.date);
+            let day_csv = d.clone();
             view! {
                 <div class="energy-day__totals">
                     <div>
@@ -332,6 +335,10 @@ pub fn GridDayCard() -> impl IntoView {
                         <li><span class="energy-day__key energy-day__key--export"></span>{word(lang_now, EnergyText::SolarExport)}</li>
                     })}
                 </ul>
+                <CsvButton
+                    name=file
+                    make=Callback::new(move |()| crate::csv::grid_day_csv(&day_csv))
+                />
             }
             .into_any()
         }

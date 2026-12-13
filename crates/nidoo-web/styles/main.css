@@ -7221,6 +7221,11 @@ html:has(.flow-canvas-screen) {
   margin-top: 10px;
 }
 
+.csv-button {
+  margin-top: 8px;
+  align-self: flex-start;
+}
+
 .sheet__history {
   display: inline-flex;
   align-items: center;

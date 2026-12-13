@@ -78,6 +78,8 @@ pub enum HistoryText {
     OverlayMax,
     /// Link from the single-entity page to the overlay page.
     CompareOthers,
+    /// Button that downloads the drawn data as a CSV file.
+    ExportCsv,
 }
 
 pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
@@ -153,6 +155,7 @@ pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
             "Compare with other sensors",
             "Comparer avec d'autres capteurs",
         ),
+        T::ExportCsv => ("Export CSV", "Exporter en CSV"),
     };
     match lang {
         Lang::En => en,
@@ -437,6 +440,7 @@ mod tests {
             HistoryText::OverlayEmpty,
             HistoryText::OverlayMax,
             HistoryText::CompareOthers,
+            HistoryText::ExportCsv,
         ];
         crate::i18n::assert_table(
             ALL,
