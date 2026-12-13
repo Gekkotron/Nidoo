@@ -261,3 +261,66 @@ fn null_or_empty_id_is_filled_from_topic() {
         assert_eq!(store.flows()[0].id, "living");
     }
 }
+
+#[test]
+fn oversized_payload_is_stored_invalid_and_not_kept() {
+    let mut store = FlowStore::new(20);
+    let big = vec![b' '; MAX_PAYLOAD_BYTES + 1];
+    assert_eq!(store.apply("big", &big), StoreApplied::Changed);
+    let view = &store.views()[0];
+    assert!(view.invalid.as_deref().unwrap().contains("too large"));
+    // Not decoded, and not copied for the unchanged check.
+    assert!(!store.last_payload.contains_key("big"));
+    // The same oversized payload again is not a change.
+    assert_eq!(store.apply("big", &big), StoreApplied::Unchanged);
+    // A payload at the limit is decoded as usual.
+    let ok = vec![b' '; MAX_PAYLOAD_BYTES];
+    assert_eq!(store.apply("ok", &ok), StoreApplied::Changed);
+    assert!(!store.views().iter().any(|v| {
+        v.definition.id == "ok"
+            && v.invalid
+                .as_deref()
+                .is_some_and(|r| r.contains("too large"))
+    }));
+}
+
+#[test]
+fn oversized_edit_replaces_a_valid_flow_with_an_invalid_one() {
+    let mut store = store_with_flow();
+    let big = vec![b'x'; MAX_PAYLOAD_BYTES + 1];
+    assert_eq!(store.apply("living", &big), StoreApplied::Changed);
+    assert!(store.get("living").unwrap().invalid.is_some());
+}
+
+#[test]
+fn flows_beyond_the_cap_are_rejected_but_known_ids_still_work() {
+    let mut store = FlowStore::new(1);
+    for n in 0..MAX_FLOWS {
+        assert_eq!(store.apply(&format!("f{n}"), b"{"), StoreApplied::Changed);
+    }
+    assert_eq!(store.apply("one-too-many", b"{"), StoreApplied::Rejected);
+    assert!(!store.exists("one-too-many"));
+    // An existing id can still be replaced or removed, which frees a slot.
+    assert_eq!(store.apply("f0", b"[]"), StoreApplied::Changed);
+    assert_eq!(store.apply("f1", b""), StoreApplied::Removed);
+    assert_eq!(store.apply("one-too-many", b"{"), StoreApplied::Changed);
+    // Removing an unknown id is not a rejection.
+    assert_eq!(store.apply("nope", b""), StoreApplied::NotFound);
+}
+
+#[test]
+fn check_limits_names_the_problem_before_anything_is_published() {
+    let mut store = FlowStore::new(1);
+    assert!(store.check_limits("a", 10).is_ok());
+    assert!(
+        store
+            .check_limits("a", MAX_PAYLOAD_BYTES + 1)
+            .unwrap_err()
+            .contains("too large")
+    );
+    for n in 0..MAX_FLOWS {
+        store.apply(&format!("f{n}"), b"{");
+    }
+    assert!(store.check_limits("new", 10).unwrap_err().contains("limit"));
+    assert!(store.check_limits("f3", 10).is_ok());
+}

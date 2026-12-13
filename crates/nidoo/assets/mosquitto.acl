@@ -16,12 +16,14 @@ topic read $SYS/#
 
 user nidoo-app
 # The phone app's login, which travels in the setup QR: whoever reads the QR
-# cannot send alerts to every phone, change the alarm settings or the flow
-# labels, or read the broker's own log.
+# cannot send alerts to every phone, change the alarm settings, the flow labels
+# or the flows themselves (the app edits flows through the hub's API), or read
+# the broker's own log.
 topic readwrite #
 topic deny nidoo/push/notification/#
 topic deny nidoo/alarm/settings
 topic deny nidoo/flow_labels
+topic deny nidoo/automation/#
 topic deny $SYS/#
 
 user nidoo-z2m

@@ -54,14 +54,14 @@ The broker that comes with Nidoo refuses anonymous clients, and each client has 
 | Login | Client | May write |
 | --- | --- | --- |
 | `nidoo` | the hub | everything, and it reads the broker's own log (`$SYS/#`) |
-| `nidoo-app` | the phone app, through the setup QR (see [Mobile app](mobile-app.md#the-apps-own-broker-login)) | everything but alerts (`nidoo/push/notification/#`), the alarm settings, the flow label catalog and `$SYS/#` |
+| `nidoo-app` | the phone app, through the setup QR (see [Mobile app](mobile-app.md#the-apps-own-broker-login)) | everything but alerts (`nidoo/push/notification/#`), the alarm settings, the flow label catalog, the flows (`nidoo/automation/#`) and `$SYS/#` |
 | `nidoo-z2m` | Zigbee2MQTT | `zigbee2mqtt/#` and its discovery (topics ending in `/config` under `nidoo/`) |
 | `nidoo-sound` | nidoo-sound | `nidoo-sound/#` and the discovery of its speakers, under `nidoo/` or `homeassistant/` |
 | `nidoo-frigate` | Frigate | `frigate/#` |
 
 `nidoo-z2m` and `nidoo-sound` can neither write nor read the hub's own trees under `nidoo/`: alerts and push tokens (`nidoo/push/#`), flows (`nidoo/automation/#`), the alarm (`nidoo/alarm/#` and its discovery), the climate engine's documents (`nidoo/climate/house` and `nidoo/climate/zone/#`, not the discovery of a thermostat, which is under `nidoo/climate/` too), the flow labels, virtual entities, groups, network presence and solar documents. A leaked Zigbee2MQTT or sound login therefore cannot push a fake alert, register a phone, add a flow or disarm the alarm. Their discovery shares the `nidoo/` prefix with the hub's, so they can still publish discovery for a device of their own choosing.
 
-A login is only as private as the client that holds it. The setup QR carries `nidoo-app`, so whoever reads it can still add or change flows, send push replies, register a push token and send `DISARM` on the alarm panel's topic (the app's buttons need these). These have their own items on the backlog.
+A login is only as private as the client that holds it. The setup QR carries `nidoo-app`, so whoever reads it can still send push replies, register a push token and send `DISARM` on the alarm panel's topic (the app's buttons need these). These have their own items on the backlog.
 
 ### Moving the clients off the hub's login
 

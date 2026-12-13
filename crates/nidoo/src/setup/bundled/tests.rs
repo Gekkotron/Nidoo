@@ -146,6 +146,7 @@ fn the_shipped_acl_has_one_section_per_login() {
             "topic deny nidoo/push/notification/#",
             "topic deny nidoo/alarm/settings",
             "topic deny nidoo/flow_labels",
+            "topic deny nidoo/automation/#",
             "topic deny $SYS/#",
         ]
     );
