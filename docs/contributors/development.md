@@ -28,6 +28,10 @@ cargo deny --manifest-path satellite/mac/Cargo.toml --config deny.toml check adv
 
 A new advisory fails it on every pull request, whatever the pull request changed. Fix it with `cargo update -p <crate>` (in `satellite/mac` too when that lock file has the crate). When no update fixes it, add it to `ignore` in [`deny.toml`](https://github.com/Gekkotron/Nidoo/blob/main/deny.toml) with the reason it is safe to keep.
 
+### Dependency updates
+
+[Dependabot](https://github.com/Gekkotron/Nidoo/blob/main/.github/dependabot.yml) opens a pull request every week for each of: the hub workspace and `satellite/mac` (Cargo), the GitHub Actions in `.github/workflows`, and `website/` (npm). Minor and patch bumps arrive grouped in one pull request per ecosystem; a major bump gets its own. Each goes through the normal CI, including the advisory check above. `tools/ci/dependabot-check.sh` fails CI when a new `Cargo.lock` or `package-lock.json` has no entry in that file, so add one when you add a workspace or package.
+
 The `wasm32-unknown-unknown` target comes with [`rust-toolchain.toml`](https://github.com/Gekkotron/Nidoo/blob/main/rust-toolchain.toml) (stable channel). `nidoo-core` and `nidoo-api` must keep building for it, because the web UI shares them.
 
 The tests run against recorded broker messages under `crates/nidoo-core/tests/fixtures` and never need a broker.

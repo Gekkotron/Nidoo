@@ -151,5 +151,6 @@ jobs:
       - run: shellcheck tools/*.sh tools/ci/*.sh tools/tests/*.sh
       - run: tools/ci/brand-check.sh
       - run: tools/ci/stack-check.sh
+      - run: tools/ci/dependabot-check.sh
       - if: always()
         run: sccache --show-stats
