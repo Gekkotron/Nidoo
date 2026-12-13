@@ -6,12 +6,13 @@ use nidoo_api::ConnectionStatus;
 
 use crate::i18n::{Key, use_text};
 
-/// Whether the banner shows: the link is down, or is being retaken after having been up. The very
-/// first connect is not a loss: the page has only just opened.
-pub fn banner_visible(status: &ConnectionStatus, seen_online: bool) -> bool {
+/// Whether the banner shows: the link is down, or is being retaken. Only the very first connect is
+/// not a loss: the page has only just opened. `first_connect_settled` turns true once the link has
+/// left that first `Connecting`, up or down, so a retry after a failed first connect still shows.
+pub fn banner_visible(status: &ConnectionStatus, first_connect_settled: bool) -> bool {
     match status {
         ConnectionStatus::Online => false,
-        ConnectionStatus::Connecting => seen_online,
+        ConnectionStatus::Connecting => first_connect_settled,
         ConnectionStatus::Offline { .. } => true,
     }
 }
@@ -44,7 +45,8 @@ mod tests {
     }
 
     #[test]
-    fn reconnecting_after_being_up_shows() {
+    fn a_retry_after_the_first_connect_shows() {
+        // Whether the first connect came up or failed, a later Connecting is a retry.
         assert!(banner_visible(&Connecting, true));
     }
 

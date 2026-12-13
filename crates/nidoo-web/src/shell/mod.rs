@@ -103,16 +103,22 @@ pub fn Shell(
 
     // The link to the hub: down means what the screen shows may be stale and a tap would go nowhere.
     let house = expect_context::<House>();
-    let seen_online = RwSignal::new(false);
+    // Set once the link leaves its first `Connecting`, up or down: every later `Connecting` is a
+    // retry (ws::connect sets it again at the start of each one), so the banner stays up through it.
+    let first_connect_settled = RwSignal::new(false);
     Effect::new(move |_| {
-        if matches!(house.connection.get(), nidoo_api::ConnectionStatus::Online) {
-            seen_online.set(true);
+        if !matches!(
+            house.connection.get(),
+            nidoo_api::ConnectionStatus::Connecting
+        ) && !first_connect_settled.get_untracked()
+        {
+            first_connect_settled.set(true);
         }
     });
     let offline = Memo::new(move |_| {
         house
             .connection
-            .with(|status| banner_visible(status, seen_online.get()))
+            .with(|status| banner_visible(status, first_connect_settled.get()))
     });
 
     // The wizard is a bare page: no sidebar or header.

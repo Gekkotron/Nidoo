@@ -98,4 +98,17 @@ async fn banner_shows_when_the_first_connect_fails() {
     });
     tick().await;
     assert!(banner_text(&host).is_some());
+    assert!(shell_offline(&host));
+
+    // The back-off retry sets Connecting again: the hub has still never been reached, so the
+    // banner must not flicker away while the connect times out.
+    house.connection.set(ConnectionStatus::Connecting);
+    tick().await;
+    assert!(banner_text(&host).is_some());
+    assert!(shell_offline(&host));
+
+    house.connection.set(ConnectionStatus::Online);
+    tick().await;
+    assert_eq!(banner_text(&host), None);
+    assert!(!shell_offline(&host));
 }
