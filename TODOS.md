@@ -154,7 +154,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 
 - [ ] **P2** Energy cost in currency: tariffs are modelled (`crates/nidoo-core/src/energy/tariff`) but nothing has a price. A peak, off-peak and export price setting, cost per day and month, savings from solar. The prerequisite of the comfort ↔ cost slider.
 - [ ] **P2** Device health digest *(unchecked)*: low battery, silent for N days, weak link, as a report, an MCP tool, a flow trigger and a push. The devices page already shows battery and link quality; "last seen" is missing.
-- [ ] **P2** Installable PWA: no manifest or service worker in `crates/nidoo-web/index.html`. A manifest and a service worker caching the hashed assets, `index.html` network-first. Opens web push, an iOS answer without a native app.
+- [x] **P2** Installable PWA: no manifest or service worker in `crates/nidoo-web/index.html`. A manifest and a service worker caching the hashed assets, `index.html` network-first. Opens web push, an iOS answer without a native app. Done 2026-12-14: `manifest.webmanifest` + `sw.js` (hashed assets cache-first, the page network-first, API/WS/MCP untouched) copied by Trunk and registered from `index.html`.
 - [ ] **P2** CSV export from the history page, the energy day chart and the daily bars (the only download today is the backup file).
 - [ ] **P2** Persisted flow runs and a dry run: runs are kept in memory only (`crates/nidoo/src/flows/store.rs:42`) and a restart loses them; nothing simulates a flow against a given state without sending commands.
 - [ ] **P2** Flow nodes: write a virtual entity (variable, counter), an on-error output; check whether `limit` covers debounce and throttle.

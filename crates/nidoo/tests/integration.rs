@@ -34,6 +34,7 @@ mod init_bundled;
 mod mcp;
 mod mcp_stdio;
 mod network;
+mod pwa_files;
 mod settings_db;
 mod setup_http;
 mod solar_hub;

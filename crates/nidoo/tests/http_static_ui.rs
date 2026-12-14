@@ -117,3 +117,27 @@ async fn wasm_is_sent_gzipped_only_to_browsers_that_accept_it() {
         }
     }
 }
+
+#[tokio::test]
+async fn manifest_and_worker_are_served_uncached_with_their_types() {
+    let (status, _, _) = fetch("/").await;
+    if status != StatusCode::OK {
+        return; // dist not built
+    }
+    let (status, headers, body) = fetch("/manifest.webmanifest").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[CONTENT_TYPE], "application/manifest+json");
+    assert_eq!(headers[CACHE_CONTROL], "no-cache");
+    assert!(body.contains("\"standalone\""));
+    // The worker is scoped to `/` by its path, and must be re-checked on every load.
+    let (status, headers, body) = fetch("/sw.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .contains("javascript")
+    );
+    assert_eq!(headers[CACHE_CONTROL], "no-cache");
+    assert!(body.contains("addEventListener(\"fetch\""));
+}
