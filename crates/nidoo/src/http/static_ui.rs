@@ -25,7 +25,7 @@ pub(super) async fn index(uri: Uri, request_headers: HeaderMap) -> Response {
         && path != INDEX
         && let Some(file) = Dist::get(path)
     {
-        let mime = mime_guess::from_path(path).first_or_octet_stream();
+        let mime = content_type(path);
         let cache = if is_hashed(path) {
             "public, max-age=31536000, immutable"
         } else {
@@ -47,7 +47,7 @@ pub(super) async fn index(uri: Uri, request_headers: HeaderMap) -> Response {
             Some((coding, copy)) => (Some(coding), copy.data),
             None => (None, file.data),
         };
-        let mut response = file_response(mime.as_ref(), cache, body.into_owned());
+        let mut response = file_response(&mime, cache, body.into_owned());
         let headers = response.headers_mut();
         if has_copies {
             headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
@@ -79,6 +79,20 @@ fn file_response(content_type: &str, cache: &'static str, body: Vec<u8>) -> Resp
     response
 }
 
+/// The `Content-Type` of an embedded file. The PWA files are pinned: browsers refuse a
+/// service worker without a JavaScript type, and expect the manifest's own type.
+fn content_type(path: &str) -> String {
+    if path.ends_with(".webmanifest") {
+        "application/manifest+json".to_owned()
+    } else if path.ends_with(".js") {
+        "text/javascript; charset=utf-8".to_owned()
+    } else {
+        mime_guess::from_path(path)
+            .first_or_octet_stream()
+            .to_string()
+    }
+}
+
 /// Whether an `Accept-Encoding` value lists `coding` without `q=0`.
 fn accepts(accept: &str, coding: &str) -> bool {
     accept.split(',').any(|item| {
@@ -105,7 +119,21 @@ fn is_hashed(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{accepts, is_hashed};
+    use super::{accepts, content_type, is_hashed};
+
+    #[test]
+    fn pwa_files_get_their_types_and_are_not_treated_as_hashed() {
+        assert_eq!(
+            content_type("manifest.webmanifest"),
+            "application/manifest+json"
+        );
+        assert!(content_type("sw.js").contains("javascript"));
+        assert!(content_type("nidoo-web-836a2c4c498c2ec4.js").contains("javascript"));
+        assert_eq!(content_type("icon-192.png"), "image/png");
+        // Unhashed, so served `no-cache`: a stale worker or manifest would never update.
+        assert!(!is_hashed("manifest.webmanifest"));
+        assert!(!is_hashed("sw.js"));
+    }
 
     #[test]
     fn trunk_hashes_are_detected() {

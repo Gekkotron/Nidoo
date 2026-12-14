@@ -77,9 +77,10 @@ async fn index_is_never_cached_and_hashed_assets_are_immutable() {
         return; // dist not built: nothing to cache
     }
     assert_eq!(headers[CACHE_CONTROL], "no-cache");
+    // `/sw.js` is referenced too, but it is unhashed and so deliberately `no-cache`.
     let asset = body
         .split('"')
-        .find(|s| s.ends_with(".wasm") || s.ends_with(".js"))
+        .find(|s| s.ends_with(".wasm") || (s.ends_with(".js") && *s != "/sw.js"))
         .expect("a script or wasm reference in index.html");
     let (status, headers, _) = fetch(asset).await;
     assert_eq!(status, StatusCode::OK, "{asset}");
