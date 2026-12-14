@@ -96,6 +96,14 @@ fn device_brightness(brightness: u8, scale: f64) -> u64 {
         .clamp(1.0, scale.max(1.0)) as u64
 }
 
+/// The light's current brightness (0..=255) when it is above 0; `None` when it is 0 or unknown.
+fn current_brightness(m: &Mapper<'_>) -> Option<u8> {
+    match &m.state.value {
+        StateValue::Light(light) => light.brightness.filter(|b| *b > 0),
+        _ => None,
+    }
+}
+
 fn light(m: &Mapper<'_>) -> Result<Vec<Publish>, CommandError> {
     let json_schema = m.config.get("schema").and_then(Value::as_str) == Some("json");
     let (brightness, color, effect) = match resolve_on_off(m) {
@@ -127,6 +135,15 @@ fn light(m: &Mapper<'_>) -> Result<Vec<Publish>, CommandError> {
     let scale = config::brightness_scale(m.config);
     let brightness = brightness.map(|b| device_brightness(b, scale));
     if json_schema {
+        // An ON with no brightness at a light that is at 0 (or unknown) must carry one: the
+        // device would come on at 0 and switch straight off again. Full brightness, as the
+        // default schema's `on_command_type: brightness` falls back to; a light above 0 keeps
+        // its own level.
+        let brightness = brightness.or_else(|| {
+            current_brightness(m)
+                .is_none()
+                .then(|| device_brightness(255, scale))
+        });
         return light_json(m, brightness, color, effect);
     }
     light_default(m, brightness, color, effect, scale)
@@ -175,13 +192,10 @@ fn light_default(
             b
         }
         // ON is implied by a brightness: the given one, else the current one, else full.
-        ("brightness", None) => {
-            let current = match &m.state.value {
-                StateValue::Light(light) => light.brightness.filter(|b| *b > 0),
-                _ => None,
-            };
-            Some(device_brightness(current.unwrap_or(255), scale))
-        }
+        ("brightness", None) => Some(device_brightness(
+            current_brightness(m).unwrap_or(255),
+            scale,
+        )),
         (_, b) => b,
     };
     if let Some(hs) = color {
