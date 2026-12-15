@@ -43,9 +43,9 @@ entries() {
 #   inline   the group is a flow mapping ({patterns: [...], update-types: [...]});
 #   unclosed update-types opens a flow list ([) it closes on a later line.
 # The parser is line-based and reads block-style groups only, with update-types as
-# an inline list on one line ([minor, patch]) or a block list (- minor). A
-# flow-mapping group or a flow list spread over several lines is refused rather
-# than parsed, like the directories: list above.
+# a flow list on one line ([minor, patch]), on the key line or the next, or as a
+# block list (- minor). A flow-mapping group or a flow list spread over several
+# lines is refused rather than parsed, like the directories: list above.
 group_problems() {
   awk '
     function indent(line) { match(line, /^ */); return RLENGTH }
@@ -82,6 +82,14 @@ group_problems() {
       if (in_types && n >= types_indent && $1 ~ /^-/) {
         item = $0; sub(/^[[:space:]]*-/, "", item); sub(/#.*/, "", item)
         add_types(item)
+        next
+      }
+      # A flow list may also start on the line after the key.
+      if (in_types && n > types_indent && $1 ~ /^\[/) {
+        in_types = 0
+        rest = $0; sub(/#.*/, "", rest)
+        if (rest !~ /\]/) unclosed = 1
+        else add_types(rest)
         next
       }
       in_types = 0
