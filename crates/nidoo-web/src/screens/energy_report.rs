@@ -15,7 +15,7 @@ use crate::energy_report::{
     ReportTiles, change_text, is_partial, month_of, row_kwh, row_of_month, tiles, year_ranges,
 };
 use crate::house::House;
-use crate::i18n::energy::{EnergyText, energy_text as word, history_error};
+use crate::i18n::energy::{EnergyText, days_without_price, energy_text as word, history_error};
 use crate::i18n::format::{decimal_grouped, month_long};
 use crate::i18n::history::kwh as kwh_text;
 use crate::i18n::{Lang, use_lang};
@@ -121,6 +121,7 @@ fn table_row(
     row: &CostRow,
     last: Option<&CostRow>,
     currency: Option<&str>,
+    show_export: bool,
 ) -> impl IntoView + use<> {
     let kwh = |v: f64| decimal_grouped(lang, v, 1);
     let c = row.cost.as_ref();
@@ -134,6 +135,7 @@ fn table_row(
             <td>{cost(|c| c.off_peak)}</td>
             <td>{cost(|c| c.peak)}</td>
             <td>{cost(|c| c.subscription)}</td>
+            {show_export.then(|| view! { <td>{cost(|c| c.export)}</td> })}
             <td>{cost(|c| c.total)}</td>
             <td>{row.supplier.clone().unwrap_or_else(|| DASH.to_string())}</td>
             <td>{last.map_or(DASH.to_string(), |l| kwh(row_kwh(l)))}</td>
@@ -143,6 +145,10 @@ fn table_row(
 
 fn table(lang: Lang, this: &EnergyCost, last: Option<&EnergyCost>) -> impl IntoView + use<> {
     let currency = this.currency.as_deref();
+    let show_export = this
+        .rows
+        .iter()
+        .any(|r| r.cost.as_ref().is_some_and(|c| c.export > 0.0));
     let rows = this
         .rows
         .iter()
@@ -162,6 +168,7 @@ fn table(lang: Lang, this: &EnergyCost, last: Option<&EnergyCost>) -> impl IntoV
                 row,
                 last.and_then(|l| row_of_month(l, month)),
                 currency,
+                show_export,
             )
         })
         .collect_view();
@@ -178,7 +185,7 @@ fn table(lang: Lang, this: &EnergyCost, last: Option<&EnergyCost>) -> impl IntoV
                     <tr>
                         <th rowspan="2" scope="col">{word(lang, EnergyText::ColMonth)}</th>
                         <th colspan="3" scope="colgroup">{word(lang, EnergyText::ColEnergy)}</th>
-                        <th colspan="4" scope="colgroup">{word(lang, EnergyText::ColCost)}</th>
+                        <th colspan=if show_export { "5" } else { "4" } scope="colgroup">{word(lang, EnergyText::ColCost)}</th>
                         <th rowspan="2" scope="col">{word(lang, EnergyText::ColSupplier)}</th>
                         <th rowspan="2" scope="col">{word(lang, EnergyText::ColLastYear)}</th>
                     </tr>
@@ -189,6 +196,9 @@ fn table(lang: Lang, this: &EnergyCost, last: Option<&EnergyCost>) -> impl IntoV
                         <th scope="col">{word(lang, EnergyText::OffPeak)}</th>
                         <th scope="col">{word(lang, EnergyText::Peak)}</th>
                         <th scope="col">{word(lang, EnergyText::Subscription)}</th>
+                        {show_export.then(|| view! {
+                            <th scope="col">{word(lang, EnergyText::ColExportIncome)}</th>
+                        })}
                         <th scope="col">{word(lang, EnergyText::ColTotal)}</th>
                     </tr>
                 </thead>
@@ -202,6 +212,7 @@ fn table(lang: Lang, this: &EnergyCost, last: Option<&EnergyCost>) -> impl IntoV
                         <td>{sum(|c| c.off_peak)}</td>
                         <td>{sum(|c| c.peak)}</td>
                         <td>{sum(|c| c.subscription)}</td>
+                        {show_export.then(|| view! { <td>{sum(|c| c.export)}</td> })}
                         <td>{sum(|c| c.total)}</td>
                         <td></td>
                         <td>{last_total}</td>
@@ -231,8 +242,7 @@ pub fn EnergyReportScreen() -> impl IntoView {
         Some(Err(err)) => {
             view! { <p class="energy-report__empty">{history_error(lang(), &err)}</p> }.into_any()
         }
-        Some(Ok((this, last))) if this.rows.is_empty() => {
-            let _ = last;
+        Some(Ok((this, _))) if this.totals.hours_covered == 0 => {
             view! { <p class="energy-report__empty">{word(lang(), EnergyText::NoReportData)}</p> }
                 .into_any()
         }
@@ -256,8 +266,12 @@ pub fn EnergyReportScreen() -> impl IntoView {
                 }
             };
             let prices_missing = this.totals.cost.is_none();
+            let unpriced = this.totals.days_without_price;
             view! {
                 {tiles_view(l, &t, currency.as_deref(), year.get_untracked() >= current_year)}
+                {(unpriced > 0 && !prices_missing).then(|| view! {
+                    <p class="energy-report__note">{days_without_price(l, unpriced)}</p>
+                })}
                 {prices_missing.then(|| view! {
                     <p class="energy-report__empty">
                         <a href="/settings/home">{word(l, EnergyText::AddPrices)}</a>

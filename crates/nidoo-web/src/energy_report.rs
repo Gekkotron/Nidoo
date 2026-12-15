@@ -55,7 +55,10 @@ fn totals_partial(c: &EnergyCost) -> bool {
 pub fn tiles(this: &EnergyCost, last: Option<&EnergyCost>) -> ReportTiles {
     let kwh = bought(this);
     let cost = this.totals.cost.as_ref().map(|c| c.total);
-    let avg_price = cost.filter(|_| kwh > 0.0).map(|c| c / kwh);
+    // Days without a price add kWh but no cost, so the average would be too low.
+    let avg_price = cost
+        .filter(|_| kwh > 0.0 && this.totals.days_without_price == 0)
+        .map(|c| c / kwh);
     let change_pct = last.and_then(|last| {
         let last_kwh = bought(last);
         if totals_partial(this) || totals_partial(last) || last_kwh <= 0.0 {

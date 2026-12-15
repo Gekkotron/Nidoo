@@ -6342,6 +6342,7 @@ html:has(.flow-canvas-screen) {
 }
 
 .energy-report__empty,
+.energy-report__note,
 .energy-report__footnote {
   margin: 0;
   color: var(--muted);
@@ -6458,6 +6459,47 @@ html:has(.flow-canvas-screen) {
 
   .energy-report__table-wrap {
     overflow: visible;
+  }
+
+  /* Paper is white whatever the screen theme: reset the colour tokens so the ink, gridlines
+     and the incomplete mark read on it. Higher specificity than the theme blocks. */
+  html:root,
+  html:root[data-theme] {
+    --ink: #000;
+    --muted: #444;
+    --card-border: #bbb;
+    --warning: #8a5a00;
+    --warning-bg: transparent;
+  }
+
+  .energy-report,
+  .energy-report .card {
+    color: #000;
+  }
+
+  /* Floating app furniture is not part of the sheet. */
+  .assist-fab,
+  .assist-panel,
+  .toasts {
+    display: none;
+  }
+
+  /* Keep the cost colours on paper. */
+  .energy-report__bar,
+  .energy-report__key {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* Ten columns on A4 (about 700 CSS px): smaller text, cells may wrap. */
+  .energy-report__table {
+    font-size: 0.7rem;
+  }
+
+  .energy-report__table th,
+  .energy-report__table td {
+    padding: 3px 4px;
+    white-space: normal;
   }
 }
 

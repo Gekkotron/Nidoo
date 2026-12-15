@@ -70,6 +70,14 @@ fn avg_price_is_total_over_kwh() {
 }
 
 #[test]
+fn avg_price_none_with_unpriced_days() {
+    let mut r = report(50.0, 50.0, Some(20.0), 100, 100);
+    assert_eq!(tiles(&r, None).avg_price, Some(0.2));
+    r.totals.days_without_price = 3;
+    assert_eq!(tiles(&r, None).avg_price, None);
+}
+
+#[test]
 fn change_is_none_when_last_year_partial() {
     let this = report(100.0, 100.0, Some(1.0), 100, 100);
     let last = report(100.0, 100.0, Some(1.0), 50, 100);

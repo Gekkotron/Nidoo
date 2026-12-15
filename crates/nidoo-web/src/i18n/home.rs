@@ -253,7 +253,7 @@ pub fn home_text(lang: Lang, k: HomeText) -> &'static str {
         PricesTitle => ("Electricity prices", "Prix de l'électricité"),
         PricesHint => (
             "One period per contract; each applies from its start date until the next one. The Energy cost report uses them.",
-            "Une période par contrat ; chacune vaut de sa date de début jusqu'à la suivante. Le rapport de coût de l'énergie les utilise.",
+            "Une période par contrat ; chacune vaut de sa date de début jusqu'à la suivante. Le bilan des coûts d'énergie les utilise.",
         ),
         Currency => ("Currency", "Devise"),
         CurrencyChoose => ("Choose…", "Choisir…"),
