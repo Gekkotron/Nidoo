@@ -24,6 +24,7 @@ pub fn connect(path: &str, house: House) {
         let mut connected_before = false;
         loop {
             house.connection.set(ConnectionStatus::Connecting);
+            house.link.set(ConnectionStatus::Connecting);
             let reason = match absolute_url(&path)
                 .and_then(|u| WebSocket::open(&u).map_err(|e| e.to_string()))
             {
@@ -37,6 +38,7 @@ pub fn connect(path: &str, house: House) {
                                     let connected = matches!(event, WsEvent::Snapshot(_));
                                     if connected {
                                         backoff = FIRST_BACKOFF_MS;
+                                        house.link.set(ConnectionStatus::Online);
                                     }
                                     house.apply(event);
                                     // Weather, home settings, the solar forecast, the ambiances and the flow labels are
@@ -71,6 +73,9 @@ pub fn connect(path: &str, house: House) {
                 }
                 Err(e) => e,
             };
+            house.link.set(ConnectionStatus::Offline {
+                reason: reason.clone(),
+            });
             house.connection.set(ConnectionStatus::Offline { reason });
             TimeoutFuture::new(backoff).await;
             backoff = (backoff * 2).min(MAX_BACKOFF_MS);

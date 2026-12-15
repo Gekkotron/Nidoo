@@ -11,7 +11,13 @@ use nidoo_api::{
 
 #[derive(Clone, Copy)]
 pub struct House {
+    /// What the hub reports: its own MQTT broker link (the snapshot and `ConnectionChanged` set
+    /// it), and the page's link while that is down (`ws::connect`). The sidebar pill and the
+    /// Broker settings page read it.
     pub connection: RwSignal<ConnectionStatus>,
+    /// The page's own WebSocket to the hub, set only by `ws::connect`: Online once a snapshot has
+    /// arrived. A broker outage leaves it Online. The offline banner reads it.
+    pub link: RwSignal<ConnectionStatus>,
     pub bridge: RwSignal<BridgeView>,
     pub areas: RwSignal<Vec<AreaView>>,
     pub devices: RwSignal<Vec<DeviceView>>,
@@ -74,6 +80,7 @@ impl House {
     pub fn new() -> Self {
         Self {
             connection: RwSignal::new(ConnectionStatus::default()),
+            link: RwSignal::new(ConnectionStatus::default()),
             bridge: RwSignal::new(BridgeView::default()),
             areas: RwSignal::new(Vec::new()),
             devices: RwSignal::new(Vec::new()),

@@ -5,6 +5,7 @@ use nidoo_core::dashboard::{Cell, GRID_COLUMNS, Widget, layout};
 
 use super::edit::EditState;
 use super::widget::{WidgetView, shown};
+use crate::components::connection_banner::LinkDown;
 use crate::i18n::{DashText, dash_text, use_lang};
 use crate::icons::GRIP;
 
@@ -278,6 +279,10 @@ pub fn Grid(
     #[prop(optional)] edit: Option<EditState>,
 ) -> impl IntoView {
     let active = move || edit.is_some_and(|e| e.active.get());
+    // While the link to the hub is down a widget takes no input at all, edit overlay and keyboard
+    // included: `inert`, not only the greyed-out style.
+    let link_down = use_context::<LinkDown>().map(|l| l.0);
+    let inert = move || link_down.is_some_and(|d| d.get()).then_some("");
     let lang = use_lang();
     let grid = NodeRef::<leptos::html::Div>::new();
     let drag = Drag::new(grid);
@@ -479,6 +484,7 @@ pub fn Grid(
                             class:widget--dragging=is_dragged
                             class:widget--drop-target=is_target
                             style=style
+                            inert=inert
                             data-widget-id=id
                         >
                             {move || {
