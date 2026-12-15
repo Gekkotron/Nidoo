@@ -128,16 +128,29 @@ pub fn download(name: &str, csv: &str) {
         opts.set_type("text/csv;charset=utf-8");
         let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts).ok()?;
         let url = web_sys::Url::create_object_url_with_blob(&blob).ok()?;
-        let doc = web_sys::window()?.document()?;
-        let a = doc
-            .create_element("a")
-            .ok()?
-            .dyn_into::<web_sys::HtmlElement>()
-            .ok()?;
-        a.set_attribute("href", &url).ok()?;
-        a.set_attribute("download", name).ok()?;
-        a.click();
-        let _ = web_sys::Url::revoke_object_url(&url);
+        let click = || -> Option<()> {
+            let doc = web_sys::window()?.document()?;
+            let body = doc.body()?;
+            let a = doc
+                .create_element("a")
+                .ok()?
+                .dyn_into::<web_sys::HtmlElement>()
+                .ok()?;
+            a.set_attribute("href", &url).ok()?;
+            a.set_attribute("download", name).ok()?;
+            // Firefox ignores a click on an anchor outside the document.
+            body.append_child(&a).ok()?;
+            a.click();
+            let _ = body.remove_child(&a);
+            Some(())
+        };
+        let _ = click();
+        // Some browsers (Safari, Firefox) read the object only after the click
+        // returns: release it a bit later, as `backup_settings::save_zip` does.
+        leptos::task::spawn_local(async move {
+            gloo_timers::future::TimeoutFuture::new(10_000).await;
+            let _ = web_sys::Url::revoke_object_url(&url);
+        });
         Some(())
     };
     let _ = run();
