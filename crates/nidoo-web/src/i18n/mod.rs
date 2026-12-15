@@ -284,6 +284,8 @@ pub enum Key {
     Online,
     Reconnecting,
     Offline,
+    /// The banner over the screen while the link to the hub is down.
+    ConnectionLost,
     OpenMenu,
     CloseMenu,
     ChangeTheme,
@@ -438,6 +440,7 @@ impl Key {
         Key::Online,
         Key::Reconnecting,
         Key::Offline,
+        Key::ConnectionLost,
         Key::OpenMenu,
         Key::CloseMenu,
         Key::ChangeTheme,
@@ -611,6 +614,10 @@ pub fn text(lang: Lang, key: Key) -> &'static str {
         Key::Online => ("Connected", "La maison est connectée"),
         Key::Reconnecting => ("Reconnecting…", "Reconnexion…"),
         Key::Offline => ("Offline", "Hors ligne"),
+        Key::ConnectionLost => (
+            "Offline: reconnecting to the house…",
+            "Hors ligne : reconnexion à la maison…",
+        ),
         Key::OpenMenu => ("Open menu", "Ouvrir le menu"),
         Key::CloseMenu => ("Close menu", "Fermer le menu"),
         Key::ChangeTheme => ("Change theme", "Changer de thème"),

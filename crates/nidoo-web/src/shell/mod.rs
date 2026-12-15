@@ -10,6 +10,8 @@ use leptos_router::hooks::{use_location, use_navigate};
 use wasm_bindgen::JsCast;
 
 use crate::components::assist_fab::AssistFab;
+use crate::components::connection_banner::{ConnectionBanner, banner_visible};
+use crate::house::House;
 use header::ContentHeader;
 use sidebar::Sidebar;
 
@@ -99,10 +101,30 @@ pub fn Shell(
         open
     });
 
+    // The link to the hub: down means what the screen shows may be stale and a tap would go nowhere.
+    let house = expect_context::<House>();
+    // Set once the link leaves its first `Connecting`, up or down: every later `Connecting` is a
+    // retry (ws::connect sets it again at the start of each one), so the banner stays up through it.
+    let first_connect_settled = RwSignal::new(false);
+    Effect::new(move |_| {
+        if !matches!(
+            house.connection.get(),
+            nidoo_api::ConnectionStatus::Connecting
+        ) && !first_connect_settled.get_untracked()
+        {
+            first_connect_settled.set(true);
+        }
+    });
+    let offline = Memo::new(move |_| {
+        house
+            .connection
+            .with(|status| banner_visible(status, first_connect_settled.get()))
+    });
+
     // The wizard is a bare page: no sidebar or header.
     let bare = move || location.pathname.with(|p| p.starts_with("/setup"));
     view! {
-        <div class="shell" class:shell--bare=bare>
+        <div class="shell" class:shell--bare=bare class:shell--offline=offline>
             <Show when=move || !bare()>
                 <Sidebar climate_on alarm_armed solar_active alerts_badge drawer_open />
             </Show>
@@ -113,6 +135,7 @@ pub fn Shell(
                 <Show when=move || !bare()>
                     <ContentHeader drawer_open />
                 </Show>
+                <ConnectionBanner visible=offline />
                 <main class="screen">{children()}</main>
             </div>
             <AssistFab drawer_open />
