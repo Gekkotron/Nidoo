@@ -238,6 +238,8 @@ Between the diagram and the cards, the **grid day chart** (a "Today" card) shows
 
 The chart reads the lifetime counters paired with the entities that carry the `grid` role (bought) and their export twin or a `grid_export` entity (sold), so it needs [history](history.md) and a grid meter with an energy counter. The split comes from the off-peak setting in Settings › Home; without it every bar is one colour ("Bought"). With an off-peak device, each moment is split by what the device reported then (its recorded history), and the windows fill the gaps: before its first reading, while it was offline, and the rest of today. Without a device, a day keeps the off-peak hours that were in force on it, so changing your contract does not recolour past days.
 
+The prices behind the cost line, and the yearly cost report, are on [Electricity prices and cost](electricity-prices.md).
+
 ## Security
 
 ![The Security screen: the alarm card with its arm modes, the opted-in actions, the summary line and the sensor sections](/img/screens/security.webp#gh-dark-mode-only)
