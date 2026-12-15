@@ -76,10 +76,11 @@ fn json_light_turn_on_with_brightness_and_color() {
         json!({"state": "ON", "brightness": 127})
     );
 
-    // Plain on / off.
+    // Plain on with the brightness unknown: full brightness at the device scale, so the
+    // light does not come on at 0. Plain off.
     assert_eq!(
         json_payload(&ok(&leds, &turn_on(None, None, None))[0]),
-        json!({"state": "ON"})
+        json!({"state": "ON", "brightness": 254})
     );
     assert_eq!(
         json_payload(&ok(&leds, &Command::TurnOff)[0]),
@@ -250,10 +251,80 @@ fn toggle_uses_current_state() {
     }));
     let publishes = map(&leds, &lit, &Command::Toggle).unwrap();
     assert_eq!(json_payload(&publishes[0]), json!({"state": "OFF"}));
-    // Toggling on carries no attributes.
+    // Toggling on from an unknown state sends full brightness, as a plain ON does.
     assert_eq!(
         json_payload(&ok(&leds, &Command::Toggle)[0]),
+        json!({"state": "ON", "brightness": 254})
+    );
+}
+
+#[test]
+fn json_light_plain_on_at_zero_brightness_sends_brightness() {
+    // Recorded Zigbee2MQTT light, `brightness_scale: 254`: after a turn-off the device reports
+    // brightness 0, and a bare ON would come on at 0 and switch straight off again.
+    let leds = common::parse_fixture("light__0x1051dbfffe1a4058__light");
+    let off_at_zero = with_value(StateValue::Light(LightState {
+        on: false,
+        brightness: Some(0),
+        ..LightState::default()
+    }));
+    assert_eq!(
+        json_payload(&map(&leds, &off_at_zero, &turn_on(None, None, None)).unwrap()[0]),
+        json!({"state": "ON", "brightness": 254})
+    );
+    // A toggle from off is a plain ON too.
+    assert_eq!(
+        json_payload(&map(&leds, &off_at_zero, &Command::Toggle).unwrap()[0]),
+        json!({"state": "ON", "brightness": 254})
+    );
+    // A light that reports on at 0 is still at 0: the same fallback applies.
+    let on_at_zero = with_value(StateValue::Light(LightState {
+        on: true,
+        brightness: Some(0),
+        ..LightState::default()
+    }));
+    assert_eq!(
+        json_payload(&map(&leds, &on_at_zero, &turn_on(None, None, None)).unwrap()[0]),
+        json!({"state": "ON", "brightness": 254})
+    );
+
+    // A scale other than 254: full brightness is the scale's maximum.
+    let lamp = common::entity(
+        "light",
+        json!({
+            "command_topic": "home/lamp/set",
+            "schema": "json",
+            "brightness_scale": 100,
+            "state_topic": "home/lamp"
+        }),
+    );
+    assert_eq!(
+        json_payload(&map(&lamp, &off_at_zero, &turn_on(None, None, None)).unwrap()[0]),
+        json!({"state": "ON", "brightness": 100})
+    );
+}
+
+#[test]
+fn json_light_plain_on_above_zero_brightness_is_unchanged() {
+    // A light already at a level keeps its own: a plain ON carries no brightness.
+    let leds = common::parse_fixture("light__0x1051dbfffe1a4058__light");
+    let dimmed = with_value(StateValue::Light(LightState {
+        on: false,
+        brightness: Some(77),
+        ..LightState::default()
+    }));
+    assert_eq!(
+        json_payload(&map(&leds, &dimmed, &turn_on(None, None, None)).unwrap()[0]),
         json!({"state": "ON"})
+    );
+    assert_eq!(
+        json_payload(&map(&leds, &dimmed, &Command::Toggle).unwrap()[0]),
+        json!({"state": "ON"})
+    );
+    // An explicit brightness is still sent as given, from any state.
+    assert_eq!(
+        json_payload(&map(&leds, &dimmed, &turn_on(Some(255), None, None)).unwrap()[0]),
+        json!({"state": "ON", "brightness": 254})
     );
 }
 

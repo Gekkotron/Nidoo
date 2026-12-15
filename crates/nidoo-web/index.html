@@ -23,7 +23,8 @@
 <title>Nidoo</title>
 <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<link data-trunk rel="rust" data-wasm-opt="s"/>
+<link rel="manifest" href="/manifest.webmanifest">
+<link data-trunk rel="rust" data-wasm-opt="s" data-cargo-profile-release="wasm-release"/>
 <link data-trunk rel="css" href="styles/tokens.css"/>
 <link data-trunk rel="css" href="styles/fonts.css"/>
 <link data-trunk rel="css" href="styles/main.css"/>
@@ -35,6 +36,16 @@
 <link data-trunk rel="css" href="styles/picker.css"/>
 <link data-trunk rel="css" href="styles/setup.css"/>
 <link data-trunk rel="copy-dir" href="assets"/>
+<link data-trunk rel="copy-file" href="manifest.webmanifest"/>
+<link data-trunk rel="copy-file" href="sw.js"/>
+<script>
+// Installable PWA: the worker caches the hashed assets and keeps index.html network-first.
+if ("serviceWorker" in navigator) {
+  addEventListener("load", function () {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+  });
+}
+</script>
 </head>
 <body>
 <!-- Shown while the wasm loads; main.rs removes it once the app is mounted. -->
