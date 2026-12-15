@@ -3,11 +3,13 @@
 
 mod flow;
 mod meters;
+mod price;
 mod tariff;
 mod units;
 
 pub use flow::*;
 pub use meters::*;
+pub use price::*;
 pub use tariff::*;
 pub use units::*;
 

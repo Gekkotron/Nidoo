@@ -244,6 +244,7 @@ mod tests {
             },
             has_export: true,
             tariffs: true,
+            cost: None,
         };
         let lines = body(&grid_day_csv(&d));
         assert_eq!(lines[0], "time,unix,off_peak_kwh,peak_kwh,export_kwh");

@@ -32,6 +32,36 @@ pub enum EnergyText {
     Bought,
     Sold,
     SolarExport,
+    ReportLink,
+    AddPrices,
+    // Report page.
+    ReportTitle,
+    PrevYear,
+    NextYear,
+    PrintReport,
+    TileCost,
+    TileCostYear,
+    TileKwh,
+    TileAvgPrice,
+    TileSolarSaving,
+    TileChange,
+    ChartTitle,
+    Subscription,
+    NoPrice,
+    Incomplete,
+    ReportFootnote,
+    ColMonth,
+    ColSupplier,
+    ColLastYear,
+    ColTotal,
+    ColExported,
+    ColExportIncome,
+    ColEnergy,
+    ColCost,
+    NoReportData,
+    LastYearKwhIs,
+    LastYearCostIs,
+    Total,
     // Flux (Sankey) view.
     Export,
     BatteryCharging,
@@ -96,6 +126,38 @@ pub fn energy_text(lang: Lang, k: EnergyText) -> &'static str {
         Bought => ("Bought", "Acheté"),
         Sold => ("Sold", "Vendu"),
         SolarExport => ("Solar export", "Injection solaire"),
+        ReportLink => ("Report →", "Bilan →"),
+        AddPrices => ("Add your prices", "Ajoutez vos prix"),
+        ReportTitle => ("Energy cost report", "Bilan des coûts d'énergie"),
+        PrevYear => ("Previous year", "Année précédente"),
+        NextYear => ("Next year", "Année suivante"),
+        PrintReport => ("Print or save as PDF", "Imprimer ou enregistrer en PDF"),
+        TileCost => ("Cost so far", "Coût à ce jour"),
+        TileCostYear => ("Cost", "Coût"),
+        TileKwh => ("Energy bought", "Énergie achetée"),
+        TileAvgPrice => ("Average price", "Prix moyen"),
+        TileSolarSaving => ("Solar savings", "Économies solaires"),
+        TileChange => ("kWh vs last year", "kWh par rapport à l'an dernier"),
+        ChartTitle => ("Cost per month", "Coût par mois"),
+        Subscription => ("Subscription", "Abonnement"),
+        NoPrice => ("No price", "Pas de prix"),
+        Incomplete => ("Incomplete data", "Données incomplètes"),
+        ReportFootnote => (
+            "Figures come from hourly data split by the off-peak windows, so they can differ slightly from the Energy page when an off-peak device is used.",
+            "Les chiffres viennent des données horaires réparties selon les plages d'heures creuses : ils peuvent différer légèrement de la page Énergie quand un appareil en heures creuses est utilisé.",
+        ),
+        ColMonth => ("Month", "Mois"),
+        ColSupplier => ("Supplier", "Fournisseur"),
+        ColLastYear => ("Last year (kWh)", "An dernier (kWh)"),
+        ColTotal => ("Total", "Total"),
+        ColExported => ("Exported", "Injecté"),
+        ColExportIncome => ("Export income", "Revente"),
+        ColEnergy => ("Energy (kWh)", "Énergie (kWh)"),
+        ColCost => ("Cost", "Coût"),
+        NoReportData => ("No data for this year", "Aucune donnée pour cette année"),
+        LastYearKwhIs => ("Last year", "L'an dernier"),
+        LastYearCostIs => ("cost", "coût"),
+        Total => ("Total", "Total"),
         Export => ("To the grid", "Vers le réseau"),
         BatteryCharging => ("Battery charging", "Charge batterie"),
         Unitemised => ("Not itemised", "Non détaillé"),
@@ -128,6 +190,22 @@ pub fn part_names(lang: Lang) -> (&'static str, &'static str, &'static str, &'st
     match lang {
         Lang::En => ("off-peak", "peak", "bought", "sold"),
         Lang::Fr => ("heures creuses", "heures pleines", "acheté", "vendu"),
+    }
+}
+
+/// The short labels of a day cost line: `(off-peak, peak, subscription, energy, export)`.
+pub fn cost_part_names(
+    lang: Lang,
+) -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+) {
+    match lang {
+        Lang::En => ("off-peak", "peak", "subscription", "energy", "export"),
+        Lang::Fr => ("HC", "HP", "abo", "énergie", "revente"),
     }
 }
 
@@ -188,6 +266,16 @@ pub fn show_all_consumers(lang: Lang, n: usize) -> String {
         (Lang::En, false) => format!("Show all {n} consumers"),
         (Lang::Fr, true) => format!("Afficher {n} consommateur"),
         (Lang::Fr, false) => format!("Afficher les {n} consommateurs"),
+    }
+}
+
+/// "3 days without a price" / "3 jours sans prix" (French takes the singular for 0 and 1).
+pub fn days_without_price(lang: Lang, n: u32) -> String {
+    match (lang, n) {
+        (Lang::En, 1) => "1 day without a price".to_string(),
+        (Lang::En, n) => format!("{n} days without a price"),
+        (Lang::Fr, 0 | 1) => format!("{n} jour sans prix"),
+        (Lang::Fr, n) => format!("{n} jours sans prix"),
     }
 }
 

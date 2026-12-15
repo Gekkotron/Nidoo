@@ -423,6 +423,8 @@ pub const RULE_OVERLAP: &str = "overlap";
 pub const RULE_BETWEEN: &str = "must be between";
 pub const RULE_LOWER_THAN: &str = "must be lower than";
 pub const RULE_NOT_A: &str = " is not a";
+/// The hub's message when prices are saved without a currency.
+pub const RULE_NEEDS_CURRENCY: &str = "need a currency";
 
 /// The update command, run from the Nidoo checkout on the hub's host.
 pub const UPDATE_COMMAND: &str = "tools/update.sh";

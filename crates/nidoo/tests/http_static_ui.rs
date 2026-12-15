@@ -77,9 +77,10 @@ async fn index_is_never_cached_and_hashed_assets_are_immutable() {
         return; // dist not built: nothing to cache
     }
     assert_eq!(headers[CACHE_CONTROL], "no-cache");
+    // `/sw.js` is referenced too, but it is unhashed and so deliberately `no-cache`.
     let asset = body
         .split('"')
-        .find(|s| s.ends_with(".wasm") || s.ends_with(".js"))
+        .find(|s| s.ends_with(".wasm") || (s.ends_with(".js") && *s != "/sw.js"))
         .expect("a script or wasm reference in index.html");
     let (status, headers, _) = fetch(asset).await;
     assert_eq!(status, StatusCode::OK, "{asset}");
@@ -116,4 +117,28 @@ async fn wasm_is_sent_gzipped_only_to_browsers_that_accept_it() {
             assert!(body.len() < plain.len());
         }
     }
+}
+
+#[tokio::test]
+async fn manifest_and_worker_are_served_uncached_with_their_types() {
+    let (status, _, _) = fetch("/").await;
+    if status != StatusCode::OK {
+        return; // dist not built
+    }
+    let (status, headers, body) = fetch("/manifest.webmanifest").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[CONTENT_TYPE], "application/manifest+json");
+    assert_eq!(headers[CACHE_CONTROL], "no-cache");
+    assert!(body.contains("\"standalone\""));
+    // The worker is scoped to `/` by its path, and must be re-checked on every load.
+    let (status, headers, body) = fetch("/sw.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .contains("javascript")
+    );
+    assert_eq!(headers[CACHE_CONTROL], "no-cache");
+    assert!(body.contains("addEventListener(\"fetch\""));
 }

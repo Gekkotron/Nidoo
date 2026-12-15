@@ -2148,6 +2148,33 @@ async fn history_bad_params_are_400() {
 }
 
 #[tokio::test]
+async fn energy_cost_rejects_reversed_range() {
+    let server = Server::start().await;
+    // No history is set: the parameters are checked first.
+    let res = server
+        .get("/api/v1/energy/cost?from=2026-02-01&to=2026-01-01")
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let body: Value = res.json().await.expect("json");
+    assert_eq!(body, json!({"error": "bad_request"}));
+
+    for q in [
+        "from=2026-01-01&to=2027-06-01",
+        "from=2026-01-01&to=2026-01-31&per=week",
+        "from=nope&to=2026-01-31",
+        "to=2026-01-31",
+    ] {
+        let res = server.get(&format!("/api/v1/energy/cost?{q}")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{q}");
+    }
+
+    let res = server
+        .get("/api/v1/energy/cost?from=2026-01-01&to=2026-01-31")
+        .await;
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
 async fn history_window_params_are_400() {
     let server = Server::start().await;
     let (history, _rx) = nidoo::history::History::detached(8, chrono_tz::UTC);

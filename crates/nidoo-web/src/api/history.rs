@@ -7,8 +7,8 @@ use crate::i18n::errors::{WebError, web_error_text};
 use chrono::NaiveDate;
 use gloo_net::http::Request;
 use nidoo_api::{
-    DailyPer, EnergyKind, GridDay, HistoryDaily, HistoryExtent, HistoryFields, HistoryRange,
-    HistorySeries, HistoryToday, LastChange,
+    DailyPer, EnergyCost, EnergyKind, GridDay, HistoryDaily, HistoryExtent, HistoryFields,
+    HistoryRange, HistorySeries, HistoryToday, LastChange,
 };
 
 /// Why a history call failed: variant per status class the hub returns.
@@ -276,6 +276,19 @@ pub async fn fetch_today(entity: &str, kind: EnergyKind) -> Result<HistoryToday,
 /// `/grid_day` for `date` (`YYYY-MM-DD`), today when `None`.
 pub async fn fetch_grid_day(date: Option<&str>) -> Result<GridDay, HistoryApiError> {
     fetch(&grid_day_url(date)).await
+}
+
+pub(crate) fn energy_cost_url(from: NaiveDate, to: NaiveDate, per: &str) -> String {
+    format!("/api/v1/energy/cost?from={from}&to={to}&per={per}")
+}
+
+/// `/energy/cost` over `from..=to`, bucketed `per` (`"day"` or `"month"`).
+pub async fn fetch_energy_cost(
+    from: NaiveDate,
+    to: NaiveDate,
+    per: &str,
+) -> Result<EnergyCost, HistoryApiError> {
+    fetch(&energy_cost_url(from, to, per)).await
 }
 
 /// `/last_change` for `ids`; chunks into 50-id requests and concatenates the `items` in input

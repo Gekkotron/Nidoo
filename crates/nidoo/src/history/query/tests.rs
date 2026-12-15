@@ -13,7 +13,7 @@ fn hours_between(a: Micros, b: Micros) -> i64 {
     (b - a) / HOUR
 }
 
-use nidoo_core::energy::{OffPeakEntry, OffPeakWindow};
+use nidoo_core::energy::{OffPeakEntry, OffPeakWindow, PricePeriod};
 
 fn nd(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
@@ -91,6 +91,8 @@ fn input<'a>(
         has_export: true,
         now,
         device: None,
+        prices: &[],
+        currency: None,
     }
 }
 
@@ -388,4 +390,88 @@ async fn daily_window_rejects_a_bad_window_before_needing_the_db() {
         .await
         .unwrap_err();
     assert!(matches!(err, HistoryError::BadRequest(_)), "{err:?}");
+}
+
+fn hc_hp_period() -> PricePeriod {
+    PricePeriod {
+        since: "2026-01-01".to_owned(),
+        supplier: Some("Octopus".to_owned()),
+        peak_kwh: 0.1807,
+        off_peak_kwh: Some(0.1387),
+        subscription_month: 15.39,
+        export_kwh: 0.0,
+    }
+}
+
+fn totals(off_peak: f64, peak: f64, export: f64) -> GridTotals {
+    GridTotals {
+        off_peak,
+        peak,
+        export,
+    }
+}
+
+#[test]
+fn day_cost_with_prices() {
+    let c = day_cost(
+        &[hc_hp_period()],
+        Some("EUR"),
+        nd("2026-02-10"),
+        &totals(2.0, 3.0, 1.0),
+    )
+    .unwrap();
+    assert_eq!(c.currency, "EUR");
+    assert_eq!(c.supplier.as_deref(), Some("Octopus"));
+    assert_eq!(c.off_peak, 0.2774);
+    assert_eq!(c.peak, 0.5421);
+    assert!((c.subscription - 0.5496).abs() < 1e-9);
+    assert_eq!(c.export, 0.0);
+    assert!((c.total - 1.3691).abs() < 1e-9);
+}
+
+#[test]
+fn day_cost_export_income_lowers_total() {
+    let mut p = hc_hp_period();
+    p.export_kwh = 0.1;
+    let c = day_cost(&[p], Some("EUR"), nd("2026-02-10"), &totals(0.0, 0.0, 2.0)).unwrap();
+    assert_eq!(c.export, 0.2);
+    assert!((c.total - (0.5496 - 0.2)).abs() < 1e-9);
+}
+
+#[test]
+fn day_cost_none_without_currency() {
+    assert!(
+        day_cost(
+            &[hc_hp_period()],
+            None,
+            nd("2026-02-10"),
+            &totals(1.0, 1.0, 0.0)
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn day_cost_none_before_first_period() {
+    assert!(
+        day_cost(
+            &[hc_hp_period()],
+            Some("EUR"),
+            nd("2025-12-31"),
+            &totals(1.0, 1.0, 0.0)
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn build_grid_day_carries_cost() {
+    let (h, r) = (history(), readings());
+    let prices = [hc_hp_period()];
+    let day = build_grid_day(&DayInput {
+        prices: &prices,
+        currency: Some("EUR"),
+        ..input("2026-10-23", &h, &r, at("2026-10-24 09:00:00"))
+    });
+    assert!(day.cost.is_some());
 }

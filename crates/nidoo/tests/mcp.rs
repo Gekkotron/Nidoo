@@ -79,6 +79,7 @@ pub(crate) const EXPECTED_TOOLS: &[&str] = &[
     "preview_schedule",
     "get_history",
     "get_grid_day",
+    "get_energy_cost",
     "send_notification",
     "speak",
     "list_alerts",
@@ -1685,6 +1686,44 @@ async fn get_grid_day_is_listed_read_only() {
     assert_eq!(result.is_error, Some(true));
     let text = text_of(&result);
     assert!(text.contains("history_unavailable"), "{text}");
+
+    client.cancel().await.expect("close");
+}
+
+#[tokio::test]
+async fn get_energy_cost_is_listed_read_only() {
+    let server = Server::start().await;
+    let client = server.client().await;
+
+    let tools = client.list_all_tools().await.expect("list tools");
+    let tool = tools
+        .iter()
+        .find(|tool| tool.name == "get_energy_cost")
+        .expect("get_energy_cost is listed");
+    assert_eq!(
+        tool.annotations.as_ref().and_then(|a| a.read_only_hint),
+        Some(true)
+    );
+
+    let result = call(
+        &client,
+        "get_energy_cost",
+        json!({"from": "2026-01-01", "to": "2026-01-31"}),
+    )
+    .await;
+    assert_eq!(result.is_error, Some(true));
+    let text = text_of(&result);
+    assert!(text.contains("history_unavailable"), "{text}");
+
+    let result = call(
+        &client,
+        "get_energy_cost",
+        json!({"from": "2026-02-01", "to": "2026-01-01"}),
+    )
+    .await;
+    assert_eq!(result.is_error, Some(true));
+    let text = text_of(&result);
+    assert!(text.contains("bad_request"), "{text}");
 
     client.cancel().await.expect("close");
 }

@@ -2,7 +2,7 @@
 //! Results are objects (the MCP `structuredContent` must be one), so lists are wrapped.
 
 use nidoo_api::{
-    Ambiance, AmbianceView, AreaView, BridgeView, ConnectionStatus, DailyPer, DeviceView,
+    Ambiance, AmbianceView, AreaView, BridgeView, ConnectionStatus, CostPer, DailyPer, DeviceView,
     EnergyKind, EntityView, GroupSpec, GroupView, HistoryDaily, HistoryExtent, HistoryFields,
     HistoryRange, HistorySeries, HistoryToday, IgnoredView, LastChangeItem, NetworkWatchSpec,
     NetworkWatchView, OverridePatch, RunStatus, VirtualSpec,
@@ -697,6 +697,16 @@ pub enum HistoryWhat {
 pub struct GetGridDayParams {
     /// The house-local day, `YYYY-MM-DD`; today when absent.
     pub date: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct GetEnergyCostParams {
+    /// First house-local day, `YYYY-MM-DD`.
+    pub from: String,
+    /// Last house-local day, `YYYY-MM-DD`, inclusive; capped at today. At most 400 days from `from`.
+    pub to: String,
+    /// `day` or `month` (default): how the rows are bucketed.
+    pub per: Option<CostPer>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

@@ -218,6 +218,88 @@ const GRID_DAY: &str = r#"{
     "has_export": true, "tariffs": true
 }"#;
 
+const GRID_DAY_COST: &str = r#"{
+    "date": "2026-10-24", "today": "2026-10-24", "first_date": "2026-01-15",
+    "day_slots": 48,
+    "slots": [{"start": 0, "local": "00:00", "off_peak": 0.4, "peak": 0.2, "export": 0.1}],
+    "bands": [], "totals": {"off_peak": 7.2, "peak": 9.9, "export": 3.1},
+    "has_export": true, "tariffs": true,
+    "cost": {"currency": "EUR", "supplier": null, "off_peak": 1.10, "peak": 1.80,
+             "subscription": 0.52, "export": 0.0, "total": 3.42}
+}"#;
+
+fn grid_entities() -> Vec<EntityView> {
+    let mut grid = sensor("grid", "Grid power", "W", 1300.0, role("grid"));
+    grid.ui.energy_meter = Some("grid_energy".into());
+    vec![
+        grid,
+        sensor(
+            "grid_energy",
+            "Grid energy",
+            "kWh",
+            1250.0,
+            UiOverride::default(),
+        ),
+    ]
+}
+
+#[wasm_bindgen_test]
+async fn grid_day_card_shows_cost_line() {
+    web_sys::window()
+        .unwrap()
+        .local_storage()
+        .unwrap()
+        .unwrap()
+        .set_item("nidoo.lang", "fr")
+        .unwrap();
+    let stub = FetchStub::install();
+    stub.reply("GET", "/api/v1/history/grid_day", 200, GRID_DAY_COST);
+    let lang = RwSignal::new(Lang::Fr);
+    let host = mount_lang(grid_entities(), lang);
+    gloo_timers::future::TimeoutFuture::new(300).await;
+    tick().await;
+    assert_eq!(
+        text(&host, ".energy-day__cost"),
+        "3,42\u{a0}€ · HC 1,10 · HP 1,80 · abo 0,52 Bilan →"
+    );
+    let link = host
+        .query_selector(".energy-day__cost a")
+        .unwrap()
+        .expect("report link");
+    assert_eq!(
+        link.get_attribute("href").as_deref(),
+        Some("/energy/report")
+    );
+
+    lang.set(Lang::En);
+    tick().await;
+    assert_eq!(
+        text(&host, ".energy-day__cost"),
+        "€3.42 · off-peak 1.10 · peak 1.80 · subscription 0.52 Report →"
+    );
+    drop(stub);
+}
+
+#[wasm_bindgen_test]
+async fn grid_day_card_invites_to_add_prices() {
+    let stub = FetchStub::install();
+    stub.reply("GET", "/api/v1/history/grid_day", 200, GRID_DAY);
+    let lang = RwSignal::new(Lang::En);
+    let host = mount_lang(grid_entities(), lang);
+    gloo_timers::future::TimeoutFuture::new(300).await;
+    tick().await;
+    assert_eq!(text(&host, ".energy-day__cost"), "Add your prices");
+    let link = host
+        .query_selector(".energy-day__cost a")
+        .unwrap()
+        .expect("link");
+    assert_eq!(
+        link.get_attribute("href").as_deref(),
+        Some("/settings/home")
+    );
+    drop(stub);
+}
+
 fn all_text(host: &Element) -> String {
     host.text_content().unwrap_or_default()
 }

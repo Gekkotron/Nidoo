@@ -84,6 +84,20 @@ impl EnergyMeters {
         }
     }
 
+    /// The production counter of every `solar` sensor with its kWh per unit (Wh is 0.001),
+    /// ids sorted and each counted once.
+    pub fn solar_counters(all: &[EnergyEntity]) -> Vec<(String, f64)> {
+        let mut out: Vec<(String, f64)> = all
+            .iter()
+            .filter(|e| e.role == Some(EnergyRole::Solar))
+            .filter_map(|s| Self::meter_for(s, all))
+            .filter_map(|c| Some((c.id.clone(), EnergyUnits::factor(c.unit.as_deref())?)))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.dedup_by(|a, b| a.0 == b.0);
+        out
+    }
+
     /// Every entity reporting an energy unit.
     pub fn counters(all: &[EnergyEntity]) -> Vec<&EnergyEntity> {
         all.iter().filter(|e| is_counter(e)).collect()

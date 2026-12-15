@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use nidoo_core::energy::{OffPeakDevice, OffPeakEntry, OffPeakWindow};
+pub use nidoo_core::energy::{OffPeakDevice, OffPeakEntry, OffPeakWindow, PricePeriod};
 
 /// What the home header needs from the user. Every field is optional.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -41,6 +41,16 @@ pub struct HomeSettings {
     /// does not know the field cannot turn the alarms off by saving the other settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_up: Option<bool>,
+    /// The ISO 4217 code of the money the prices are in (`EUR`, `USD`, `GBP`, `CHF` ...). Unset
+    /// means no cost is shown anywhere, even with periods. A document without it keeps the
+    /// stored code; once set it can be changed but not unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// The dated electricity prices, kept sorted by `since`; the client owns the list, so past
+    /// periods can be added and edited. Prices include tax. Absent keeps the stored list (an
+    /// older client cannot erase it by saving the other settings); `[]` clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prices: Option<Vec<PricePeriod>>,
 }
 
 /// The assistant's range when the home settings leave it unset, in °C.
@@ -54,6 +64,11 @@ impl HomeSettings {
             self.assist_min_c.unwrap_or(ASSIST_DEFAULT_MIN_C),
             self.assist_max_c.unwrap_or(ASSIST_DEFAULT_MAX_C),
         )
+    }
+
+    /// The price periods, empty when none are set.
+    pub fn price_periods(&self) -> &[PricePeriod] {
+        self.prices.as_deref().unwrap_or(&[])
     }
 
     /// Whether the Wake-up page is on (unset is off).
@@ -106,6 +121,28 @@ mod tests {
                 "energy_view": "classic"
             })
         );
+    }
+
+    #[test]
+    fn home_settings_without_prices_parses() {
+        let s: HomeSettings =
+            serde_json::from_value(json!({"eco_setpoint": 15.0, "off_peak": []})).unwrap();
+        assert_eq!((s.prices.clone(), s.currency.clone()), (None, None));
+        assert!(s.price_periods().is_empty());
+    }
+
+    #[test]
+    fn prices_absent_are_not_serialized() {
+        let v = serde_json::to_value(HomeSettings::default()).unwrap();
+        assert!(v.get("prices").is_none() && v.get("currency").is_none());
+        let s = HomeSettings {
+            prices: Some(vec![]),
+            currency: Some("EUR".into()),
+            ..HomeSettings::default()
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["prices"], json!([]));
+        assert_eq!(v["currency"], json!("EUR"));
     }
 
     #[test]

@@ -879,3 +879,11 @@ label.assist-set__item {
   overflow-wrap: anywhere;
   font-size: 0.8rem;
 }
+
+/* Not part of a printed sheet. Here, after the base rules, so it wins. */
+@media print {
+  .assist-fab,
+  .assist-panel {
+    display: none;
+  }
+}

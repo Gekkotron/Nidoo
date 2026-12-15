@@ -138,7 +138,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 ### Web UI
 
 - [ ] **P2** An "offline, reconnecting" banner *(unchecked)*: the connection state shows only in the sidebar badge (`crates/nidoo-web/src/ws.rs:26-76`), hidden in the drawer on a phone. Disable the dashboard cards while offline.
-- [ ] **P2** Release profile for size: `[profile.release]` only sets `incremental = true` (`Cargo.toml:67`); try `lto`, `opt-level = "s"` and `codegen-units = 1` for the wasm bundle. Measure the bundle first.
+- [x] **P2** Release profile for size: `[profile.release]` only sets `incremental = true` (`Cargo.toml:67`); try `lto`, `opt-level = "s"` and `codegen-units = 1` for the wasm bundle. Measure the bundle first. Done 2026-12-13: a `wasm-release` profile (fat LTO, `codegen-units = 1`, `opt-level = "s"`) that `trunk build --release` selects (`data-cargo-profile-release` in `index.html`, so `trunk serve` stays on the dev profile); the wasm went from 19.8 MB to 13.6 MB (brotli 4.08 to 3.09 MB, gzip 6.02 to 4.22 MB). The native hub keeps `release`.
 - [ ] **P3** The devices page renders every row *(unchecked)*: add a render cap or windowing for houses with 300+ devices.
 - [x] **P3** A test that the docs list every dashboard widget kind and span (`nidoo_core::dashboard::WidgetKind` against `docs/users/web-ui.md`). Done 2026-12-09: `web-ui.md` has a widget table (kind, sizes) that `nidoo-core/tests/dashboard_docs.rs` checks against `WidgetKind::ALL` and `allowed_spans`; it added the missing media player row.
 
@@ -154,7 +154,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 
 - [ ] **P2** Energy cost in currency: tariffs are modelled (`crates/nidoo-core/src/energy/tariff`) but nothing has a price. A peak, off-peak and export price setting, cost per day and month, savings from solar. The prerequisite of the comfort ↔ cost slider.
 - [ ] **P2** Device health digest *(unchecked)*: low battery, silent for N days, weak link, as a report, an MCP tool, a flow trigger and a push. The devices page already shows battery and link quality; "last seen" is missing.
-- [ ] **P2** Installable PWA: no manifest or service worker in `crates/nidoo-web/index.html`. A manifest and a service worker caching the hashed assets, `index.html` network-first. Opens web push, an iOS answer without a native app.
+- [x] **P2** Installable PWA: no manifest or service worker in `crates/nidoo-web/index.html`. A manifest and a service worker caching the hashed assets, `index.html` network-first. Opens web push, an iOS answer without a native app. Done 2026-12-14: `manifest.webmanifest` + `sw.js` (hashed assets cache-first, the page network-first, API/WS/MCP untouched) copied by Trunk and registered from `index.html`.
 - [x] **P2** CSV export from the history page, the energy day chart and the daily bars (the only download today is the backup file). Done 2026-12-13 (T-063): an **Export CSV** button under the history page chart (lines and daily/monthly bars) and under the Energy tab's grid day chart; built in the browser from the data on screen (`crates/nidoo-web/src/csv.rs`).
 - [ ] **P2** Persisted flow runs and a dry run: runs are kept in memory only (`crates/nidoo/src/flows/store.rs:42`) and a restart loses them; nothing simulates a flow against a given state without sending commands.
 - [ ] **P2** Flow nodes: write a virtual entity (variable, counter), an on-error output; check whether `limit` covers debounce and throttle.

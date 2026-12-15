@@ -89,6 +89,26 @@ fn grid_counters_without_export() {
 }
 
 #[test]
+fn solar_counters_pick_the_solar_meter() {
+    let mut all = house();
+    // The solar sensor pairs with its production twin; report it in Wh.
+    all[5].unit = Some("Wh".to_string());
+    assert_eq!(
+        EnergyMeters::solar_counters(&all),
+        vec![(
+            "0xa4c13898428fae3a_energy_produced_b_zigbee2mqtt".to_string(),
+            0.001
+        )]
+    );
+    assert!(EnergyMeters::solar_counters(&[]).is_empty());
+    // A second solar sensor on the same counter is counted once.
+    let mut twice = house();
+    twice[0].role = Some(EnergyRole::Solar);
+    twice[0].meter = Some("0xa4c13898428fae3a_energy_produced_b_zigbee2mqtt".to_string());
+    assert_eq!(EnergyMeters::solar_counters(&twice).len(), 1);
+}
+
+#[test]
 fn grid_pairs_with_energy_a() {
     let all = house();
     let grid = &all[0];
