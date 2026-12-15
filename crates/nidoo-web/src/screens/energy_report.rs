@@ -319,8 +319,8 @@ pub fn EnergyReportScreen() -> impl IntoView {
                         type="button"
                         class="btn btn--compact energy-report__nav"
                         aria-label=move || word(lang(), EnergyText::NextYear)
-                        disabled=move || year.get() >= current_year
-                        on:click=move |_| year.update(|y| *y += 1)
+                        disabled={move || year.get() >= current_year}
+                        on:click={move |_| year.update(|y| *y += 1)}
                     >
                         "›"
                     </button>

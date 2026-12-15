@@ -78,7 +78,9 @@ async fn report_renders_months_and_tiles() {
     let today = today();
     let ((from, to), (last_from, last_to)) = year_ranges(today.year(), today);
     let stub = FetchStub::install();
-    let url = |f: NaiveDate, t: NaiveDate| format!("/api/v1/energy/cost?from={f}&to={t}&per=month");
+    // gloo's `Request::get` leaves a trailing `&` on the query; sibling tests stub it too.
+    let url =
+        |f: NaiveDate, t: NaiveDate| format!("/api/v1/energy/cost?from={f}&to={t}&per=month&");
     let this_year = report(
         from,
         to,
