@@ -306,4 +306,63 @@ mod tests {
             "nidoo-sensor-temp-salon-7d.csv"
         );
     }
+
+    /// The user guide's "Export to CSV" paragraph, which lists each file's columns.
+    fn export_doc() -> &'static str {
+        let doc = include_str!("../../../docs/users/history.md");
+        let start = doc
+            .find("### Export to CSV")
+            .expect("history.md has an Export to CSV section");
+        let rest = &doc[start..];
+        let end = rest[3..].find("\n#").map_or(rest.len(), |i| i + 3);
+        &rest[..end]
+    }
+
+    /// `(`a`, `b`)`: how the guide writes a header's columns.
+    fn as_documented(csv: &str) -> String {
+        let header = &body(csv)[0];
+        let cols: Vec<String> = header.split(',').map(|c| format!("`{c}`")).collect();
+        format!("({})", cols.join(", "))
+    }
+
+    #[test]
+    fn the_user_guide_lists_every_export_column() {
+        let doc = export_doc();
+        let series = HistorySeries {
+            window: 60,
+            points: vec![],
+            span: None,
+        };
+        let daily = HistoryDaily {
+            days: vec![],
+            span: None,
+        };
+        let grid = GridDay {
+            date: String::new(),
+            today: String::new(),
+            first_date: None,
+            day_slots: 48,
+            slots: vec![],
+            bands: vec![],
+            totals: nidoo_api::GridTotals {
+                off_peak: 0.0,
+                peak: 0.0,
+                export: 0.0,
+            },
+            has_export: false,
+            tariffs: false,
+            cost: None,
+        };
+        for csv in [
+            series_csv(&series, None),
+            daily_csv(&daily, DailyPer::Day),
+            grid_day_csv(&grid),
+        ] {
+            let cols = as_documented(&csv);
+            assert!(
+                doc.contains(&cols),
+                "docs/users/history.md does not list {cols}"
+            );
+        }
+    }
 }
