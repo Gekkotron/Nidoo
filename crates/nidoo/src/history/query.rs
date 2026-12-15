@@ -305,6 +305,7 @@ pub fn build_grid_day(input: &DayInput) -> GridDay {
 }
 
 /// `GET /history/grid_day`: what crossed the grid meter on `date` (today when `None`).
+#[allow(clippy::too_many_arguments)]
 pub async fn grid_day(
     h: &History,
     counters: &GridCounters,
