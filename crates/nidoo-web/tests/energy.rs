@@ -262,6 +262,9 @@ async fn grid_day_card_shows_cost_line() {
         text(&host, ".energy-day__cost"),
         "3,42\u{a0}€ · HC 1,10 · HP 1,80 · abo 0,52 Bilan →"
     );
+    // Export pays nothing on this day, so it is not called sold.
+    let totals = text(&host, ".energy-day__totals");
+    assert!(totals.contains("Injecté (perdu) 3,1\u{a0}kWh"), "{totals}");
     let link = host
         .query_selector(".energy-day__cost a")
         .unwrap()
@@ -397,7 +400,7 @@ async fn energy_follows_the_language_toggle() {
         "1,3\u{a0}kW",
         "1\u{202f}250\u{a0}kWh",
         "Acheté 17,1\u{a0}kWh",
-        "Vendu 3,1\u{a0}kWh",
+        "Injecté 3,1\u{a0}kWh",
         "Aujourd'hui",
     ] {
         assert!(fr.contains(word), "missing {word:?} in {fr}");
@@ -431,7 +434,7 @@ async fn energy_follows_the_language_toggle() {
         "1.3\u{a0}kW",
         "1\u{2009}250\u{a0}kWh",
         "Bought 17.1\u{a0}kWh",
-        "Sold 3.1\u{a0}kWh",
+        "Exported 3.1\u{a0}kWh",
         "Today",
     ] {
         assert!(en.contains(word), "missing {word:?} in {en}");
