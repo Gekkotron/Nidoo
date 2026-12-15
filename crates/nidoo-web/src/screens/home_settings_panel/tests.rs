@@ -345,3 +345,25 @@ fn hub_prices_message_maps_to_field() {
         Some(Field::Currency)
     );
 }
+
+#[test]
+fn a_code_the_picker_does_not_offer_shows_other_whenever_it_arrives() {
+    // The draft can be refilled after the panel opened (direct visit, another tab, the MCP).
+    assert!(prices::shows_other("SEK", false));
+    assert_eq!(prices::select_value("SEK", false), "other");
+    assert!(!prices::shows_other("EUR", false));
+    assert_eq!(prices::select_value("EUR", false), "EUR");
+    assert!(!prices::shows_other("", false));
+    assert_eq!(prices::select_value("", false), "");
+    // Picked by hand: Other stays on while the code is typed, even one that is offered.
+    assert!(prices::shows_other("", true));
+    assert_eq!(prices::select_value("EUR", true), "other");
+}
+
+#[test]
+fn the_empty_currency_choice_is_only_offered_while_none_is_set() {
+    assert!(prices::offers_blank(""));
+    assert!(prices::offers_blank("  "));
+    assert!(!prices::offers_blank("EUR"));
+    assert!(!prices::offers_blank("SEK"));
+}

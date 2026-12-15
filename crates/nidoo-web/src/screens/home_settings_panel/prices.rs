@@ -80,37 +80,49 @@ pub fn price_rows_to_periods(_lang: Lang, rows: &[PriceRow]) -> Result<Vec<Price
         .collect()
 }
 
+/// Whether the picker is on "Other": the code is not one it offers, or Other was picked. Read from
+/// the draft each time, so a draft refilled after the panel opened still shows its code.
+pub(super) fn shows_other(currency: &str, picked_other: bool) -> bool {
+    picked_other || (!currency.is_empty() && !CURRENCIES.contains(&currency))
+}
+
+/// The picker's value for `currency`: `other` while [`shows_other`], else the code itself.
+pub(super) fn select_value(currency: &str, picked_other: bool) -> String {
+    if shows_other(currency, picked_other) {
+        "other".to_owned()
+    } else {
+        currency.to_owned()
+    }
+}
+
+/// Whether the picker offers the empty "Choose…" choice: only while no code is set, since the hub
+/// keeps a currency once one is stored (it can be changed, not unset).
+pub(super) fn offers_blank(currency: &str) -> bool {
+    currency.trim().is_empty()
+}
+
 /// The currency picker, the period rows and add/delete. `children` render under the block, where
 /// the caller shows its validation messages.
 #[component]
 pub fn PriceEditor(draft: RwSignal<Draft>, children: Children) -> impl IntoView {
     let lang = use_context::<RwSignal<Lang>>();
     let t = move |k: HomeText| home_text(lang.map_or(Lang::En, |l| l.get()), k);
-    // "Other" is on when the code is not one of the offered ones, or was picked.
-    let other =
-        RwSignal::new(draft.with_untracked(|d| {
-            !d.currency.is_empty() && !CURRENCIES.contains(&d.currency.as_str())
-        }));
-    let select_value = move || {
-        draft.with(|d| {
-            if other.get() {
-                "other".to_owned()
-            } else {
-                d.currency.clone()
-            }
-        })
-    };
+    // Other was picked by hand; a code the picker does not offer shows Other on its own.
+    let picked_other = RwSignal::new(false);
+    let other = move || draft.with(|d| shows_other(&d.currency, picked_other.get()));
+    let value = move || draft.with(|d| select_value(&d.currency, picked_other.get()));
+    let blank = move || draft.with(|d| offers_blank(&d.currency));
     let pick = move |ev| {
         let v = event_target_value(&ev);
         if v == "other" {
-            other.set(true);
+            picked_other.set(true);
             draft.update(|d| {
                 if CURRENCIES.contains(&d.currency.as_str()) {
                     d.currency.clear();
                 }
             });
         } else {
-            other.set(false);
+            picked_other.set(false);
             draft.update(|d| d.currency = v);
         }
     };
@@ -132,10 +144,17 @@ pub fn PriceEditor(draft: RwSignal<Draft>, children: Children) -> impl IntoView 
                 <select
                     id="home-Currency"
                     class="field"
-                    prop:value=select_value
+                    prop:value=value
                     on:change=pick
                 >
-                    <option value="">{move || t(HomeText::CurrencyChoose)}</option>
+                    {move || {
+                        blank()
+                            .then(|| {
+                                view! {
+                                    <option value="">{move || t(HomeText::CurrencyChoose)}</option>
+                                }
+                            })
+                    }}
                     {CURRENCIES
                         .iter()
                         .map(|c| view! { <option value=*c>{*c}</option> })
@@ -143,8 +162,7 @@ pub fn PriceEditor(draft: RwSignal<Draft>, children: Children) -> impl IntoView 
                     <option value="other">{move || t(HomeText::CurrencyOther)}</option>
                 </select>
                 {move || {
-                    other
-                        .get()
+                    other()
                         .then(|| {
                             view! {
                                 <input
