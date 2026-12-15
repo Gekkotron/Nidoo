@@ -272,6 +272,28 @@ body {
   min-width: 0;
 }
 
+/* The hub is out of reach: say so over the screen, and grey out what a tap could not reach. */
+.connection-banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--offline);
+  background: color-mix(in srgb, var(--offline) 15%, var(--bg, Canvas));
+  border-bottom: 1px solid color-mix(in srgb, var(--offline) 40%, transparent);
+}
+
+.connection-banner[hidden] {
+  display: none;
+}
+
+.shell--offline .dashboard-grid > .widget {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 /* Full height with its own scroll when it overflows. No backdrop-filter: that would make the
    sidebar the containing block of fixed descendants. */
 .sidebar {
