@@ -8,11 +8,24 @@ cd "$(git rev-parse --show-toplevel)"
 config=.github/dependabot.yml
 status=0
 
-# Prints "<ecosystem> <directory>" for each update entry.
+# The parser reads one "directory:" per entry. The multi-directory form would be
+# silently skipped, so refuse it instead of failing later with a false report.
+if grep -qE '^[[:space:]]*directories:' "$config"; then
+  echo "$config: the directories: list is not supported, write one entry per directory" >&2
+  exit 1
+fi
+
+# Prints "<ecosystem> <directory>" for each update entry. Quotes and trailing
+# comments are stripped from the values.
 entries() {
   awk '
-    /package-ecosystem:/ { eco = $NF }
-    /^[[:space:]]+directory:/ { print eco, $NF }
+    /package-ecosystem:/ { eco = $NF; gsub(/["\047]/, "", eco) }
+    /^[[:space:]]+directory:/ {
+      dir = $2
+      sub(/#.*/, "", dir)
+      gsub(/["\047]/, "", dir)
+      print eco, dir
+    }
   ' "$config"
 }
 
@@ -52,7 +65,7 @@ while read -r file; do
     Cargo.lock|*/Cargo.lock) eco=cargo ;;
     package-lock.json|*/package-lock.json) eco=npm ;;
   esac
-  if ! grep -qx "$eco $dir" <<< "$declared"; then
+  if ! grep -qxF "$eco $dir" <<< "$declared"; then
     echo "$config: no $eco entry for $dir (it has $(basename "$file"))"
     status=1
   fi

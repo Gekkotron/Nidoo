@@ -148,6 +148,7 @@ jobs:
       # Drop the folder and the crate's build output so the libs are fetched again.
       - run: rm -rf target/sherpa-onnx-prebuilt && cargo clean -p sherpa-onnx-sys
       - run: tools/tests/update_test.sh
+      - run: tools/tests/dependabot-check_test.sh
       - run: shellcheck tools/*.sh tools/ci/*.sh tools/tests/*.sh
       - run: tools/ci/brand-check.sh
       - run: tools/ci/stack-check.sh
