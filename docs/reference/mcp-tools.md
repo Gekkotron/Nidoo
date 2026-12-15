@@ -108,6 +108,7 @@ Network presence needs `network.enabled`, on by default; otherwise these tools a
 | --- | --- |
 | `get_history` | One slice of an entity's history, available only when the database is connected (**Settings → Database**). Args: `entity`, `what`, and by `what`: `series` needs `range` (`1h`, `6h`, `24h`, `7d`, `30d`, `1y`); `fields` needs `range` too and returns every value the entity reports over time, one track each (its headline word when the main chart does not draw it, then fields such as a vacuum's `battery` and `fan_speed`; same shape as `GET /history/fields`); `daily` needs `days` (7, 30 or 365) and `kind` (`counter` or `power`); `today` needs `kind`; `last_change` needs nothing more. The reply is a one-field object named after `what`. Errors read `history_unavailable: …` or `not_recorded: …`. |
 | `get_grid_day` | What crossed the grid meter on one house-local day, per half hour: kWh bought off-peak and peak, kWh sold, with the day's totals and off-peak bands (the shape of `GET /history/grid_day`). Args: `date` (`YYYY-MM-DD`, today when absent). Errors read `history_unavailable: …`, `no_grid_meter: …` or `bad_request: …`. |
+| `get_energy_cost` | What the grid energy cost over the house-local days `from`..=`to`, per `day` or `month`: kWh (off-peak, peak, export, solar produced and used when a production counter exists), the cost (energy, subscription, export income; `total` subtracts the income), the solar saving and the hours of data behind each row, with totals (the shape of `GET /energy/cost`). Prices come from `get_home_settings`. Args: `from`, `to` (`YYYY-MM-DD`, `to` capped at today, at most 400 days), `per` (`day` or `month`, default `month`). Errors read `history_unavailable: …`, `no_grid_meter: …` or `bad_request: …`. |
 
 ## Weather
 
@@ -206,4 +207,4 @@ Some routes have no tool, because they are admin routes, stream binary data or h
 
 ## Count
 
-Thirty-two tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs`, two in `alarm_tools.rs` and three in `assist_tools.rs`: 32 + 9 + 11 + 4 + 5 + 2 + 3 = 66.
+Thirty-three tools live in `tools.rs` (house, system, sensor supervisor, overrides, command, groups, network, virtual, history, notifications, weather, solar, home settings), nine in `flow_tools.rs`, eleven in `climate_tools.rs`, four in `ambiance_tools.rs`, five in `dashboard_tools.rs`, two in `alarm_tools.rs` and three in `assist_tools.rs`: 33 + 9 + 11 + 4 + 5 + 2 + 3 = 67.

@@ -238,3 +238,54 @@ async fn mcp_set_and_get_home_settings() {
     assert_eq!(hub.home_settings().eco_setpoint, Some(16.5));
     client.cancel().await.expect("close");
 }
+
+#[tokio::test]
+async fn mcp_set_home_settings_round_trips_prices() {
+    let (hub, _rx) = hub();
+    let addr = serve(&hub).await;
+    let transport = StreamableHttpClientTransport::from_uri(format!("http://{addr}/mcp"));
+    let client = ().serve(transport).await.expect("mcp initialize");
+
+    let call = |name: &'static str, args: Value| {
+        let client = &client;
+        async move {
+            let Value::Object(map) = args else {
+                panic!("arguments must be an object")
+            };
+            client
+                .call_tool(CallToolRequestParams::new(name).with_arguments(map))
+                .await
+                .expect("call")
+        }
+    };
+
+    let set = call(
+        "set_home_settings",
+        json!({"settings": {
+            "currency": "EUR",
+            "prices": [
+                {"since": "2026-06-01", "peak_kwh": 0.25},
+                {"since": "2025-01-01", "peak_kwh": 0.2, "off_peak_kwh": 0.15},
+            ],
+        }}),
+    )
+    .await;
+    assert_ne!(set.is_error, Some(true), "{set:?}");
+    let got = call("get_home_settings", json!({})).await;
+    let doc = got.structured_content.expect("structured");
+    assert_eq!(doc["currency"], "EUR");
+    assert_eq!(doc["prices"][0]["since"], "2025-01-01");
+    assert_eq!(doc["prices"][1]["since"], "2026-06-01");
+
+    let set = call(
+        "set_home_settings",
+        json!({"settings": {"eco_setpoint": 17}}),
+    )
+    .await;
+    assert_ne!(set.is_error, Some(true), "{set:?}");
+    let got = call("get_home_settings", json!({})).await;
+    let doc = got.structured_content.expect("structured");
+    assert_eq!(doc["currency"], "EUR");
+    assert_eq!(doc["prices"].as_array().map(Vec::len), Some(2));
+    client.cancel().await.expect("close");
+}

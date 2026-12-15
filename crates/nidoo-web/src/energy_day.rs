@@ -2,10 +2,10 @@
 //! scale, hour ticks, tooltip and totals wording.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
-pub use nidoo_api::{GridDay, GridSlot, GridTotals};
+pub use nidoo_api::{DayCost, GridDay, GridSlot, GridTotals};
 
 use crate::i18n::Lang;
-use crate::i18n::energy::{self as words, EnergyText, lower_first, part_names};
+use crate::i18n::energy::{self as words, EnergyText, cost_part_names, lower_first, part_names};
 use crate::i18n::format::{date_short, decimal, weekday_short, with_unit};
 
 fn date(s: &str) -> Option<NaiveDate> {
@@ -134,6 +134,25 @@ pub fn totals_text(lang: Lang, day: &GridDay) -> (String, Option<String>, Option
         )
     });
     (bought, split, sold)
+}
+
+/// The day's cost on one line: the total, then its parts ("3,42 € · HC 1,10 · HP 1,80 · abo 0,52").
+/// Without off-peak hours the energy is one part; income from export shows once it reaches 0.01.
+pub fn cost_line(lang: Lang, cost: &DayCost, tariffs: bool) -> String {
+    let (off_peak, peak, subscription, energy, export) = cost_part_names(lang);
+    let n = |v: f64| decimal(lang, v, 2);
+    let mut parts = vec![crate::money::money(lang, cost.total, &cost.currency)];
+    if tariffs {
+        parts.push(format!("{off_peak} {}", n(cost.off_peak)));
+        parts.push(format!("{peak} {}", n(cost.peak)));
+    } else {
+        parts.push(format!("{energy} {}", n(cost.off_peak + cost.peak)));
+    }
+    parts.push(format!("{subscription} {}", n(cost.subscription)));
+    if cost.export >= 0.005 {
+        parts.push(format!("{export} {}", n(cost.export)));
+    }
+    parts.join(" · ")
 }
 
 /// Where unix second `t` falls on the day axis, 0 to 1.

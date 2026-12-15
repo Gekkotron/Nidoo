@@ -9,6 +9,8 @@ fn draft(eco: &str, cold: &str, hot: &str) -> Draft {
         hot: hot.into(),
         off_peak: vec![],
         off_peak_device: None,
+        prices: vec![],
+        currency: String::new(),
     }
 }
 
@@ -85,6 +87,8 @@ fn full(eco: &str, mode: Option<&str>) -> Draft {
         hot: "26".into(),
         off_peak: vec![],
         off_peak_device: None,
+        prices: vec![],
+        currency: String::new(),
     }
 }
 
@@ -228,5 +232,116 @@ fn off_peak_messages_map_to_field() {
     assert_eq!(
         message_key(Field::OffPeak, "off_peak window 2: start equals end"),
         Some(HomeText::StartEqualsEnd)
+    );
+}
+
+fn price_period(since: &str, peak: f64, off_peak: Option<f64>) -> nidoo_api::PricePeriod {
+    nidoo_api::PricePeriod {
+        since: since.into(),
+        supplier: Some("Octopus".into()),
+        peak_kwh: peak,
+        off_peak_kwh: off_peak,
+        subscription_month: 12.5,
+        export_kwh: 0.04,
+    }
+}
+
+#[test]
+fn draft_round_trips_prices() {
+    let s = HomeSettings {
+        prices: Some(vec![
+            price_period("2026-01-01", 0.1807, Some(0.1486)),
+            price_period("2026-08-01", 0.2, None),
+        ]),
+        currency: Some("EUR".into()),
+        ..HomeSettings::default()
+    };
+    let fr = Draft::new(Lang::Fr, &s);
+    assert_eq!(fr.prices[0].peak, "0,1807");
+    assert_eq!(fr.prices[0].subscription, "12,5");
+    assert_eq!(fr.prices[1].off_peak, "");
+    assert_eq!(fr.currency, "EUR");
+    let back = draft_to_settings(&fr).unwrap();
+    assert_eq!(back.prices, s.prices);
+    assert_eq!(back.currency, s.currency);
+    assert_eq!(
+        draft_to_settings(&Draft::new(Lang::En, &s)).unwrap().prices,
+        s.prices
+    );
+}
+
+#[test]
+fn web_always_sends_prices_and_currency_when_chosen() {
+    let s = draft_to_settings(&Draft::default()).unwrap();
+    assert_eq!(s.prices, Some(vec![]));
+    assert_eq!(s.currency, None);
+}
+
+#[test]
+fn bad_price_points_at_prices_field() {
+    let row = PriceRow {
+        since: "2026-01-01".into(),
+        peak: "0,18x".into(),
+        ..PriceRow::default()
+    };
+    let d = Draft {
+        prices: vec![row],
+        currency: "EUR".into(),
+        ..Draft::default()
+    };
+    assert_eq!(draft_to_settings(&d).unwrap_err(), Field::Prices);
+}
+
+#[test]
+fn empty_off_peak_price_is_single_price() {
+    let row = PriceRow {
+        since: "2026-01-01".into(),
+        supplier: "  ".into(),
+        peak: "0,2".into(),
+        ..PriceRow::default()
+    };
+    let p = price_rows_to_periods(Lang::Fr, &[row]).unwrap();
+    assert_eq!(p[0].off_peak_kwh, None);
+    assert_eq!(p[0].supplier, None);
+    assert_eq!((p[0].subscription_month, p[0].export_kwh), (0.0, 0.0));
+}
+
+#[test]
+fn merge_keeps_other_browser_prices_change() {
+    let base = full("15", None);
+    let theirs = Draft {
+        prices: vec![PriceRow {
+            since: "2026-01-01".into(),
+            peak: "0,2".into(),
+            ..PriceRow::default()
+        }],
+        currency: "EUR".into(),
+        ..full("15", None)
+    };
+    // Untouched here: the hub's newer prices and currency win.
+    let got = merge(&base, &base, &theirs);
+    assert_eq!(got.prices, theirs.prices);
+    assert_eq!(got.currency, "EUR");
+    // Edited here: our edit wins.
+    let mine = Draft {
+        currency: "USD".into(),
+        ..full("15", None)
+    };
+    assert_eq!(merge(&base, &mine, &theirs).currency, "USD");
+}
+
+#[test]
+fn hub_prices_message_maps_to_field() {
+    assert_eq!(
+        field_of_message("prices: two periods start on 2026-02-01"),
+        Some(Field::Prices)
+    );
+    assert_eq!(
+        field_of_message("prices need a currency"),
+        Some(Field::Prices)
+    );
+    assert_eq!(
+        field_of_message("currency must be a three-letter code, e.g. EUR"),
+        Some(Field::Currency)
     );
 }

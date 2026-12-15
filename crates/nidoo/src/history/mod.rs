@@ -4,6 +4,7 @@
 //! that has not spoken since boot.
 
 pub mod climate;
+pub mod cost;
 pub mod db;
 pub mod fields;
 pub mod query;

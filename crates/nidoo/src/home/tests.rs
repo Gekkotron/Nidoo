@@ -287,3 +287,78 @@ fn history_falls_back_to_current_windows() {
 fn topic_sits_beside_areas() {
     assert_eq!(topic("nidoo/ui"), "nidoo/ui/_home");
 }
+
+fn period(since: &str, peak: f64) -> nidoo_core::energy::PricePeriod {
+    nidoo_core::energy::PricePeriod {
+        since: since.to_owned(),
+        supplier: None,
+        peak_kwh: peak,
+        off_peak_kwh: None,
+        subscription_month: 0.0,
+        export_kwh: 0.0,
+    }
+}
+
+fn priced(prices: Option<Vec<nidoo_core::energy::PricePeriod>>) -> HomeSettings {
+    HomeSettings {
+        prices,
+        ..HomeSettings::default()
+    }
+}
+
+#[test]
+fn next_document_keeps_prices_when_absent() {
+    let current = priced(Some(vec![period("2026-01-01", 0.2)]));
+    let next = next_document(&current, HomeSettings::default(), day("2026-11-20"));
+    assert_eq!(next.prices, current.prices);
+}
+
+#[test]
+fn next_document_clears_prices_with_empty_list() {
+    let current = priced(Some(vec![period("2026-01-01", 0.2)]));
+    let next = next_document(&current, priced(Some(vec![])), day("2026-11-20"));
+    assert!(next.price_periods().is_empty());
+}
+
+#[test]
+fn next_document_keeps_currency_when_absent() {
+    let current = HomeSettings {
+        currency: Some("EUR".to_owned()),
+        ..HomeSettings::default()
+    };
+    let next = next_document(&current, HomeSettings::default(), day("2026-11-20"));
+    assert_eq!(next.currency.as_deref(), Some("EUR"));
+}
+
+#[test]
+fn next_document_sorts_prices() {
+    let incoming = priced(Some(vec![
+        period("2026-06-01", 0.3),
+        period("2025-01-01", 0.2),
+    ]));
+    let next = next_document(&HomeSettings::default(), incoming, day("2026-11-20"));
+    let sinces: Vec<_> = next
+        .price_periods()
+        .iter()
+        .map(|p| p.since.as_str())
+        .collect();
+    assert_eq!(sinces, ["2025-01-01", "2026-06-01"]);
+}
+
+#[test]
+fn validate_rejects_prices_without_currency() {
+    let doc = priced(Some(vec![period("2026-01-01", 0.2)]));
+    let err = validate(&doc, &registry()).unwrap_err();
+    assert!(err.starts_with("prices need a currency"), "{err}");
+}
+
+#[test]
+fn validate_checks_the_merged_document() {
+    let current = HomeSettings {
+        currency: Some("EUR".to_owned()),
+        ..HomeSettings::default()
+    };
+    let incoming = priced(Some(vec![period("2026-01-01", 0.2)]));
+    let next = next_document(&current, incoming, day("2026-11-20"));
+    assert_eq!(validate(&next, &registry()), Ok(()));
+}

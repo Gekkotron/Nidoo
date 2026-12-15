@@ -9,6 +9,10 @@ text: heating chauffage thermostat temperature maintien hold  # search keywords 
 text: eco heating chauffage thermostat setback  # search keywords for the Room eco card, matched not shown
 text: FR  # language code on the toggle, the same in both languages
 text: EN  # language code on the toggle, the same in both languages
+text: EUR  # ISO currency code matched to its symbol, not shown
+text: USD  # ISO currency code matched to its symbol, not shown
+text: GBP  # ISO currency code matched to its symbol, not shown
+text: CHF  # ISO currency code offered in the currency picker, the same in both languages
 text: Enter  # KeyboardEvent.key value, not shown
 text: Escape  # KeyboardEvent.key value, not shown
 text: ArrowLeft  # KeyboardEvent.key value, not shown

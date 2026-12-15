@@ -7,6 +7,7 @@ mod ambiances;
 mod backup;
 mod broker;
 mod cameras;
+mod cost;
 mod dashboards;
 mod energy;
 mod events;
@@ -44,6 +45,7 @@ pub use backup::{
 };
 pub use broker::{BrokerView, RotationView, SharedClient};
 pub use cameras::{CameraInfo, CamerasView};
+pub use cost::{CostAmounts, CostKwh, CostPer, CostRow, CostTotals, DayCost, EnergyCost};
 pub use dashboards::{
     Dashboard, DashboardReorder, DashboardView, HOUSE_ID, HOUSE_NAME, MAX_CAMERAS, Span, Widget,
     WidgetConfig, WidgetKind, allowed_spans, decode_dashboard,
@@ -61,7 +63,7 @@ pub use history::{
     HistoryFields, HistoryRange, HistorySeries, HistoryToday, LastChange, LastChangeItem,
     TrackData,
 };
-pub use home::{EnergyView, HomeSettings, OffPeakDevice, OffPeakEntry, OffPeakWindow};
+pub use home::{EnergyView, HomeSettings, OffPeakDevice, OffPeakEntry, OffPeakWindow, PricePeriod};
 pub use mobile::{MobileCode, MobileInput, MobileView};
 pub use network::{NetworkWatchSpec, NetworkWatchView, WatchState, WatchStatus};
 pub use setup::{

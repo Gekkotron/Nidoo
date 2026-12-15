@@ -181,3 +181,50 @@ async fn save_keeps_the_energy_view() {
         puts[0].body
     );
 }
+
+/// Sets an input's or select's value and fires `change`, as the browser does when it is committed.
+fn type_into(el: &web_sys::Element, value: &str) {
+    js_sys::Reflect::set(el, &"value".into(), &value.into()).unwrap();
+    el.dispatch_event(&web_sys::Event::new("change").unwrap())
+        .unwrap();
+}
+
+#[wasm_bindgen_test]
+async fn adds_a_price_period_and_saves() {
+    let stub = FetchStub::install();
+    stub.reply("PUT", "/api/v1/home/settings", 200, "{}");
+    let (host, _house) = mount().await;
+    host.query_selector(".home-settings__prices .home-settings__add")
+        .unwrap()
+        .unwrap()
+        .unchecked_into::<web_sys::HtmlElement>()
+        .click();
+    tick().await;
+    let inputs = host
+        .query_selector_all(".home-settings__price input")
+        .unwrap();
+    // Without off-peak hours the columns are: since, supplier, peak, subscription, export.
+    assert_eq!(inputs.length(), 5);
+    let at = |i| inputs.item(i).unwrap().unchecked_into::<web_sys::Element>();
+    type_into(&at(0), "2026-01-01");
+    type_into(&at(2), "0,1807");
+    type_into(
+        &host.query_selector("#home-Currency").unwrap().unwrap(),
+        "EUR",
+    );
+    tick().await;
+    host.query_selector(".home-settings__save")
+        .unwrap()
+        .unwrap()
+        .unchecked_into::<web_sys::HtmlElement>()
+        .click();
+    tick().await;
+    TimeoutFuture::new(50).await;
+    let puts = stub.requests();
+    assert_eq!(puts.len(), 1);
+    let body: serde_json::Value = serde_json::from_str(&puts[0].body).unwrap();
+    assert_eq!(body["currency"], "EUR");
+    assert_eq!(body["prices"].as_array().unwrap().len(), 1);
+    assert_eq!(body["prices"][0]["peak_kwh"], 0.1807);
+    assert_eq!(body["prices"][0]["since"], "2026-01-01");
+}
