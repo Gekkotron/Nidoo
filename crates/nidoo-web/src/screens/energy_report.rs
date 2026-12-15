@@ -88,6 +88,11 @@ fn tiles_view(
     currency: Option<&str>,
     so_far: bool,
 ) -> impl IntoView + use<> {
+    let cost_label = if so_far {
+        EnergyText::TileCost
+    } else {
+        EnergyText::TileCostYear
+    };
     let avg = match (t.avg_price, currency) {
         (Some(p), Some(c)) => unit_price(lang, p, c),
         _ => DASH.to_string(),
