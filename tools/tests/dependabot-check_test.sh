@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Tests for tools/ci/dependabot-check.sh. Each case builds a throwaway git repo
+# with a dependabot.yml and lock files, copies the script in, and asserts on its
+# exit status and output.
+#
+# Usage: tools/tests/dependabot-check_test.sh
+set -euo pipefail
+
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+T=""
+OUT=""
+CODE=0
+
+fail() { echo "FAIL: $*" >&2; [ -n "$OUT" ] && echo "--- output ---" >&2 && echo "$OUT" >&2; exit 1; }
+
+# Fresh repo in $T with the script; the root holds Cargo.lock and Cargo.toml.
+setup() {
+  T="$(mktemp -d "$WORK/case.XXXXXX")"
+  mkdir -p "$T/tools/ci" "$T/.github/workflows"
+  cp "$SRC/tools/ci/dependabot-check.sh" "$T/tools/ci/"
+  : > "$T/Cargo.toml"
+  : > "$T/Cargo.lock"
+  : > "$T/.github/workflows/ci.yml"
+  git -C "$T" init -q
+  git -C "$T" add -A
+  OUT=""
+}
+
+run() {
+  set +e
+  OUT="$(cd "$T" && bash tools/ci/dependabot-check.sh 2>&1)"
+  CODE=$?
+  set -e
+}
+
+expect_pass() {
+  run
+  [ "$CODE" -eq 0 ] || fail "$1: expected exit 0, got $CODE"
+}
+
+expect_fail() {
+  run
+  [ "$CODE" -ne 0 ] || fail "$1: expected a failure, got exit 0"
+}
+
+# 1. The plain layout passes.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_pass "plain layout"
+
+# 2. A quoted directory resolves to the real path.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_pass "quoted directory"
+
+# 3. A trailing comment does not become part of the directory.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: / # the hub workspace
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /   # actions
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_pass "trailing comment"
+
+# 4. A directory that does not exist is still caught, quoted or not.
+setup
+mkdir -p "$T/website"
+: > "$T/website/package-lock.json"
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: "/website" # covered
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+run
+[ "$CODE" -ne 0 ] || fail "quoted npm entry: the manifest is missing, expected failure"
+# The npm entry is covered by its lock file but its manifest is missing: the
+# error must name the directory, not a mangled path.
+case "$OUT" in *"npm entry for /website"*) ;; *) fail "quoted npm entry: message should name /website" ;; esac
+
+# 5. An uncovered lock file is reported.
+setup
+mkdir -p "$T/satellite/mac"
+: > "$T/satellite/mac/Cargo.lock"
+: > "$T/satellite/mac/Cargo.toml"
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_fail "uncovered satellite/mac lock file"
+
+# 6. The multi-directory form is rejected loudly instead of failing falsely.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories:
+      - /
+      - /satellite/mac
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_fail "directories: list"
+case "$OUT" in *"directories"*) ;; *) fail "directories: list should be named in the message" ;; esac
+
+# 7. A directory with regex characters matches exactly (grep -F), not as a pattern.
+setup
+mkdir -p "$T/web.app"
+: > "$T/web.app/package-lock.json"
+: > "$T/web.app/package.json"
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /webXapp
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_fail "regex lookalike must not cover web.app"
+
+echo "dependabot-check tests: all passed"

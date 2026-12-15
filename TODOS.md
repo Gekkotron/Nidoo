@@ -144,7 +144,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 
 ### CI and release
 
-- [ ] **P2** Dependabot (or Renovate) for Cargo, GitHub Actions and `website/` npm; goes with the `cargo audit` item above.
+- [x] Dependabot for Cargo (hub and `satellite/mac`), GitHub Actions and `website/` npm: `.github/dependabot.yml`, weekly, minor and patch bumps grouped; `tools/ci/dependabot-check.sh` keeps every lock file covered.
 - [x] **P2** Fix the known flakes instead of re-running them: `engine_catch_up::link_back_catches_up_skipped_tick` (clock), "web UI browser tests (1/3)" renderer timeout, the `tts_speech` 404 test. Done 2026-12-13: the catch-up test uses an hourly cron 3 min ahead of the clock (a `*/5` one collided with its own boundary); the 404 test no longer pauses tokio's clock over real sockets (expiry is a paused-clock unit test on `Clips`); `ambiances_page::pin_and_move_write_through_put` polls for the PUTs instead of a fixed 50 ms settle. The shard's ~10 min renderer timeout was not reproduced locally: if it recurs, the hang is elsewhere in shard 1.
 - [ ] **P3** A GitHub release with generated notes for each `v*` tag: the version bump tags every merge but nothing lists what changed.
 - [ ] **P3** `cargo check` the `satellite/mac` workspace in CI: it is its own workspace and breaks silently on a `nidoo-satellite` API change.
