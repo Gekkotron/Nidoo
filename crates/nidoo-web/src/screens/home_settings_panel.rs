@@ -5,6 +5,9 @@ use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::task::spawn_local;
 
+mod prices;
+pub use prices::{PriceEditor, PriceRow, price_rows_to_periods};
+
 use nidoo_api::{EntityView, HomeSettings, OffPeakDevice, OffPeakWindow};
 use nidoo_core::model::Kind;
 
@@ -16,7 +19,8 @@ use crate::home_header::mood::{COLD_DEFAULT, HOT_DEFAULT};
 use crate::house::House;
 use crate::i18n::format::{input_number, parse_decimal};
 use crate::i18n::settings::{
-    RULE_BAD_TIME, RULE_BETWEEN, RULE_LOWER_THAN, RULE_NOT_A, RULE_OVERLAP, RULE_START_EQUALS_END,
+    RULE_BAD_TIME, RULE_BETWEEN, RULE_LOWER_THAN, RULE_NEEDS_CURRENCY, RULE_NOT_A, RULE_OVERLAP,
+    RULE_START_EQUALS_END,
 };
 use crate::i18n::{HomeText, Lang, home_text};
 use crate::if_value::{ValueInput, value_input};
@@ -31,6 +35,8 @@ pub enum Field {
     Cold,
     Hot,
     OffPeak,
+    Prices,
+    Currency,
 }
 
 /// The fields as typed: numbers as text, entity pickers as ids, off-peak windows as
@@ -45,6 +51,10 @@ pub struct Draft {
     pub off_peak: Vec<(String, String)>,
     /// The off-peak device as picked: its entity id and the values that mean off-peak.
     pub off_peak_device: Option<(String, Vec<String>)>,
+    /// The price periods as typed.
+    pub prices: Vec<PriceRow>,
+    /// The house currency code; empty until one is chosen.
+    pub currency: String,
 }
 
 /// A number as the field shows it, with the language's decimal mark.
@@ -70,6 +80,12 @@ impl Draft {
                 .off_peak_device
                 .as_ref()
                 .map(|d| (d.entity.clone(), d.values.clone())),
+            prices: s
+                .price_periods()
+                .iter()
+                .map(|p| PriceRow::new(lang, p))
+                .collect(),
+            currency: s.currency.clone().unwrap_or_default(),
         }
     }
 }
@@ -128,6 +144,18 @@ pub fn merge(base: &Draft, draft: &Draft, latest: &Draft) -> Draft {
             &latest.off_peak_device
         }
         .clone(),
+        prices: if draft.prices != base.prices {
+            &draft.prices
+        } else {
+            &latest.prices
+        }
+        .clone(),
+        currency: if draft.currency != base.currency {
+            &draft.currency
+        } else {
+            &latest.currency
+        }
+        .clone(),
     }
 }
 
@@ -153,6 +181,13 @@ fn message_key(field: Field, message: &str) -> Option<HomeText> {
         } else {
             None
         };
+    }
+    match (field, message) {
+        (Field::Prices, m) if m.contains(RULE_NEEDS_CURRENCY) => {
+            return Some(HomeText::PricesNeedCurrency);
+        }
+        (Field::Currency, _) => return Some(HomeText::CurrencyCode),
+        _ => {}
     }
     if message.contains(RULE_BETWEEN) {
         match field {
@@ -247,8 +282,8 @@ pub fn draft_to_settings(draft: &Draft) -> Result<HomeSettings, Field> {
         assist_min_c: None,
         assist_max_c: None,
         wake_up: None,
-        currency: None,
-        prices: None,
+        prices: Some(price_rows_to_periods(Lang::En, &draft.prices)?),
+        currency: Some(draft.currency.trim().to_owned()).filter(|c| !c.is_empty()),
     })
 }
 
@@ -274,6 +309,8 @@ fn field_of_message(message: &str) -> Option<Field> {
         ("cold_below", Field::Cold),
         ("hot_above", Field::Hot),
         ("off_peak", Field::OffPeak),
+        ("prices", Field::Prices),
+        ("currency", Field::Currency),
     ]
     .into_iter()
     .find(|(name, _)| message.contains(name))
@@ -649,6 +686,10 @@ pub fn HomeSettingsPanel() -> impl IntoView {
                 |d, v| d.hot = v,
             )}
             <OffPeakEditor draft=draft>{error_for(Field::OffPeak)}</OffPeakEditor>
+            <PriceEditor draft=draft>
+                {error_for(Field::Prices)}
+                {error_for(Field::Currency)}
+            </PriceEditor>
             <button
                 type="button"
                 class="chip home-settings__save"

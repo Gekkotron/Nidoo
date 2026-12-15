@@ -217,6 +217,20 @@ fn every_home_text_has_two_languages() {
         HomeText::OffPeakAddValue,
         HomeText::OffPeakBackup,
         HomeText::OffPeakClearDevice,
+        HomeText::PricesTitle,
+        HomeText::PricesHint,
+        HomeText::Currency,
+        HomeText::CurrencyChoose,
+        HomeText::CurrencyOther,
+        HomeText::CurrencyCode,
+        HomeText::PricesNeedCurrency,
+        HomeText::PriceSince,
+        HomeText::PriceSupplier,
+        HomeText::PricePeak,
+        HomeText::PriceOffPeak,
+        HomeText::PriceSubscription,
+        HomeText::PriceExport,
+        HomeText::AddPrice,
     ];
     crate::i18n::assert_table(ALL, home_text, &[]);
 }
