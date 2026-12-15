@@ -720,10 +720,18 @@ async fn the_overview_moves_a_room_past_the_rooms_it_shows() {
         .find(|r| r.method == "POST" && r.url == "/api/v1/areas/order")
         .expect("the new order was sent");
     assert_eq!(order.body, r#"{"order":["b","a"]}"#);
-    assert_eq!(
-        texts(&m.host, ".room .room__title"),
-        ["Room b", "Room a", "Room Unassigned"]
-    );
+    // Room b is still in edit mode, so its title is a field: the sections' ids say the order.
+    let sections = m.host.query_selector_all("section.room").unwrap();
+    let order: Vec<String> = (0..sections.length())
+        .filter_map(|i| {
+            sections
+                .item(i)?
+                .unchecked_into::<web_sys::Element>()
+                .get_attribute("id")
+        })
+        .take(2)
+        .collect();
+    assert_eq!(order, ["room-b", "room-a"]);
 
     // An empty room before it does not make the first room Home shows movable up.
     house.areas.set(vec![
