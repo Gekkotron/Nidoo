@@ -6,6 +6,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::cost::DayCost;
+
 use nidoo_core::flow::Scalar;
 pub use nidoo_core::history::buckets::EnergyKind;
 
@@ -207,6 +209,9 @@ pub struct GridDay {
     pub has_export: bool,
     /// Off-peak windows are set for that day.
     pub tariffs: bool,
+    /// What the day cost, when a currency and a price period cover it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<DayCost>,
 }
 
 #[cfg(test)]
@@ -233,6 +238,27 @@ mod tests {
         assert_eq!(DailyPer::parse("week"), None);
         assert_eq!(DailyPer::default(), DailyPer::Day);
         assert_eq!(serde_json::to_value(DailyPer::Hour).unwrap(), json!("hour"));
+    }
+
+    #[test]
+    fn grid_day_omits_cost_when_none() {
+        let day = GridDay {
+            date: "2026-12-01".into(),
+            today: "2026-12-14".into(),
+            first_date: None,
+            day_slots: 48,
+            slots: vec![],
+            bands: vec![],
+            totals: GridTotals {
+                off_peak: 0.0,
+                peak: 0.0,
+                export: 0.0,
+            },
+            has_export: false,
+            tariffs: false,
+            cost: None,
+        };
+        assert!(serde_json::to_value(&day).unwrap().get("cost").is_none());
     }
 
     #[test]

@@ -260,6 +260,7 @@ pub fn build_grid_day(input: &DayInput) -> GridDay {
         totals,
         has_export: input.has_export,
         tariffs,
+        cost: None,
     }
 }
 

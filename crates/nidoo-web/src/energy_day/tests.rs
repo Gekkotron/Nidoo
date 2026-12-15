@@ -26,6 +26,7 @@ fn day(slots: Vec<GridSlot>, tariffs: bool, has_export: bool) -> GridDay {
         bands: vec![],
         has_export,
         tariffs,
+        cost: None,
     }
 }
 

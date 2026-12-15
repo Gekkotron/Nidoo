@@ -247,6 +247,8 @@ pub fn draft_to_settings(draft: &Draft) -> Result<HomeSettings, Field> {
         assist_min_c: None,
         assist_max_c: None,
         wake_up: None,
+        currency: None,
+        prices: None,
     })
 }
 
