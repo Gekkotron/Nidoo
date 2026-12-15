@@ -82,7 +82,12 @@ fn tile(label: String, value: String) -> impl IntoView {
     }
 }
 
-fn tiles_view(lang: Lang, t: &ReportTiles, currency: Option<&str>) -> impl IntoView + use<> {
+fn tiles_view(
+    lang: Lang,
+    t: &ReportTiles,
+    currency: Option<&str>,
+    so_far: bool,
+) -> impl IntoView + use<> {
     let avg = match (t.avg_price, currency) {
         (Some(p), Some(c)) => unit_price(lang, p, c),
         _ => DASH.to_string(),
@@ -92,7 +97,7 @@ fn tiles_view(lang: Lang, t: &ReportTiles, currency: Option<&str>) -> impl IntoV
         .map_or(DASH.to_string(), |p| change_text(lang, p));
     view! {
         <div class="energy-report__tiles">
-            {tile(word(lang, EnergyText::TileCost).into(), amount(lang, t.cost, currency))}
+            {tile(word(lang, cost_label).into(), amount(lang, t.cost, currency))}
             {tile(word(lang, EnergyText::TileKwh).into(), kwh_text(lang, t.kwh))}
             {tile(word(lang, EnergyText::TileAvgPrice).into(), avg)}
             {tile(
@@ -247,7 +252,7 @@ pub fn EnergyReportScreen() -> impl IntoView {
             };
             let prices_missing = this.totals.cost.is_none();
             view! {
-                {tiles_view(l, &t, currency.as_deref())}
+                {tiles_view(l, &t, currency.as_deref(), year.get_untracked() >= current_year)}
                 {prices_missing.then(|| view! {
                     <p class="energy-report__empty">
                         <a href="/settings/home">{word(l, EnergyText::AddPrices)}</a>

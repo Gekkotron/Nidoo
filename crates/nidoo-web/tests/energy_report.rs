@@ -4,6 +4,7 @@ use chrono::{Datelike, NaiveDate};
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::tick;
+use leptos_router::components::Router;
 use nidoo_web::energy_report::year_ranges;
 use nidoo_web::i18n::Lang;
 use nidoo_web::screens::energy_report::EnergyReportScreen;
@@ -109,7 +110,12 @@ async fn report_renders_months_and_tiles() {
         host.clone().unchecked_into(),
         move || {
             provide_context(RwSignal::new(Lang::En));
-            view! { <EnergyReportScreen /> }
+            nidoo_web::nav::install_nav();
+            view! {
+                <Router>
+                    <EnergyReportScreen />
+                </Router>
+            }
         },
     ));
     settle().await;
