@@ -440,4 +440,95 @@ YML
 git -C "$T" add -A
 expect_fail "null update-types"
 case "$OUT" in *"group actions has an empty update-types"*) ;; *) fail "null update-types: message should say update-types is empty" ;; esac
+# 19. A flow list on the line after the key is read like one on the key line, so
+# a valid [minor, patch] there passes.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          [minor, patch]
+YML
+git -C "$T" add -A
+expect_pass "next-line flow list"
+
+# 20. The same list with major is reported as listing major, not as empty.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          [minor, major] # too wide
+YML
+git -C "$T" add -A
+expect_fail "next-line flow list with major"
+case "$OUT" in *"group actions lists major in update-types"*) ;; *) fail "next-line flow list with major: message should say it lists major" ;; esac
+case "$OUT" in *"empty update-types"*) fail "next-line flow list with major: must not claim update-types is empty" ;; esac
+
+# 21. A flow list opened on the line after the key and closed later is refused as
+# written over several lines.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          [minor,
+           patch]
+YML
+git -C "$T" add -A
+expect_fail "next-line multi-line flow list"
+case "$OUT" in *"group actions writes update-types over several lines"*) ;; *) fail "next-line multi-line flow list: message should say so" ;; esac
+case "$OUT" in *"empty update-types"*) fail "next-line multi-line flow list: must not claim update-types is empty" ;; esac
+
+# 22. An empty flow list on the next line still counts as empty.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          []
+YML
+git -C "$T" add -A
+expect_fail "next-line empty flow list"
+case "$OUT" in *"group actions has an empty update-types"*) ;; *) fail "next-line empty flow list: message should say update-types is empty" ;; esac
 echo "dependabot-check tests: all passed"
