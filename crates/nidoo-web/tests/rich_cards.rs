@@ -715,6 +715,28 @@ fn tinted(host: &web_sys::Element) -> bool {
 }
 
 #[wasm_bindgen_test]
+async fn media_card_asks_for_a_cover_the_size_it_draws() {
+    let mut e = player("playing", None);
+    if let StateValue::MediaPlayer(p) = &mut e.state.value {
+        p.image_url = Some("https://yt3.googleusercontent.com/abc=w1200-h1200-l90-rj".into());
+    }
+    let host = mount(e, None);
+    tick().await;
+    let dpr = web_sys::window().unwrap().device_pixel_ratio();
+    let px = (100.0 * dpr.clamp(1.0, 4.0)).round();
+    let src = host
+        .query_selector(".media__cover img")
+        .unwrap()
+        .expect("a cover")
+        .get_attribute("src")
+        .unwrap();
+    assert_eq!(
+        src,
+        format!("https://yt3.googleusercontent.com/abc=w{px}-h{px}-l90-rj")
+    );
+}
+
+#[wasm_bindgen_test]
 async fn media_card_playing_shows_cover_title_and_pause() {
     let host = mount(player("playing", Some("#3d2466")), None);
     tick().await;
