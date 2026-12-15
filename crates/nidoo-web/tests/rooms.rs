@@ -686,3 +686,64 @@ async fn a_room_with_devices_cannot_be_deleted_and_unassigned_has_no_room_button
     tick().await;
     assert!(m.host.query_selector(".room__tools").unwrap().is_none());
 }
+
+/// On the overview, Move up and Move down pass the rooms Home shows, not the empty rooms only
+/// the sidebar lists, and only the rooms up to the move are sent.
+#[wasm_bindgen_test]
+async fn the_overview_moves_a_room_past_the_rooms_it_shows() {
+    let stub = FetchStub::install();
+    let moved = serde_json::to_string(&[
+        area("b", 1),
+        area("a", 1),
+        area("c", 0),
+        area(UNASSIGNED_AREA, 1),
+    ])
+    .unwrap();
+    stub.reply("POST", "/api/v1/areas/order", 200, &moved);
+    let (m, house) = mount_with("/dashboards/house", true).await;
+    house.areas.set(vec![
+        area("a", 1),
+        area("c", 0),
+        area("b", 1),
+        area(UNASSIGNED_AREA, 1),
+    ]);
+    tick().await;
+    assert_eq!(sidebar_ids(&m.host), ["a", "c", "b"]);
+
+    click(&m.host, "#room-b .room__rename");
+    tick().await;
+    click(&m.host, "#room-b .room__move-up");
+    settle().await;
+    let order = stub
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST" && r.url == "/api/v1/areas/order")
+        .expect("the new order was sent");
+    assert_eq!(order.body, r#"{"order":["b","a"]}"#);
+    // Room b is still in edit mode, so its title is a field: the sections' ids say the order.
+    let sections = m.host.query_selector_all("section.room").unwrap();
+    let order: Vec<String> = (0..sections.length())
+        .filter_map(|i| {
+            sections
+                .item(i)?
+                .unchecked_into::<web_sys::Element>()
+                .get_attribute("id")
+        })
+        .take(2)
+        .collect();
+    assert_eq!(order, ["room-b", "room-a"]);
+
+    // An empty room before it does not make the first room Home shows movable up.
+    house.areas.set(vec![
+        area("c", 0),
+        area("b", 1),
+        area("a", 1),
+        area(UNASSIGNED_AREA, 1),
+    ]);
+    tick().await;
+    assert!(
+        disabled(&m.host, "#room-b .room__move-up"),
+        "b is first on Home"
+    );
+    assert!(!disabled(&m.host, "#room-b .room__move-down"));
+}
