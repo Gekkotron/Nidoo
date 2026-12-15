@@ -9,9 +9,10 @@ use crate::api::history::HistoryApiError;
 use crate::components::csv_button::CsvButton;
 use crate::components::now::Now;
 use crate::energy_day::{
-    GridDay, aria_summary, cost_line, day_label, has_data, scale, shift_day, shown_day, tick_hours,
-    tooltip, totals_text, x_of,
+    GridDay, aria_summary, cost_line, day_label, has_data, missing_cost, scale, shift_day,
+    shown_day, tick_hours, tooltip, totals_text, x_of,
 };
+use crate::house::House;
 use crate::i18n::energy::{EnergyText, energy_text as word, history_error};
 use crate::i18n::format::time;
 use crate::i18n::{Key, Lang, text, use_lang};
@@ -208,6 +209,8 @@ fn chart(
 pub fn GridDayCard() -> impl IntoView {
     // The app's minute clock; a page mounted without it (a test) just never refreshes.
     let now = use_context::<Now>();
+    // The house's prices, to tell a house without any from a day no period covers.
+    let house = use_context::<House>();
     // `None` is today, as the hub sees it.
     let day: RwSignal<Option<String>> = RwSignal::new(None);
     let data: RwSignal<Loaded> = RwSignal::new(None);
@@ -308,7 +311,22 @@ pub fn GridDayCard() -> impl IntoView {
                 .into_any(),
                 None => view! {
                     <p class="energy-day__cost">
-                        <a href="/settings/home">{word(lang_now, EnergyText::AddPrices)}</a>
+                        {move || {
+                            let l = lang();
+                            match house.map_or(EnergyText::AddPrices, |h| {
+                                h.home_settings.with(missing_cost)
+                            }) {
+                                EnergyText::AddPrices => {
+                                    view! {
+                                        <a href="/settings/home">
+                                            {word(l, EnergyText::AddPrices)}
+                                        </a>
+                                    }
+                                        .into_any()
+                                }
+                                other => word(l, other).into_any(),
+                            }
+                        }}
                     </p>
                 }
                 .into_any(),

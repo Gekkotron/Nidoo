@@ -300,6 +300,46 @@ async fn grid_day_card_invites_to_add_prices() {
     drop(stub);
 }
 
+#[wasm_bindgen_test]
+async fn grid_day_card_before_the_first_price_says_so() {
+    let stub = FetchStub::install();
+    // The hub gives no cost: prices are set, but none covers that day.
+    stub.reply("GET", "/api/v1/history/grid_day", 200, GRID_DAY);
+    let house = House::new();
+    for e in grid_entities() {
+        house.apply(WsEvent::EntityUpserted(e));
+    }
+    house.home_settings.update(|s| {
+        s.currency = Some("EUR".into());
+        s.prices = Some(vec![nidoo_api::PricePeriod {
+            since: "2099-01-01".into(),
+            supplier: None,
+            peak_kwh: 0.2,
+            off_peak_kwh: None,
+            subscription_month: 0.0,
+            export_kwh: 0.0,
+        }]);
+    });
+    let host = mount_house(house, RwSignal::new(Lang::En), EnergyView::Classic);
+    gloo_timers::future::TimeoutFuture::new(300).await;
+    tick().await;
+    assert_eq!(
+        text(&host, ".energy-day__cost"),
+        "No price set for this day"
+    );
+    assert!(
+        host.query_selector(".energy-day__cost a")
+            .unwrap()
+            .is_none()
+    );
+
+    // With the prices removed, the card invites to add some again.
+    house.home_settings.update(|s| s.prices = Some(vec![]));
+    tick().await;
+    assert_eq!(text(&host, ".energy-day__cost"), "Add your prices");
+    drop(stub);
+}
+
 fn all_text(host: &Element) -> String {
     host.text_content().unwrap_or_default()
 }

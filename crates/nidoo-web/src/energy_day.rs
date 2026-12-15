@@ -165,6 +165,22 @@ pub fn x_of(t: i64, day: &GridDay) -> f64 {
     }
 }
 
+/// What the day card says when the hub gave the day no cost: an invitation to add prices when the
+/// house has none it could apply (no currency or no period), else that no period covers that day
+/// (a day before the first period starts).
+pub fn missing_cost(settings: &nidoo_api::HomeSettings) -> EnergyText {
+    let priced = settings
+        .currency
+        .as_deref()
+        .is_some_and(|c| !c.trim().is_empty())
+        && !settings.price_periods().is_empty();
+    if priced {
+        EnergyText::NoPriceForDay
+    } else {
+        EnergyText::AddPrices
+    }
+}
+
 /// Whether any slot moved a counter.
 pub fn has_data(day: &GridDay) -> bool {
     day.slots

@@ -250,3 +250,36 @@ fn cost_line_shows_export_income() {
     let without = cost_line(Lang::Fr, &cost(1.10, 1.80, 0.52, 0.004), true);
     assert!(!without.contains("revente"), "{without}");
 }
+
+#[test]
+fn a_missing_cost_invites_to_add_prices_only_when_the_house_has_none() {
+    use nidoo_api::{HomeSettings, PricePeriod};
+    let period = PricePeriod {
+        since: "2026-01-01".into(),
+        supplier: None,
+        peak_kwh: 0.2,
+        off_peak_kwh: None,
+        subscription_month: 0.0,
+        export_kwh: 0.0,
+    };
+    let none = HomeSettings::default();
+    assert_eq!(missing_cost(&none), EnergyText::AddPrices);
+    let no_currency = HomeSettings {
+        prices: Some(vec![period.clone()]),
+        ..HomeSettings::default()
+    };
+    assert_eq!(missing_cost(&no_currency), EnergyText::AddPrices);
+    let no_period = HomeSettings {
+        currency: Some("EUR".into()),
+        prices: Some(vec![]),
+        ..HomeSettings::default()
+    };
+    assert_eq!(missing_cost(&no_period), EnergyText::AddPrices);
+    // Prices are set, so a day without a cost is one before the first period.
+    let priced = HomeSettings {
+        currency: Some("EUR".into()),
+        prices: Some(vec![period]),
+        ..HomeSettings::default()
+    };
+    assert_eq!(missing_cost(&priced), EnergyText::NoPriceForDay);
+}

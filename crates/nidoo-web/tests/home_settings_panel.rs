@@ -228,3 +228,71 @@ async fn adds_a_price_period_and_saves() {
     assert_eq!(body["prices"][0]["peak_kwh"], 0.1807);
     assert_eq!(body["prices"][0]["since"], "2026-01-01");
 }
+
+/// The values of the currency picker's options, in order.
+fn currency_options(host: &web_sys::Element) -> Vec<String> {
+    let options = host.query_selector_all("#home-Currency option").unwrap();
+    (0..options.length())
+        .map(|i| {
+            options
+                .item(i)
+                .unwrap()
+                .unchecked_into::<web_sys::Element>()
+                .get_attribute("value")
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[wasm_bindgen_test]
+async fn a_currency_that_arrives_late_is_shown() {
+    let (host, house) = mount().await;
+    tick().await;
+    let select = || {
+        host.query_selector("#home-Currency")
+            .unwrap()
+            .unwrap()
+            .unchecked_into::<web_sys::HtmlSelectElement>()
+    };
+    assert_eq!(select().value(), "");
+    assert_eq!(currency_options(&host)[0], "");
+    assert!(
+        host.query_selector("input[maxlength='3']")
+            .unwrap()
+            .is_none()
+    );
+
+    // The settings arrive after the panel opened, with a code the picker does not offer.
+    house.home_settings.set(HomeSettings {
+        currency: Some("SEK".into()),
+        ..Default::default()
+    });
+    tick().await;
+    tick().await;
+    assert_eq!(select().value(), "other");
+    let typed: web_sys::HtmlInputElement = host
+        .query_selector("input[maxlength='3']")
+        .unwrap()
+        .expect("the free-text code")
+        .unchecked_into();
+    assert_eq!(typed.value(), "SEK");
+    // A stored currency can't be unset, so the empty choice is gone.
+    assert_eq!(
+        currency_options(&host),
+        ["EUR", "USD", "GBP", "CHF", "other"]
+    );
+
+    // Saved elsewhere as one of the offered codes: the picker shows it, the text box goes.
+    house.home_settings.set(HomeSettings {
+        currency: Some("USD".into()),
+        ..Default::default()
+    });
+    tick().await;
+    tick().await;
+    assert_eq!(select().value(), "USD");
+    assert!(
+        host.query_selector("input[maxlength='3']")
+            .unwrap()
+            .is_none()
+    );
+}
