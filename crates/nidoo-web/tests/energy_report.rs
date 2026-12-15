@@ -118,7 +118,26 @@ async fn report_renders_months_and_tiles() {
             }
         },
     ));
+    // The screen awaits two fetches in turn; poll (up to ~6 s) rather than guess a settle time.
+    for _ in 0..240 {
+        if host
+            .query_selector(".energy-report__tile-value")
+            .unwrap()
+            .is_some()
+        {
+            break;
+        }
+        TimeoutFuture::new(25).await;
+    }
     settle().await;
+    let seen = format!(
+        "requests: {:?}; page: {}",
+        stub.requests()
+            .iter()
+            .map(|r| format!("{} {}", r.method, r.url))
+            .collect::<Vec<_>>(),
+        host.text_content().unwrap_or_default()
+    );
 
     let texts = |selector: &str| -> Vec<String> {
         let nodes = host.query_selector_all(selector).unwrap();
@@ -127,8 +146,8 @@ async fn report_renders_months_and_tiles() {
             .collect()
     };
     let values = texts(".energy-report__tile-value");
-    assert_eq!(values.len(), 5, "{values:?}");
-    assert_eq!(values[0], "€12.34", "{values:?}");
+    assert_eq!(values.len(), 5, "{values:?}; {seen}");
+    assert_eq!(values[0], "€12.34", "{values:?}; {seen}");
     assert_eq!(
         values[4], "—",
         "change tile with a partial last year: {values:?}"
