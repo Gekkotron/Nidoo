@@ -122,25 +122,28 @@ fn slot_range_wraps_midnight() {
 fn tooltip_omits_zero_parts() {
     let s = slot("14:30", 0.21, 0.1, 0.05);
     assert_eq!(
-        tooltip(Lang::En, &s, true),
+        tooltip(Lang::En, &s, true, EnergyText::Sold),
         "14:30–15:00 · off-peak 0.21 · peak 0.10 · sold 0.05\u{a0}kWh"
     );
     assert_eq!(
-        tooltip(Lang::Fr, &s, true),
-        "14:30–15:00 · heures creuses 0,21 · heures pleines 0,10 · vendu 0,05\u{a0}kWh"
+        tooltip(Lang::Fr, &s, true, EnergyText::ExportedLost),
+        "14:30–15:00 · heures creuses 0,21 · heures pleines 0,10 · injecté (perdu) 0,05\u{a0}kWh"
     );
     let s = slot("14:30", 0.0, 0.1, 0.0);
     assert_eq!(
-        tooltip(Lang::En, &s, true),
+        tooltip(Lang::En, &s, true, EnergyText::Exported),
         "14:30–15:00 · peak 0.10\u{a0}kWh"
     );
     let s = slot("14:30", 0.2, 0.1, 0.0);
     assert_eq!(
-        tooltip(Lang::En, &s, false),
+        tooltip(Lang::En, &s, false, EnergyText::Exported),
         "14:30–15:00 · bought 0.30\u{a0}kWh"
     );
     let s = slot("14:30", 0.0, 0.0, 0.0);
-    assert_eq!(tooltip(Lang::En, &s, true), "14:30–15:00 · 0\u{a0}kWh");
+    assert_eq!(
+        tooltip(Lang::En, &s, true, EnergyText::Exported),
+        "14:30–15:00 · 0\u{a0}kWh"
+    );
 }
 
 #[test]
@@ -151,7 +154,7 @@ fn totals_without_tariffs_or_export() {
         (
             "Bought 17.1\u{a0}kWh".to_string(),
             Some("off-peak 7.2 · peak 9.9".to_string()),
-            Some("Sold 3.1\u{a0}kWh".to_string())
+            Some("Exported 3.1\u{a0}kWh".to_string())
         )
     );
     assert_eq!(
@@ -159,7 +162,7 @@ fn totals_without_tariffs_or_export() {
         (
             "Acheté 17,1\u{a0}kWh".to_string(),
             Some("heures creuses 7,2 · heures pleines 9,9".to_string()),
-            Some("Vendu 3,1\u{a0}kWh".to_string())
+            Some("Injecté 3,1\u{a0}kWh".to_string())
         )
     );
     let d = day(vec![slot("00:00", 0.0, 2.0, 0.0)], false, false);
@@ -199,11 +202,11 @@ fn aria_summary_reads_the_totals() {
     let d = day(vec![slot("00:00", 7.21, 9.9, 3.12)], true, true);
     assert_eq!(
         aria_summary(Lang::En, &d),
-        "Grid on Yesterday: bought 17.1\u{a0}kWh, off-peak 7.2 · peak 9.9, sold 3.1\u{a0}kWh."
+        "Grid on Yesterday: bought 17.1\u{a0}kWh, off-peak 7.2 · peak 9.9, exported 3.1\u{a0}kWh."
     );
     assert_eq!(
         aria_summary(Lang::Fr, &d),
-        "Réseau, hier\u{a0}: acheté 17,1\u{a0}kWh, heures creuses 7,2 · heures pleines 9,9, vendu 3,1\u{a0}kWh."
+        "Réseau, hier\u{a0}: acheté 17,1\u{a0}kWh, heures creuses 7,2 · heures pleines 9,9, injecté 3,1\u{a0}kWh."
     );
 }
 
@@ -282,4 +285,25 @@ fn a_missing_cost_invites_to_add_prices_only_when_the_house_has_none() {
         ..HomeSettings::default()
     };
     assert_eq!(missing_cost(&priced), EnergyText::NoPriceForDay);
+}
+
+#[test]
+fn export_is_sold_only_when_it_earns() {
+    let mut d = day(vec![slot("00:00", 1.0, 1.0, 2.0)], true, true);
+    assert_eq!(export_label(&d), EnergyText::Exported);
+    d.cost = Some(cost(0.1, 0.2, 0.5, 0.0));
+    assert_eq!(export_label(&d), EnergyText::ExportedLost);
+    assert_eq!(
+        totals_text(Lang::Fr, &d).2,
+        Some("Injecté (perdu) 2,0\u{a0}kWh".to_string())
+    );
+    d.cost = Some(cost(0.1, 0.2, 0.5, 0.12));
+    assert_eq!(export_label(&d), EnergyText::Sold);
+    assert_eq!(
+        totals_text(Lang::Fr, &d).2,
+        Some("Vendu 2,0\u{a0}kWh".to_string())
+    );
+    let mut quiet = day(vec![slot("00:00", 1.0, 1.0, 0.0)], true, true);
+    quiet.cost = Some(cost(0.1, 0.2, 0.5, 0.0));
+    assert_eq!(export_label(&quiet), EnergyText::Exported);
 }

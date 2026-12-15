@@ -31,6 +31,8 @@ pub enum EnergyText {
     Peak,
     Bought,
     Sold,
+    Exported,
+    ExportedLost,
     SolarExport,
     ReportLink,
     AddPrices,
@@ -126,10 +128,12 @@ pub fn energy_text(lang: Lang, k: EnergyText) -> &'static str {
         Peak => ("Peak", "Heures pleines"),
         Bought => ("Bought", "Acheté"),
         Sold => ("Sold", "Vendu"),
+        Exported => ("Exported", "Injecté"),
+        ExportedLost => ("Exported (lost)", "Injecté (perdu)"),
         SolarExport => ("Solar export", "Injection solaire"),
         ReportLink => ("Report →", "Bilan →"),
-        AddPrices => ("Add your prices", "Ajoutez vos prix"),
-        NoPriceForDay => ("No price set for this day", "Aucun prix pour ce jour"),
+        AddPrices => ("Add your prices", "Ajoutez vos tarifs"),
+        NoPriceForDay => ("No price set for this day", "Aucun tarif pour ce jour"),
         ReportTitle => ("Energy cost report", "Bilan des coûts d'énergie"),
         PrevYear => ("Previous year", "Année précédente"),
         NextYear => ("Next year", "Année suivante"),
@@ -137,12 +141,12 @@ pub fn energy_text(lang: Lang, k: EnergyText) -> &'static str {
         TileCost => ("Cost so far", "Coût à ce jour"),
         TileCostYear => ("Cost", "Coût"),
         TileKwh => ("Energy bought", "Énergie achetée"),
-        TileAvgPrice => ("Average price", "Prix moyen"),
+        TileAvgPrice => ("Average price", "Tarif moyen"),
         TileSolarSaving => ("Solar savings", "Économies solaires"),
         TileChange => ("kWh vs last year", "kWh par rapport à l'an dernier"),
         ChartTitle => ("Cost per month", "Coût par mois"),
         Subscription => ("Subscription", "Abonnement"),
-        NoPrice => ("No price", "Pas de prix"),
+        NoPrice => ("No price", "Pas de tarif"),
         Incomplete => ("Incomplete data", "Données incomplètes"),
         ReportFootnote => (
             "Figures come from hourly data split by the off-peak windows, so they can differ slightly from the Energy page when an off-peak device is used.",
@@ -187,11 +191,11 @@ pub fn energy_text(lang: Lang, k: EnergyText) -> &'static str {
     }
 }
 
-/// The part names of a tooltip and a totals line: `(off-peak, peak, bought, sold)`, lower case.
-pub fn part_names(lang: Lang) -> (&'static str, &'static str, &'static str, &'static str) {
+/// The part names of a tooltip and a totals line: `(off-peak, peak, bought)`, lower case.
+pub fn part_names(lang: Lang) -> (&'static str, &'static str, &'static str) {
     match lang {
-        Lang::En => ("off-peak", "peak", "bought", "sold"),
-        Lang::Fr => ("heures creuses", "heures pleines", "acheté", "vendu"),
+        Lang::En => ("off-peak", "peak", "bought"),
+        Lang::Fr => ("heures creuses", "heures pleines", "acheté"),
     }
 }
 
@@ -271,13 +275,13 @@ pub fn show_all_consumers(lang: Lang, n: usize) -> String {
     }
 }
 
-/// "3 days without a price" / "3 jours sans prix" (French takes the singular for 0 and 1).
+/// "3 days without a price" / "3 jours sans tarif" (French takes the singular for 0 and 1).
 pub fn days_without_price(lang: Lang, n: u32) -> String {
     match (lang, n) {
         (Lang::En, 1) => "1 day without a price".to_string(),
         (Lang::En, n) => format!("{n} days without a price"),
-        (Lang::Fr, 0 | 1) => format!("{n} jour sans prix"),
-        (Lang::Fr, n) => format!("{n} jours sans prix"),
+        (Lang::Fr, 0 | 1) => format!("{n} jour sans tarif"),
+        (Lang::Fr, n) => format!("{n} jours sans tarif"),
     }
 }
 
@@ -386,6 +390,8 @@ mod tests {
             Peak,
             Bought,
             Sold,
+            Exported,
+            ExportedLost,
             SolarExport,
             AddPrices,
             NoPriceForDay,

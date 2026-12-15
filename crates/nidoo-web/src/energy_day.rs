@@ -87,9 +87,21 @@ pub fn slot_range(local: &str) -> String {
     }
 }
 
-/// The bar's details: its half hour and every non-zero part.
-pub fn tooltip(lang: Lang, slot: &GridSlot, tariffs: bool) -> String {
-    let (off_peak, peak, bought, sold) = part_names(lang);
+/// What the day's export is called: sold when it earned money, lost when the day has a price but
+/// export pays nothing, plain exported when the day has no price.
+pub fn export_label(day: &GridDay) -> EnergyText {
+    match &day.cost {
+        Some(c) if c.export > 0.0 => EnergyText::Sold,
+        Some(_) if day.totals.export > 0.0 => EnergyText::ExportedLost,
+        _ => EnergyText::Exported,
+    }
+}
+
+/// The bar's details: its half hour and every non-zero part; `export` names the export part.
+pub fn tooltip(lang: Lang, slot: &GridSlot, tariffs: bool, export: EnergyText) -> String {
+    let (off_peak, peak, bought) = part_names(lang);
+    let sold = lower_first(words::energy_text(lang, export));
+    let sold = sold.as_str();
     let mut parts = vec![slot_range(&slot.local)];
     let mut push = |name: &str, v: f64| {
         if v > 0.0 {
@@ -109,10 +121,10 @@ pub fn tooltip(lang: Lang, slot: &GridSlot, tariffs: bool) -> String {
     with_unit(parts.join(" · "), Some("kWh"))
 }
 
-/// The bought line, its off-peak / peak split with tariffs, and the sold line with export.
+/// The bought line, its off-peak / peak split with tariffs, and the export line (see `export_label`).
 pub fn totals_text(lang: Lang, day: &GridDay) -> (String, Option<String>, Option<String>) {
     let t = &day.totals;
-    let (off_peak, peak, _, _) = part_names(lang);
+    let (off_peak, peak, _) = part_names(lang);
     let kwh = |v: f64| with_unit(decimal(lang, v, 1), Some("kWh"));
     let bought = format!(
         "{} {}",
@@ -129,7 +141,7 @@ pub fn totals_text(lang: Lang, day: &GridDay) -> (String, Option<String>, Option
     let sold = day.has_export.then(|| {
         format!(
             "{} {}",
-            words::energy_text(lang, EnergyText::Sold),
+            words::energy_text(lang, export_label(day)),
             kwh(t.export)
         )
     });

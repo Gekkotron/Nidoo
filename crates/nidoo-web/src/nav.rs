@@ -130,6 +130,8 @@ fn parent_of(entry: &str) -> String {
         "/wake-up".to_owned()
     } else if child("/settings/").is_some() {
         "/settings".to_owned()
+    } else if child("/energy/").is_some() {
+        "/energy".to_owned()
     } else {
         "/".to_owned()
     }
@@ -276,6 +278,12 @@ mod tests {
         assert_eq!(back_target(&walk(&["/settings/zigbee2mqtt"])), "/settings");
         assert_eq!(back_target(&walk(&["/wake-up/wake-up-1"])), "/wake-up");
         assert_eq!(back_target(&walk(&["/wake-up/new"])), "/wake-up");
+        // A reload on the cost report goes back to the Energy page, not the first dashboard.
+        assert_eq!(back_target(&walk(&["/energy/report"])), "/energy");
+        assert_eq!(
+            back_target(&walk(&["/energy?date=2026-12-10", "/energy/report"])),
+            "/energy?date=2026-12-10"
+        );
         assert_eq!(back_target(&walk(&["/group/salon"])), "/");
         assert_eq!(back_target(&walk(&["/entity/lamp"])), "/");
         assert_eq!(back_target(&[]), "/");

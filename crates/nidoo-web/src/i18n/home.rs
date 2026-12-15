@@ -250,7 +250,7 @@ pub fn home_text(lang: Lang, k: HomeText) -> &'static str {
             "Plages de secours — utilisées quand l'appareil ne donne rien",
         ),
         OffPeakClearDevice => ("Remove device", "Retirer l'appareil"),
-        PricesTitle => ("Electricity prices", "Prix de l'électricité"),
+        PricesTitle => ("Electricity prices", "Tarifs de l'électricité"),
         PricesHint => (
             "One period per contract; each applies from its start date until the next one. The Energy cost report uses them.",
             "Une période par contrat ; chacune vaut de sa date de début jusqu'à la suivante. Le bilan des coûts d'énergie les utilise.",
@@ -265,11 +265,11 @@ pub fn home_text(lang: Lang, k: HomeText) -> &'static str {
         PricesNeedCurrency => ("Choose a currency first", "Choisissez d'abord une devise"),
         PriceSince => ("From", "À partir du"),
         PriceSupplier => ("Supplier (optional)", "Fournisseur (facultatif)"),
-        PricePeak => ("Price per kWh", "Prix du kWh"),
-        PriceOffPeak => ("Off-peak price per kWh", "Prix du kWh en heures creuses"),
+        PricePeak => ("Price per kWh", "Tarif du kWh"),
+        PriceOffPeak => ("Off-peak price per kWh", "Tarif du kWh en heures creuses"),
         PriceSubscription => ("Subscription per month", "Abonnement par mois"),
         PriceExport => ("Export paid per kWh", "Rachat du kWh injecté"),
-        AddPrice => ("Add a price period", "Ajouter une période de prix"),
+        AddPrice => ("Add a price period", "Ajouter une période de tarif"),
         RemoveWindow => ("Remove", "Retirer"),
         BadTime => ("Enter a time as HH:MM", "Saisissez une heure HH:MM"),
         StartEqualsEnd => (

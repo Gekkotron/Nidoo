@@ -9,8 +9,8 @@ use crate::api::history::HistoryApiError;
 use crate::components::csv_button::CsvButton;
 use crate::components::now::Now;
 use crate::energy_day::{
-    GridDay, aria_summary, cost_line, day_label, has_data, missing_cost, scale, shift_day,
-    shown_day, tick_hours, tooltip, totals_text, x_of,
+    GridDay, aria_summary, cost_line, day_label, export_label, has_data, missing_cost, scale,
+    shift_day, shown_day, tick_hours, tooltip, totals_text, x_of,
 };
 use crate::house::House;
 use crate::i18n::energy::{EnergyText, energy_text as word, history_error};
@@ -128,6 +128,7 @@ fn chart(
         .collect_view();
 
     let tariffs = day.tariffs;
+    let export = export_label(day);
     let bars = day
         .slots
         .iter()
@@ -137,7 +138,7 @@ fn chart(
             let off_h = slot.off_peak * per_kwh;
             let peak_h = slot.peak * per_kwh;
             let exp_h = slot.export * per_kwh;
-            let label = tooltip(lang, slot, tariffs);
+            let label = tooltip(lang, slot, tariffs, export);
             let title = label.clone();
             let (off_class, peak_class) = if tariffs {
                 ("energy-day__bar energy-day__bar--off-peak", "energy-day__bar energy-day__bar--peak")
@@ -291,9 +292,11 @@ pub fn GridDayCard() -> impl IntoView {
             let detail = move || {
                 hover.get().and_then(|i| {
                     data.with(|r| {
-                        r.as_ref()
-                            .and_then(|r| r.as_ref().ok())
-                            .and_then(|d| d.slots.get(i).map(|s| tooltip(lang(), s, d.tariffs)))
+                        r.as_ref().and_then(|r| r.as_ref().ok()).and_then(|d| {
+                            d.slots
+                                .get(i)
+                                .map(|s| tooltip(lang(), s, d.tariffs, export_label(d)))
+                        })
                     })
                 })
             };
