@@ -141,7 +141,7 @@ fn subscription_splits_mid_month() {
         None,
     );
     let sub = c.rows[0].cost.as_ref().unwrap().subscription;
-    near(sub, r(15.0 / 31.0 * 15.0 + 16.0 / 31.0 * 16.0, 4));
+    near(sub, round_to(15.0 / 31.0 * 15.0 + 16.0 / 31.0 * 16.0, 4));
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn today_is_not_partial() {
     // Today's subscription is counted in full: 14 days.
     near(
         row.cost.as_ref().unwrap().subscription,
-        r(14.0 * 10.0 / 31.0, 4),
+        round_to(14.0 * 10.0 / 31.0, 4),
     );
 }
 
@@ -310,7 +310,58 @@ fn dst_day_expected_hours() {
             None,
         );
         assert_eq!(c.rows[0].hours_expected, hours, "{day}");
+
+        let full = every_hour(day, day, 1.0);
+        let c = run(
+            day,
+            day,
+            CostPer::Day,
+            now_at(LATE, 0, 0),
+            &[],
+            None,
+            &full,
+            &[],
+            None,
+        );
+        assert_eq!(c.rows[0].hours_covered, hours, "{day} covered");
+        assert_eq!(c.totals.hours_covered, c.totals.hours_expected, "{day}");
+
+        // The hour starting at 03:00 local is inside the 01:34-07:04 window on both days.
+        let local_three = full
+            .iter()
+            .map(|h| h.start)
+            .find(|&t| {
+                DateTime::<Utc>::from_timestamp_micros(t)
+                    .unwrap()
+                    .with_timezone(&Paris)
+                    .hour()
+                    == 3
+            })
+            .unwrap();
+        near(off_peak_share(Paris, &history(), local_three), 1.0);
     }
+}
+
+#[test]
+fn hour_with_only_sold_and_solar_counts_as_covered() {
+    let day = "2026-06-10";
+    let noon = day_bounds(Paris, d(day)).0 + 12 * HOUR;
+    let only = [HourKwh {
+        start: noon,
+        kwh: 0.5,
+    }];
+    let c = run(
+        day,
+        day,
+        CostPer::Day,
+        now_at(LATE, 0, 0),
+        &[],
+        None,
+        &[],
+        &only,
+        Some(&only),
+    );
+    assert_eq!(c.rows[0].hours_covered, 1);
 }
 
 #[test]

@@ -72,7 +72,8 @@ pub struct CostRow {
     /// What the solar energy used in the house saved at the prices in force.
     pub solar_saving: Option<f64>,
     pub supplier: Option<String>,
-    /// Hours with a reading, out of `hours_expected`.
+    /// Elapsed hours with a reading in any requested counter (bought, sold or solar), out of
+    /// `hours_expected`.
     pub hours_covered: u32,
     pub hours_expected: u32,
 }

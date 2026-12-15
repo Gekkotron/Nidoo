@@ -16,7 +16,7 @@ use nidoo_core::energy::{
 };
 use nidoo_core::history::{HOUR, Micros};
 
-use super::query::{day_bounds, local_date};
+use super::query::{day_bounds, local_date, round_to};
 use super::{History, HistoryError};
 
 const MINUTE: Micros = 60_000_000;
@@ -70,7 +70,6 @@ struct Day {
     solar_used: f64,
     /// Solar saving at the day's price; 0 when the day has none.
     saving: f64,
-    covered: u32,
 }
 
 /// Sums over a row or the whole range; amounts are unrounded until [`Acc::finish`].
@@ -105,20 +104,13 @@ impl Acc {
     }
 }
 
-fn r(x: f64, decimals: i32) -> f64 {
-    let k = 10f64.powi(decimals);
-    let v = (x * k).round() / k;
-    // Avoid a printed "-0".
-    if v == 0.0 { 0.0 } else { v }
-}
-
 fn kwh_out(a: &Acc, with_solar: bool) -> CostKwh {
     CostKwh {
-        off_peak: r(a.kwh.off_peak, 3),
-        peak: r(a.kwh.peak, 3),
-        export: r(a.kwh.export, 3),
-        solar: with_solar.then(|| r(a.kwh.solar, 3)),
-        solar_used: with_solar.then(|| r(a.kwh.solar_used, 3)),
+        off_peak: round_to(a.kwh.off_peak, 3),
+        peak: round_to(a.kwh.peak, 3),
+        export: round_to(a.kwh.export, 3),
+        solar: with_solar.then(|| round_to(a.kwh.solar, 3)),
+        solar_used: with_solar.then(|| round_to(a.kwh.solar_used, 3)),
     }
 }
 
@@ -127,11 +119,11 @@ fn amounts_out(a: &Acc, has_currency: bool) -> Option<CostAmounts> {
         return None;
     }
     Some(CostAmounts {
-        off_peak: r(a.parts.off_peak, 4),
-        peak: r(a.parts.peak, 4),
-        subscription: r(a.parts.subscription, 4),
-        export: r(a.parts.export, 4),
-        total: r(a.parts.total(), 4),
+        off_peak: round_to(a.parts.off_peak, 4),
+        peak: round_to(a.parts.peak, 4),
+        subscription: round_to(a.parts.subscription, 4),
+        export: round_to(a.parts.export, 4),
+        total: round_to(a.parts.total(), 4),
     })
 }
 
@@ -257,7 +249,9 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
     #[derive(Default, Clone, Copy)]
     struct Hour {
         bought: f64,
-        has_bought: bool,
+        /// Any requested counter (bought, sold or solar) has a bucket in this hour. The
+        /// recorder drops unchanged values, so a counter that did not move has no bucket.
+        has_any: bool,
         sold: f64,
         solar: Option<f64>,
     }
@@ -265,16 +259,21 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
     for h in input.bought {
         let e = hours.entry(h.start).or_default();
         e.bought += h.kwh;
-        e.has_bought = true;
+        e.has_any = true;
     }
     for h in input.sold {
-        hours.entry(h.start).or_default().sold += h.kwh;
+        let e = hours.entry(h.start).or_default();
+        e.sold += h.kwh;
+        e.has_any = true;
     }
     for h in input.solar.unwrap_or(&[]) {
-        *hours.entry(h.start).or_default().solar.get_or_insert(0.0) += h.kwh;
+        let e = hours.entry(h.start).or_default();
+        *e.solar.get_or_insert(0.0) += h.kwh;
+        e.has_any = true;
     }
 
     let mut days: BTreeMap<NaiveDate, Day> = BTreeMap::new();
+    let mut covered: BTreeMap<NaiveDate, u32> = BTreeMap::new();
     for (&start, h) in &hours {
         let date = local_date(zone, start);
         if date < input.from || date > input.to {
@@ -285,8 +284,8 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
         d.off_peak += h.bought * share;
         d.peak += h.bought * (1.0 - share);
         d.export += h.sold;
-        if h.has_bought && start + HOUR <= input.now {
-            d.covered += 1;
+        if h.has_any && start + HOUR <= input.now {
+            *covered.entry(date).or_default() += 1;
         }
         if let Some(s) = h.solar {
             let used = (s - h.sold).max(0.0);
@@ -316,7 +315,7 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
         acc.expected += elapsed_hours(s, e, input.now);
 
         let data = days.get(&day).cloned().unwrap_or_default();
-        acc.covered += data.covered;
+        acc.covered += covered.get(&day).copied().unwrap_or(0);
         acc.add_day(&data);
 
         if day <= today {
@@ -351,7 +350,7 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
                 kwh: kwh_out(acc, has_solar),
                 cost: amounts_out(acc, has_currency),
                 solar_saving: (has_solar && has_currency && acc.priced)
-                    .then(|| r(acc.kwh.saving, 4)),
+                    .then(|| round_to(acc.kwh.saving, 4)),
                 supplier: supplier.clone(),
                 hours_covered: acc.covered,
                 hours_expected: acc.expected,
@@ -369,7 +368,7 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
             kwh: kwh_out(&totals, has_solar),
             cost: amounts_out(&totals, has_currency),
             solar_saving: (has_solar && has_currency && totals.priced)
-                .then(|| r(totals.kwh.saving, 4)),
+                .then(|| round_to(totals.kwh.saving, 4)),
             days_without_price,
             hours_covered: totals.covered,
             hours_expected: totals.expected,

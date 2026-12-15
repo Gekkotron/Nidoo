@@ -183,8 +183,15 @@ pub fn device_spans(
     spans
 }
 
+/// Rounds to `decimals` places; never returns a negative zero.
+pub(crate) fn round_to(x: f64, decimals: i32) -> f64 {
+    let k = 10f64.powi(decimals);
+    let v = (x * k).round() / k;
+    if v == 0.0 { 0.0 } else { v }
+}
+
 fn round4(x: f64) -> f64 {
-    (x * 1e4).round() / 1e4
+    round_to(x, 4)
 }
 
 /// What the day's energy cost at the period in force on `date`, subscription included in
