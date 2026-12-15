@@ -45,6 +45,7 @@ web-sys = { workspace = true, features = [
     "AudioScheduledSourceNode",
     "BaseAudioContext",
     "Blob",
+    "BlobPropertyBag",
     "Document",
     "DomRect",
     "Clipboard",
