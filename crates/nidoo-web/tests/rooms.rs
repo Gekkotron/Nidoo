@@ -573,3 +573,116 @@ async fn unassigned_reorders_without_a_name_and_favorites_cannot_be_edited() {
     assert_eq!(texts(&favorites, ".room__title"), ["Favorites"]);
     assert!(favorites.query_selector(".room__rename").unwrap().is_none());
 }
+
+/// Waits for the stubbed hub to answer and the page to follow.
+async fn settle() {
+    for _ in 0..6 {
+        gloo_timers::future::TimeoutFuture::new(15).await;
+        tick().await;
+    }
+}
+
+/// The room ids the sidebar lists, in order.
+fn sidebar_ids(host: &web_sys::Element) -> Vec<String> {
+    let links = host.query_selector_all(".sidebar__rooms a").unwrap();
+    (0..links.length())
+        .filter_map(|i| {
+            links
+                .item(i)?
+                .unchecked_into::<web_sys::Element>()
+                .get_attribute("href")
+        })
+        .map(|href| href.trim_start_matches("/rooms/").to_owned())
+        .collect()
+}
+
+fn disabled(host: &web_sys::Element, selector: &str) -> bool {
+    host.query_selector(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("no {selector}"))
+        .has_attribute("disabled")
+}
+
+/// A room just made (empty, last) moves up among the rooms from its edit mode and is deleted
+/// there after a confirm, which goes back to the house.
+#[wasm_bindgen_test]
+async fn a_new_room_moves_up_and_is_deleted_from_its_edit_mode() {
+    let stub = FetchStub::install();
+    let moved = serde_json::to_string(&[area("a", 1), area("c", 0), area("b", 1)]).unwrap();
+    stub.reply("POST", "/api/v1/areas/order", 200, &moved);
+    let left = serde_json::to_string(&[area("a", 1), area("b", 1)]).unwrap();
+    stub.reply("DELETE", "/api/v1/areas/c", 200, &left);
+    let m = mount("/rooms/c").await;
+    assert_eq!(sidebar_ids(&m.host), ["a", "b", "c"]);
+
+    click(&m.host, ".room__rename");
+    tick().await;
+    assert!(!disabled(&m.host, ".room__move-up"));
+    assert!(disabled(&m.host, ".room__move-down"), "c is already last");
+    assert!(!disabled(&m.host, ".room__delete"), "c holds no device");
+
+    click(&m.host, ".room__move-up");
+    settle().await;
+    let order = stub
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST" && r.url == "/api/v1/areas/order")
+        .expect("the new order was sent");
+    assert_eq!(order.body, r#"{"order":["a","c","b"]}"#);
+    assert_eq!(sidebar_ids(&m.host), ["a", "c", "b"]);
+    assert!(
+        m.host.query_selector(".room--editing").unwrap().is_some(),
+        "a move keeps the edit mode open"
+    );
+
+    click(&m.host, ".room__delete");
+    tick().await;
+    assert!(
+        stub.requests().iter().all(|r| r.method != "DELETE"),
+        "Delete room asks first"
+    );
+    assert_eq!(
+        texts(&m.host, ".room__tools .confirm__question"),
+        ["Delete this room?"]
+    );
+    click(&m.host, ".room__tools .confirm__buttons button");
+    settle().await;
+    assert!(
+        stub.requests()
+            .iter()
+            .any(|r| r.method == "DELETE" && r.url == "/api/v1/areas/c"),
+        "the room was deleted"
+    );
+    assert_eq!(sidebar_ids(&m.host), ["a", "b"]);
+    assert_eq!(
+        web_sys::window().unwrap().location().pathname().unwrap(),
+        "/dashboards/house"
+    );
+}
+
+/// A room that holds devices cannot be deleted; the first room cannot move up; Unassigned has
+/// no room buttons at all.
+#[wasm_bindgen_test]
+async fn a_room_with_devices_cannot_be_deleted_and_unassigned_has_no_room_buttons() {
+    let m = mount("/rooms/a").await;
+    click(&m.host, ".room__rename");
+    tick().await;
+    assert!(disabled(&m.host, ".room__move-up"), "a is first");
+    assert!(!disabled(&m.host, ".room__move-down"));
+    assert!(disabled(&m.host, ".room__delete"));
+    let why = m
+        .host
+        .query_selector(".room__delete")
+        .unwrap()
+        .unwrap()
+        .get_attribute("title");
+    assert_eq!(
+        why.as_deref(),
+        Some("Move its devices to another room to delete it")
+    );
+
+    let m = mount(&format!("/rooms/{UNASSIGNED_AREA}")).await;
+    click(&m.host, ".room__rename");
+    tick().await;
+    assert!(m.host.query_selector(".room__tools").unwrap().is_none());
+}

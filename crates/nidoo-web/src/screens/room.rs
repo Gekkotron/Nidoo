@@ -7,10 +7,10 @@ use nidoo_api::OverridePatch;
 use nidoo_core::model::UNASSIGNED_AREA;
 use serde_json::json;
 
-use crate::api::{encode_id, rename_area, set_override};
+use crate::api::{delete_area, encode_id, rename_area, reorder_areas, set_override};
 use crate::climate::home::HomeClimateCard;
 use crate::components::card_place::{CardPlace, provide_card_place};
-use crate::components::room_title::{RoomEdit, RoomTitle};
+use crate::components::room_title::{RoomActions, RoomEdit, RoomTitle};
 use crate::components::toast::Toasts;
 use crate::format::area_name;
 use crate::groups::{HomeItem, home_items};
@@ -21,7 +21,7 @@ use crate::i18n::{DashText, Key, current_lang, dash_text, use_lang, use_text};
 use crate::icons::GRIP;
 use crate::nav::use_back_anchor;
 use crate::room_order::{arranged, move_by, move_onto, order_changes};
-use crate::rooms::{FAVORITES, use_group_refresh, use_room_chips};
+use crate::rooms::{FAVORITES, moved_room, sidebar_rooms, use_group_refresh, use_room_chips};
 use crate::screens::home::card_for;
 
 /// Pointer travel in CSS pixels above which a press on a card starts a drag.
@@ -300,6 +300,7 @@ pub(crate) fn RoomSection(id: String, #[prop(optional)] anchored: bool) -> impl 
             });
         })
     };
+    let room = renamable.clone().map(|id| room_actions(id, busy, editing));
     let edit = editable.then_some(RoomEdit {
         editing,
         busy,
@@ -307,6 +308,7 @@ pub(crate) fn RoomSection(id: String, #[prop(optional)] anchored: bool) -> impl 
         start,
         save,
         cancel,
+        room,
     });
 
     view! {
@@ -346,6 +348,84 @@ pub(crate) fn RoomSection(id: String, #[prop(optional)] anchored: bool) -> impl 
                 </div>
             </Show>
         </section>
+    }
+}
+
+/// Move up, Move down and Delete room for room `id`, written at once (not held for Save). A
+/// move follows the sidebar's list; a deleted room leaves its page for Home.
+fn room_actions(id: String, busy: RwSignal<bool>, editing: RwSignal<bool>) -> RoomActions {
+    let house = expect_context::<House>();
+    let toasts = expect_context::<Toasts>();
+    let navigate = leptos_router::hooks::use_navigate();
+    let chips = use_room_chips();
+    let shown = Memo::new(move |_| chips.with(|c| house.areas.with(|a| sidebar_rooms(c, a))));
+    let moved = {
+        let id = id.clone();
+        move |step: isize| {
+            house
+                .areas
+                .with(|a| shown.with(|s| moved_room(a, s, &id, step)))
+        }
+    };
+    let can_move_up = Signal::derive({
+        let moved = moved.clone();
+        move || moved(-1).is_some()
+    });
+    let can_move_down = Signal::derive({
+        let moved = moved.clone();
+        move || moved(1).is_some()
+    });
+    let move_by = Callback::new(move |step: isize| {
+        if busy.get_untracked() {
+            return;
+        }
+        let Some(order) = untrack(|| moved(step)) else {
+            return;
+        };
+        busy.set(true);
+        spawn_local(async move {
+            match reorder_areas(&order).await {
+                Ok(areas) => {
+                    house.areas.try_set(areas);
+                }
+                Err(e) => toasts.push(e.error),
+            }
+            busy.try_set(false);
+        });
+    });
+    let can_delete = Signal::derive({
+        let id = id.clone();
+        move || {
+            house
+                .areas
+                .with(|a| a.iter().any(|a| a.id == id && a.entity_count == 0))
+        }
+    });
+    let delete = Callback::new(move |()| {
+        if busy.get_untracked() {
+            return;
+        }
+        let id = id.clone();
+        let navigate = navigate.clone();
+        busy.set(true);
+        spawn_local(async move {
+            match delete_area(&id).await {
+                Ok(areas) => {
+                    editing.try_set(false);
+                    house.areas.try_set(areas);
+                    navigate(&crate::app::landing_path(), Default::default());
+                }
+                Err(e) => toasts.push(e.error),
+            }
+            busy.try_set(false);
+        });
+    });
+    RoomActions {
+        can_move_up,
+        can_move_down,
+        move_by,
+        can_delete,
+        delete,
     }
 }
 

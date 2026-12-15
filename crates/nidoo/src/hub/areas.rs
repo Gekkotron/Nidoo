@@ -146,6 +146,82 @@ impl Hub {
             .ok_or(HubError::UnknownArea(id))
     }
 
+    /// Removes room `id` from the declared document, every other room kept. Refused for
+    /// `Unassigned`, for an unknown room, and for a room that still holds an entity: those
+    /// would fall back into a room nobody declared.
+    pub async fn delete_area(&self, id: &str) -> Result<Vec<AreaView>, HubError> {
+        if id == UNASSIGNED_AREA {
+            return Err(HubError::Rejected(
+                "`Unassigned` cannot be deleted".to_owned(),
+            ));
+        }
+        let mut doc = {
+            let reg = self.read();
+            if !reg.effective_areas().iter().any(|area| area.id == id) {
+                return Err(HubError::UnknownArea(id.to_owned()));
+            }
+            if reg.entities().any(|entity| entity.area == id) {
+                return Err(HubError::Rejected(format!(
+                    "room `{id}` still holds devices: move them out first"
+                )));
+            }
+            reg.areas_document().clone()
+        };
+        doc.areas.retain(|area| area.id != id);
+        self.set_areas(doc).await
+    }
+
+    /// Gives the rooms in `ids` the places 1, 2, 3… in that order; the declared rooms left out
+    /// follow in their current order. A listed room only its entities carry becomes declared.
+    /// Refused for
+    /// an unknown room, `Unassigned` or an id listed twice.
+    pub async fn reorder_areas(&self, ids: &[String]) -> Result<Vec<AreaView>, HubError> {
+        let doc = {
+            let reg = self.read();
+            let known: Vec<Area> = reg
+                .effective_areas()
+                .into_iter()
+                .filter(|area| area.id != UNASSIGNED_AREA)
+                .collect();
+            let mut seen = BTreeSet::new();
+            for id in ids {
+                if !known.iter().any(|area| &area.id == id) {
+                    return Err(HubError::Rejected(format!("unknown room `{id}`")));
+                }
+                if !seen.insert(id.as_str()) {
+                    return Err(HubError::Rejected(format!("room `{id}` is listed twice")));
+                }
+            }
+            let mut doc = reg.areas_document().clone();
+            let declared: BTreeSet<&str> = doc.areas.iter().map(|area| area.id.as_str()).collect();
+            let rest: Vec<String> = known
+                .iter()
+                .filter(|area| {
+                    !seen.contains(area.id.as_str()) && declared.contains(area.id.as_str())
+                })
+                .map(|area| area.id.clone())
+                .collect();
+            let ranked = ids
+                .iter()
+                .map(String::as_str)
+                .chain(rest.iter().map(String::as_str));
+            for (place, id) in ranked.enumerate() {
+                let order = i32::try_from(place + 1).unwrap_or(i32::MAX);
+                match doc.areas.iter_mut().find(|area| area.id == id) {
+                    Some(area) => area.order = Some(order),
+                    None => doc.areas.push(Area {
+                        id: id.to_owned(),
+                        name: id.to_owned(),
+                        order: Some(order),
+                        ..Area::default()
+                    }),
+                }
+            }
+            doc
+        };
+        self.set_areas(doc).await
+    }
+
     /// Creates or replaces virtual entity `id`: publishes its discovery config retained and
     /// applies it locally. The initial state (`OFF`, the number's `min`, or `initial`) is
     /// published retained only when the entity did not exist, so redefining one keeps its

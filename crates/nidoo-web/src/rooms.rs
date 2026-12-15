@@ -95,6 +95,32 @@ pub(crate) fn sidebar_rooms(chips: &[AreaView], areas: &[AreaView]) -> Vec<AreaV
         .collect()
 }
 
+/// The room ids, Unassigned left out, in the hub's order once room `id` moved one place up
+/// (`-1`) or down (`1`): it takes the place of its neighbour in `shown` (the rooms the sidebar
+/// lists), so the rooms the sidebar hides do not swallow the move; a room the sidebar does not
+/// list moves among all the rooms. `None` when the room is already first or last, or unknown.
+pub(crate) fn moved_room(
+    areas: &[AreaView],
+    shown: &[AreaView],
+    id: &str,
+    step: isize,
+) -> Option<Vec<String>> {
+    let mut ids: Vec<String> = areas
+        .iter()
+        .filter(|a| a.id != UNASSIGNED_AREA)
+        .map(|a| a.id.clone())
+        .collect();
+    let listed: Vec<&str> = if shown.iter().any(|a| a.id == id) {
+        shown.iter().map(|a| a.id.as_str()).collect()
+    } else {
+        ids.iter().map(String::as_str).collect()
+    };
+    let at = listed.iter().position(|x| *x == id)?;
+    let neighbour = (*listed.get(at.checked_add_signed(step)?)?).to_owned();
+    crate::room_order::move_onto(&mut ids, id, &neighbour);
+    Some(ids)
+}
+
 /// The chip list built from the house. Memos only notify when their value changes, so a state
 /// echo leaves the list alone.
 pub(crate) fn use_room_chips() -> Memo<Vec<AreaView>> {
@@ -145,7 +171,7 @@ pub(crate) fn use_loaded() -> Memo<bool> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{FAVORITES, chips, home_counts, sidebar_rooms};
+    use super::{FAVORITES, chips, home_counts, moved_room, sidebar_rooms};
     use nidoo_api::{AreaView, EntityView};
     use nidoo_core::model::{
         Capabilities, EntityCategory, EntityState, Kind, UNASSIGNED_AREA, UiOverride,
@@ -288,6 +314,41 @@ mod tests {
         assert_eq!(
             rooms.iter().map(|r| r.primary_count).collect::<Vec<_>>(),
             [1, 0, 1, 0]
+        );
+    }
+
+    #[test]
+    fn a_room_moves_past_its_neighbour_in_the_sidebar() {
+        let areas = [
+            area("living"),
+            area("hidden"),
+            area("kitchen"),
+            area(UNASSIGNED_AREA),
+            area("test"),
+        ];
+        let shown = [area("living"), area("kitchen"), area("test")];
+        // "hidden" is not listed: moving "kitchen" up passes "living", not "hidden".
+        assert_eq!(
+            moved_room(&areas, &shown, "kitchen", -1).unwrap(),
+            ["kitchen", "living", "hidden", "test"]
+        );
+        assert_eq!(
+            moved_room(&areas, &shown, "test", -1).unwrap(),
+            ["living", "hidden", "test", "kitchen"]
+        );
+        assert_eq!(
+            moved_room(&areas, &shown, "living", 1).unwrap(),
+            ["hidden", "kitchen", "living", "test"]
+        );
+        // Already first or last, or not a room: nothing to send.
+        assert!(moved_room(&areas, &shown, "living", -1).is_none());
+        assert!(moved_room(&areas, &shown, "test", 1).is_none());
+        assert!(moved_room(&areas, &shown, UNASSIGNED_AREA, 1).is_none());
+        assert!(moved_room(&areas, &shown, "attic", 1).is_none());
+        // A room the sidebar does not list moves among all the rooms.
+        assert_eq!(
+            moved_room(&areas, &shown, "hidden", 1).unwrap(),
+            ["living", "kitchen", "hidden", "test"]
         );
     }
 }

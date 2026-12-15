@@ -348,6 +348,20 @@ pub async fn create_area(name: &str) -> Result<nidoo_api::AreaView, ApiError> {
     read_json(response).await
 }
 
+/// Deletes room `id`, which must hold no device; the hub answers with the area list it now has.
+pub async fn delete_area(id: &str) -> Result<Vec<nidoo_api::AreaView>, ApiError> {
+    let url = format!("/api/v1/areas/{}", encode_id(id));
+    let response = check(Request::delete(&url).build(), None).await?;
+    read_json(response).await
+}
+
+/// Puts the rooms in the order of `ids`; the hub answers with the area list it now has.
+pub async fn reorder_areas(ids: &[String]) -> Result<Vec<nidoo_api::AreaView>, ApiError> {
+    let body = serde_json::json!({ "order": ids });
+    let response = check(Request::post("/api/v1/areas/order").json(&body), None).await?;
+    read_json(response).await
+}
+
 /// The body of a room-group edit: absent fields are left out, `Some(None)` clears the name.
 // Reserved: a full area editor is not built yet, so nothing calls this.
 pub async fn set_areas(doc: AreasDocument) -> Result<Vec<nidoo_api::AreaView>, ApiError> {

@@ -93,6 +93,8 @@ A restore refuses a hub that already holds data: history rows in its database, o
 | `PUT /api/v1/areas` | Replaces the declared rooms (`nidoo/ui/_areas`) and returns the resulting list. |
 | `POST /api/v1/areas` | Adds a room: body `{"name": "…"}` (trimmed). Its id is made from the name: lowercase, accents folded, words joined by `_`, `room` when nothing is left, `_2`, `_3`… when taken. The other rooms keep every field; the new one has no order, so it comes after the ordered rooms. `201` with the new area. `422` for a blank name, `Unassigned`, or the name of a room that exists (ignoring case and accents), `503` while the broker link is down. |
 | `PATCH /api/v1/areas/{id}` | Renames a room: body `{"name": "…"}`; the room's other fields are kept. Returns the area list. `422` for a blank name or for `Unassigned`, `404` for an unknown area, `503` while the broker link is down. |
+| `DELETE /api/v1/areas/{id}` | Deletes a room; the other rooms keep every field. Returns the area list. `422` for `Unassigned` or a room that still holds an entity (move its devices out first), `404` for an unknown area, `503` while the broker link is down. |
+| `POST /api/v1/areas/order` | Orders the rooms: body `{"order": ["<id>", …]}`. The listed rooms get the places 1, 2, 3…; the declared rooms left out follow in their current order. A listed room that only its entities carry becomes declared, named after its id. Returns the area list. `422` for an unknown room, `Unassigned` or an id listed twice, `503` while the broker link is down. |
 
 ## Home settings
 

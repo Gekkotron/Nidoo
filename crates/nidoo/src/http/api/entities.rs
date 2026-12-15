@@ -130,6 +130,29 @@ pub(super) async fn rename_area(
     Ok(Json(hub.rename_area(&id, &name).await?))
 }
 
+/// Deletes an empty room; returns the area list.
+pub(super) async fn delete_area(
+    State(hub): HubState,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<AreaView>>, HttpError> {
+    Ok(Json(hub.delete_area(&id).await?))
+}
+
+/// The `POST /areas/order` body: room ids in their new order.
+#[derive(serde::Deserialize)]
+pub(super) struct AreaOrder {
+    order: Vec<String>,
+}
+
+/// Puts the rooms in the order given; returns the area list.
+pub(super) async fn reorder_areas(
+    State(hub): HubState,
+    body: Body<AreaOrder>,
+) -> Result<Json<Vec<AreaView>>, HttpError> {
+    let Json(AreaOrder { order }) = body?;
+    Ok(Json(hub.reorder_areas(&order).await?))
+}
+
 pub(super) async fn ignored(State(hub): HubState) -> Json<Vec<IgnoredView>> {
     Json(hub.ignored())
 }
