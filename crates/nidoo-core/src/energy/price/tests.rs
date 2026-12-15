@@ -111,3 +111,21 @@ fn validate_messages() {
     assert!(validate_prices(&[], None).is_ok());
     assert!(err(validate_prices(&[], Some("eu"))).starts_with("currency must be"));
 }
+
+#[test]
+fn unpadded_since_is_rejected() {
+    let e = err(validate_prices(&[period("2026-2-1")], Some("EUR")));
+    assert!(e.starts_with("prices: period 1: since"));
+}
+
+#[test]
+fn sort_prices_orders_by_date() {
+    let mut ps = [
+        period("2026-10-01"),
+        period("2025-08-01"),
+        period("2026-02-01"),
+    ];
+    sort_prices(&mut ps);
+    let order: Vec<_> = ps.iter().map(|p| p.since.as_str()).collect();
+    assert_eq!(order, ["2025-08-01", "2026-02-01", "2026-10-01"]);
+}

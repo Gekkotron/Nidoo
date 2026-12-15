@@ -71,6 +71,7 @@ pub fn validate_prices(prices: &[PricePeriod], currency: Option<&str>) -> Result
     for (i, p) in prices.iter().enumerate() {
         let n = i + 1;
         let date = parse_since(p)
+            .filter(|d| d.format("%Y-%m-%d").to_string() == p.since)
             .ok_or_else(|| format!("prices: period {n}: since must be a YYYY-MM-DD date"))?;
         if dates.contains(&date) {
             return Err(format!("prices: two periods start on {}", p.since));
@@ -100,9 +101,17 @@ pub fn validate_prices(prices: &[PricePeriod], currency: Option<&str>) -> Result
     Ok(())
 }
 
-/// Sorts the periods by `since` (the date text sorts like the date).
+/// Sorts the periods by `since` date; unparsable values sort by their text, after dated ones.
 pub fn sort_prices(prices: &mut [PricePeriod]) {
-    prices.sort_by(|a, b| a.since.cmp(&b.since));
+    prices.sort_by(|a, b| {
+        let (da, db) = (parse_since(a), parse_since(b));
+        match (da, db) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.since.cmp(&b.since),
+        }
+    });
 }
 
 /// The period in force on `day`: the one with the greatest `since` on or before it, whatever
