@@ -31,7 +31,7 @@ jobs:
     name: fmt, clippy, wasm32 check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -50,7 +50,7 @@ jobs:
     name: dependency advisories
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2
         with:
@@ -85,10 +85,10 @@ jobs:
       TEST_DATABASE_URL: postgres://nidoo:nidoo@localhost:5432/nidoo
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
       # rust-cache deletes the files under target/sherpa-onnx-prebuilt but keeps
       # the empty folders, and sherpa-onnx-sys's build script then skips the
       # download. When a lockfile change makes cargo rebuild it, the link fails.
@@ -113,7 +113,7 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -121,7 +121,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: web
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
@@ -138,10 +138,10 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
       # rust-cache deletes the files under target/sherpa-onnx-prebuilt but keeps
       # the empty folders, and sherpa-onnx-sys's build script then skips the
       # download. When a lockfile change makes cargo rebuild it, the link fails.
