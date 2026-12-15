@@ -14,6 +14,7 @@ use crate::cameras::{
     BADGE_WITHIN, CameraLayout, CameraList, PageVisible, camera_layout, latest_alert_for,
 };
 use crate::components::camera_viewer::CameraViewer;
+use crate::components::connection_banner::LinkDown;
 use crate::components::now::{Now, unix_now};
 use crate::house::House;
 use crate::i18n::format::ago;
@@ -91,6 +92,16 @@ pub fn CameraWidget(cameras: Vec<String>, span: Span) -> impl IntoView {
         CameraLayout::Grid => "camera-widget camera-widget--grid",
     };
     let close = Callback::new(move |()| viewer.set(None));
+    // A lost link makes the tile `inert` (see `dashboards/grid.rs`), and the modal viewer with it:
+    // its close button would be out of reach while the dialog blocks the rest of the page. So the
+    // viewer closes when the link drops; the inert tile cannot open it again until it is back.
+    if let Some(LinkDown(down)) = use_context::<LinkDown>() {
+        Effect::new(move |_| {
+            if down.get() {
+                viewer.set(None);
+            }
+        });
+    }
     view! {
         <div class=layout_class node_ref=root>
             {body}

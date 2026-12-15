@@ -18,7 +18,8 @@ pub fn banner_visible(status: &ConnectionStatus, first_connect_settled: bool) ->
 }
 
 /// Whether the page's link to the hub is down, as the banner shows it. The shell provides it, so
-/// the dashboard grid can make its widgets inert meanwhile.
+/// the dashboard grid can make its widgets inert meanwhile, and a camera widget closes its modal
+/// viewer, which sits inside the inert tile.
 #[derive(Clone, Copy)]
 pub struct LinkDown(pub Signal<bool>);
 

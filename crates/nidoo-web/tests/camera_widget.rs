@@ -10,6 +10,7 @@ use leptos_router::components::Router;
 use nidoo_api::{AlertChannel, AlertSeverity, AlertView, CameraInfo, CamerasView, Span};
 use nidoo_core::dashboard::{Dashboard, Widget, WidgetConfig, WidgetKind};
 use nidoo_web::cameras::{CameraList, PageVisible};
+use nidoo_web::components::connection_banner::LinkDown;
 use nidoo_web::components::now::Now;
 use nidoo_web::dashboards::camera_widget::CameraWidget;
 use nidoo_web::dashboards::config_sheet::WidgetConfigSheet;
@@ -219,6 +220,36 @@ async fn viewer_closes_on_the_dialogs_cancel() {
     one(&host, ".camera-viewer")
         .dispatch_event(&cancel)
         .unwrap();
+    tick().await;
+    assert_eq!(all(&host, ".camera-viewer"), 0);
+}
+
+#[wasm_bindgen_test]
+async fn viewer_closes_when_the_link_drops() {
+    // The tile goes `inert` while the link is down, and the modal viewer inside it would trap
+    // the user: its close button out of reach, the rest of the page blocked.
+    let document = web_sys::window().unwrap().document().unwrap();
+    let host = document.create_element("div").unwrap();
+    document.body().unwrap().append_child(&host).unwrap();
+    let down = RwSignal::new(false);
+    std::mem::forget(leptos::mount::mount_to(
+        host.clone().unchecked_into(),
+        move || {
+            let house = House::new();
+            house.alerts.set(vec![alert()]);
+            provide_context(house);
+            provide_context(Now(RwSignal::new(NOW)));
+            provide_context(CameraList(RwSignal::new(camera_list(true))));
+            provide_context(PageVisible(RwSignal::new(true)));
+            provide_context(LinkDown(down.into()));
+            view! { <Router><CameraWidget cameras=vec!["front_door".to_owned()] span=Span::X2x1 /></Router> }
+        },
+    ));
+    tick().await;
+    one(&host, ".camera-frame").click();
+    tick().await;
+    assert_eq!(all(&host, ".camera-viewer"), 1);
+    down.set(true);
     tick().await;
     assert_eq!(all(&host, ".camera-viewer"), 0);
 }
