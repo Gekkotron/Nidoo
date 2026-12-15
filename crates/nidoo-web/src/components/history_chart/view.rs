@@ -7,7 +7,9 @@ use nidoo_api::{DailyPer, HistoryFields, HistoryRange};
 use nidoo_core::model::Kind;
 
 use super::compare::{BarsWindow, axis_for, dates_ctx, render_bars_window, series_dates};
-use super::fetch::{Compared, State, apply_shown, compared_next, compared_plan, fetch_plan};
+use super::fetch::{
+    Compared, State, apply_shown, compared_next, compared_plan, drawn_entity, fetch_plan,
+};
 pub use super::fetch::{FetchPlan, drawn_unit, is_stale, plan_fetch};
 use super::plot::comparable as plot_comparable;
 use super::plot::{FieldsState, Plot, field_series, headline_or_error, percent_scale, plot_for};
@@ -443,25 +445,37 @@ pub fn HistoryChart(
                             today=today.get() />
                     }
                 });
-                let export = (on_show.is_some() && entity_plot)
-                    .then(|| export_button(entity_id.get_untracked(), &win, now_s, &state.get()));
+                let export = (on_show.is_some() && entity_plot).then(|| {
+                    let id = entity_id.get_untracked();
+                    let plan = plan_fetch(&id, &win, flavor.get(), power_pair.get().as_deref());
+                    let drawn = Drawn { entity: drawn_entity(&plan).to_owned(), unit: unit_rx.get() };
+                    export_button(drawn, &win, now_s, &state.get())
+                });
                 view! { {row} {body} {summary} {export} }
             }}
         </div>
     }
 }
 
-/// The "Export CSV" button for what the chart draws, if it draws data.
-fn export_button(
+/// The entity a chart's line or bars are of, and the unit of its readings.
+struct Drawn {
     entity: String,
+    unit: Option<String>,
+}
+
+/// The "Export CSV" button for what the chart draws, if it draws data. The file is named after
+/// the drawn entity, which for a counter's day ranges is its paired power sensor.
+fn export_button(
+    drawn: Drawn,
     win: &ChartWindow,
     now_s: i64,
     state: &State,
 ) -> Option<impl IntoView + use<>> {
     use crate::components::csv_button::CsvButton;
     let per = window_per(win, Flavor::Counter).unwrap_or(DailyPer::Day);
+    let Drawn { entity, unit } = drawn;
     let build: Callback<(), String> = match state.clone() {
-        State::Series(s) => Callback::new(move |()| crate::csv::series_csv(&s)),
+        State::Series(s) => Callback::new(move |()| crate::csv::series_csv(&s, unit.as_deref())),
         State::Bars(d) => Callback::new(move |()| crate::csv::daily_csv(&d, per)),
         _ => return None,
     };
