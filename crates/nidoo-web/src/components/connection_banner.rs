@@ -17,12 +17,24 @@ pub fn banner_visible(status: &ConnectionStatus, first_connect_settled: bool) ->
     }
 }
 
+/// Whether the page's link to the hub is down, as the banner shows it. The shell provides it, so
+/// the dashboard grid can make its widgets inert meanwhile.
+#[derive(Clone, Copy)]
+pub struct LinkDown(pub Signal<bool>);
+
 #[component]
 pub fn ConnectionBanner(#[prop(into)] visible: Signal<bool>) -> impl IntoView {
     let t = use_text();
     view! {
-        // The live region stays in the page, so a screen reader announces the text as it appears.
-        <div class="connection-banner" role="status" aria-live="polite" hidden=move || !visible.get()>
+        // Never `hidden`: a live region that enters the accessibility tree and gets its text in
+        // the same update is often not announced. Only the text toggles; the idle box is visually
+        // hidden (`.connection-banner--idle`) but stays in the tree.
+        <div
+            class="connection-banner"
+            class:connection-banner--idle=move || !visible.get()
+            role="status"
+            aria-live="polite"
+        >
             {move || visible.get().then(|| t(Key::ConnectionLost))}
         </div>
     }

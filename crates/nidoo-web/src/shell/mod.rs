@@ -10,7 +10,7 @@ use leptos_router::hooks::{use_location, use_navigate};
 use wasm_bindgen::JsCast;
 
 use crate::components::assist_fab::AssistFab;
-use crate::components::connection_banner::{ConnectionBanner, banner_visible};
+use crate::components::connection_banner::{ConnectionBanner, LinkDown, banner_visible};
 use crate::house::House;
 use header::ContentHeader;
 use sidebar::Sidebar;
@@ -101,25 +101,26 @@ pub fn Shell(
         open
     });
 
-    // The link to the hub: down means what the screen shows may be stale and a tap would go nowhere.
+    // The page's link to the hub: down means what the screen shows may be stale and a tap would go
+    // nowhere. `house.link`, not `house.connection`: the latter also carries the hub's own broker
+    // link, and a broker outage is not a lost link to the house.
     let house = expect_context::<House>();
     // Set once the link leaves its first `Connecting`, up or down: every later `Connecting` is a
     // retry (ws::connect sets it again at the start of each one), so the banner stays up through it.
     let first_connect_settled = RwSignal::new(false);
     Effect::new(move |_| {
-        if !matches!(
-            house.connection.get(),
-            nidoo_api::ConnectionStatus::Connecting
-        ) && !first_connect_settled.get_untracked()
+        if !matches!(house.link.get(), nidoo_api::ConnectionStatus::Connecting)
+            && !first_connect_settled.get_untracked()
         {
             first_connect_settled.set(true);
         }
     });
     let offline = Memo::new(move |_| {
         house
-            .connection
+            .link
             .with(|status| banner_visible(status, first_connect_settled.get()))
     });
+    provide_context(LinkDown(offline.into()));
 
     // The wizard is a bare page: no sidebar or header.
     let bare = move || location.pathname.with(|p| p.starts_with("/setup"));

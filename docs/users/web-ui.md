@@ -22,6 +22,8 @@ The themes are **Night Glass** (dark), **Ivoire** (a light, warm ivory with sage
 
 On a phone or a narrow window (below 900 px) the sidebar becomes a drawer. The ☰ button at the left of the header opens it over the page; tapping the dimmed page, pressing Escape, choosing an entry or widening the window closes it.
 
+While the page has lost its link to the hub, or is retaking it, a banner over the screen says "Offline: reconnecting to the house…" (screen readers announce it), and the dashboard widgets are greyed out and take no taps or keys until the link is back. The banner follows only the page's own link: when the hub is reachable but has lost its MQTT broker, the sidebar status and **Settings → Broker** say so, and the dashboard stays usable.
+
 ## Search
 
 The magnifying glass in the top bar opens the Search page (`/search`) from any page. On a computer, the `/` key does the same unless the focus is in a text field.

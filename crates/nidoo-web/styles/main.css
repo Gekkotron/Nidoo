@@ -285,13 +285,23 @@ body {
   border-bottom: 1px solid color-mix(in srgb, var(--offline) 40%, transparent);
 }
 
-.connection-banner[hidden] {
-  display: none;
+/* Idle: out of sight but still in the accessibility tree, so the status is announced when its
+   text appears (display: none would take the live region out of the tree). */
+.connection-banner--idle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
+/* The widgets are also `inert` meanwhile (see `dashboards/grid.rs`), which stops every input. */
 .shell--offline .dashboard-grid > .widget {
   opacity: 0.55;
-  pointer-events: none;
 }
 
 /* Full height with its own scroll when it overflows. No backdrop-filter: that would make the
