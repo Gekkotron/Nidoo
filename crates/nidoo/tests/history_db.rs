@@ -1767,3 +1767,84 @@ async fn daily_window_upto_mid_hour_counts_only_the_part() {
 
     tdb.drop_db().await;
 }
+
+#[tokio::test]
+async fn energy_cost_spans_two_periods() {
+    use nidoo::history::{History, cost};
+    use nidoo_api::CostPer;
+    use nidoo_core::energy::{GridCounters, PricePeriod};
+    let Some(tdb) = fresh_db().await else { return };
+    // Every hour of January 2026 (house-local, Paris): 1 kWh bought and 0.25 kWh sold.
+    let start = paris("2026-01-01 00:00:00");
+    let end = paris("2026-02-01 00:00:00");
+    let mut buckets = Vec::new();
+    let mut t = start;
+    while t < end {
+        buckets.push(("bought".to_string(), make_bucket(t, 0.0, 0.0, 1.0)));
+        buckets.push(("sold".to_string(), make_bucket(t, 0.0, 0.0, 0.25)));
+        t += HOUR;
+    }
+    tdb.db.upsert_hourly(&buckets).await.unwrap();
+    let h = History::with_db(
+        Db::connect_lazy(&tdb.url).unwrap(),
+        chrono_tz::Europe::Paris,
+    );
+    let counters = GridCounters {
+        bought: vec!["bought".into()],
+        sold: vec!["sold".into()],
+        ..GridCounters::default()
+    };
+    let period = |since: &str, name: &str, peak: f64| PricePeriod {
+        since: since.into(),
+        supplier: Some(name.into()),
+        peak_kwh: peak,
+        off_peak_kwh: None,
+        subscription_month: 0.0,
+        export_kwh: 0.1,
+    };
+    let prices = [
+        period("2026-01-01", "A", 0.20),
+        period("2026-01-16", "B", 0.30),
+    ];
+    let now = paris("2026-02-02 12:00:00");
+    let windows = off_peak_history();
+    let run = |per| {
+        cost::energy_cost(
+            &h,
+            &counters,
+            &[],
+            &windows,
+            &prices,
+            Some("EUR"),
+            ymd(2026, 1, 1),
+            ymd(2026, 1, 31),
+            per,
+            now,
+        )
+    };
+
+    let month = run(CostPer::Month).await.unwrap();
+    assert_eq!(month.rows.len(), 1);
+    let row = &month.rows[0];
+    assert_eq!(row.start, "2026-01-01");
+    assert!(
+        (row.kwh.off_peak + row.kwh.peak - 744.0).abs() < 1e-6,
+        "{row:?}"
+    );
+    assert!((row.kwh.export - 186.0).abs() < 1e-6, "{row:?}");
+    assert_eq!(row.kwh.solar, None);
+    assert_eq!(row.hours_covered, 744);
+    // 15 days at 0.20 and 16 at 0.30, less the export income at 0.10.
+    let c = row.cost.as_ref().expect("priced");
+    assert!((c.off_peak + c.peak - 187.2).abs() < 1e-3, "{c:?}");
+    assert!((c.export - 18.6).abs() < 1e-3, "{c:?}");
+    assert!((c.total - 168.6).abs() < 1e-3, "{c:?}");
+    assert_eq!(month.totals.days_without_price, 0);
+
+    let days = run(CostPer::Day).await.unwrap();
+    assert_eq!(days.rows.len(), 31);
+    assert_eq!(days.rows[14].supplier.as_deref(), Some("A"));
+    assert_eq!(days.rows[15].supplier.as_deref(), Some("B"));
+    let c = days.rows[15].cost.as_ref().expect("priced");
+    assert!((c.off_peak + c.peak - 7.2).abs() < 1e-6, "{c:?}");
+}

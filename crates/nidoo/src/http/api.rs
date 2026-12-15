@@ -21,6 +21,7 @@ mod ambiances;
 mod assist;
 mod climate;
 mod dashboards;
+mod energy;
 mod entities;
 mod flows;
 mod groups;
@@ -42,6 +43,7 @@ use climate::{
 use dashboards::{
     delete_dashboard, get_dashboard, list_dashboards, put_dashboard, reorder_dashboards,
 };
+use energy::energy_cost_report;
 use entities::{
     alert_action, alerts, clear_override, command, create_area, delete_virtual, entity_picture,
     ignored, push_status, put_virtual, rename_area, set_areas, set_override, snapshot,
@@ -180,6 +182,7 @@ fn short_routes() -> Router<Arc<Hub>> {
         .route("/history/today", get(history_today))
         .route("/history/last_change", get(history_last_change))
         .route("/history/grid_day", get(history_grid_day))
+        .route("/energy/cost", get(energy_cost_report))
         .fallback(not_found)
 }
 

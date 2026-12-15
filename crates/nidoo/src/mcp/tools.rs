@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nidoo_api::{
-    CommandResponse, DailyPer, DeviceView, EntityView, GridDay, GroupView, HomeSettings,
-    NetworkWatchView, SupervisorView, SystemView, WeatherView,
+    CommandResponse, DailyPer, DeviceView, EnergyCost, EntityView, GridDay, GroupView,
+    HomeSettings, NetworkWatchView, SupervisorView, SystemView, WeatherView,
 };
 use nidoo_core::flow::{notify_channel_error, notify_severity_error};
 use nidoo_core::model::{AreasDocument, SwitchType};
@@ -20,12 +20,12 @@ use serde_json::Value;
 use super::params::{
     AlertList, AreaList, BridgeStatus, ClearOverrideParams, DEFAULT_ALERTS_LIMIT, DEFAULT_LIMIT,
     DEFAULT_SEARCH_LIMIT, DeleteGroupParams, DeleteNetworkWatchParams, DeleteVirtualParams,
-    Deleted, DeviceList, EntityDetailView, EntityPage, GetEntityParams, GetGridDayParams,
-    GetHistoryParams, GetSettingsParams, GroupList, HistoryAnswer, HistoryWhat, IgnoredList,
-    Include, ListAlertsParams, ListDevicesParams, ListEntitiesParams, MAX_LIMIT, NetworkWatchList,
-    SearchParams, SearchResult, SendCommandParams, SendNotificationParams, Sent, SetAreasParams,
-    SetGroupParams, SetHomeSettingsParams, SetNetworkWatchParams, SetOverrideParams,
-    SetSettingsParams, SetVirtualParams, SpeakParams, Spoken,
+    Deleted, DeviceList, EntityDetailView, EntityPage, GetEnergyCostParams, GetEntityParams,
+    GetGridDayParams, GetHistoryParams, GetSettingsParams, GroupList, HistoryAnswer, HistoryWhat,
+    IgnoredList, Include, ListAlertsParams, ListDevicesParams, ListEntitiesParams, MAX_LIMIT,
+    NetworkWatchList, SearchParams, SearchResult, SendCommandParams, SendNotificationParams, Sent,
+    SetAreasParams, SetGroupParams, SetHomeSettingsParams, SetNetworkWatchParams,
+    SetOverrideParams, SetSettingsParams, SetVirtualParams, SpeakParams, Spoken,
 };
 use super::{NidooMcp, ToolError};
 use crate::history::HistoryError;
@@ -632,6 +632,48 @@ impl NidooMcp {
         .await
         .map_err(history_tool_error)?;
         Ok(Json(day))
+    }
+
+    /// What the grid energy cost over the house-local days `from`..=`to` (`YYYY-MM-DD`, `to`
+    /// capped at today, at most 400 days), per `day` or `month` (default). Rows carry kWh
+    /// (off-peak, peak, export, and solar produced and used when a production counter
+    /// exists), the cost (energy, subscription, export income; `total` subtracts the income),
+    /// the solar saving and how many hours of data cover the row. Prices come from
+    /// `get_home_settings`; amounts are absent where no currency or price period applies.
+    #[tool(name = "get_energy_cost", annotations(read_only_hint = true))]
+    async fn get_energy_cost(
+        &self,
+        Parameters(params): Parameters<GetEnergyCostParams>,
+    ) -> ToolResult<EnergyCost> {
+        let parse = |name: &str, v: &str| {
+            chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d")
+                .map_err(|_| ToolError(format!("bad_request: `{name}` must be YYYY-MM-DD")))
+        };
+        let from = parse("from", &params.from)?;
+        let to = parse("to", &params.to)?;
+        let now = crate::clock::now_micros();
+        let today = crate::history::query::local_date(self.hub.zone(), now);
+        crate::history::cost::check_range(from, to, today).map_err(history_tool_error)?;
+        let history = self
+            .hub
+            .history()
+            .ok_or_else(|| ToolError("history_unavailable: `[history] url` is not set".into()))?;
+        let settings = self.hub.home_settings();
+        let cost = crate::history::cost::energy_cost(
+            history,
+            &self.hub.grid_counters(),
+            &self.hub.solar_counters(),
+            &self.hub.off_peak_history(),
+            settings.price_periods(),
+            settings.currency.as_deref(),
+            from,
+            to,
+            params.per.unwrap_or_default(),
+            now,
+        )
+        .await
+        .map_err(history_tool_error)?;
+        Ok(Json(cost))
     }
 
     /// Sends a phone push notification and returns its alert id. Only `title` is required;

@@ -234,6 +234,12 @@ impl Hub {
         EnergyMeters::grid_counters(&nidoo_api::energy_entities(&entities))
     }
 
+    /// The production counters of the solar sensors, each with its kWh per unit.
+    pub fn solar_counters(&self) -> Vec<(String, f64)> {
+        let entities = self.snapshot().entities;
+        EnergyMeters::solar_counters(&nidoo_api::energy_entities(&entities))
+    }
+
     /// Merges the document with the stored one, validates it, publishes it retained and applies it. Returns the stored document.
     pub fn set_home_settings(&self, settings: HomeSettings) -> Result<HomeSettings, HubError> {
         let today =

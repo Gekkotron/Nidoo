@@ -11,12 +11,13 @@ use chrono_tz::Tz;
 
 use nidoo_api::{CostAmounts, CostKwh, CostPer, CostRow, CostTotals, EnergyCost};
 use nidoo_core::energy::{
-    CostParts, OffPeakEntry, PricePeriod, energy_cost, is_off_peak, price_on, solar_saving,
-    subscription_for_day, windows_for,
+    CostParts, GridCounters, OffPeakEntry, PricePeriod, energy_cost as price_cost, is_off_peak,
+    price_on, solar_saving, subscription_for_day, windows_for,
 };
 use nidoo_core::history::{HOUR, Micros};
 
 use super::query::{day_bounds, local_date};
+use super::{History, HistoryError};
 
 const MINUTE: Micros = 60_000_000;
 
@@ -149,6 +150,102 @@ fn elapsed_hours(start: Micros, end: Micros, now: Micros) -> u32 {
     }
 }
 
+/// The longest range a report may span, in days.
+const MAX_DAYS: i64 = 400;
+
+/// Checks a requested range and returns `to` capped at `today`. Runs before any database
+/// access.
+pub fn check_range(
+    from: NaiveDate,
+    to: NaiveDate,
+    today: NaiveDate,
+) -> Result<NaiveDate, HistoryError> {
+    if to < from {
+        return Err(HistoryError::BadRequest("to is before from".into()));
+    }
+    if (to - from).num_days() + 1 > MAX_DAYS {
+        return Err(HistoryError::BadRequest("range over 400 days".into()));
+    }
+    if from > today {
+        return Err(HistoryError::BadRequest("from is in the future".into()));
+    }
+    Ok(to.min(today))
+}
+
+/// The hourly kWh of `counters` (id, kWh per unit) over `[start, end)`, summed per bucket.
+async fn hour_kwh(
+    db: &super::db::Db,
+    counters: &[(String, f64)],
+    start: Micros,
+    end: Micros,
+) -> Result<Vec<HourKwh>, HistoryError> {
+    let mut sums: BTreeMap<Micros, f64> = BTreeMap::new();
+    for (id, factor) in counters {
+        let buckets = db
+            .hourly(id, start, end)
+            .await
+            .map_err(|e| HistoryError::Unavailable(e.to_string()))?;
+        for b in buckets {
+            *sums.entry(b.start).or_insert(0.0) += b.increase * factor;
+        }
+    }
+    Ok(sums
+        .into_iter()
+        .map(|(start, kwh)| HourKwh { start, kwh })
+        .collect())
+}
+
+/// `GET /energy/cost`: the cost of the grid energy over `from..=to`, per day or month. `to` is
+/// capped at today by [`check_range`]; `solar` lists the production counters with their kWh
+/// factors (empty for none).
+#[allow(clippy::too_many_arguments)]
+pub async fn energy_cost(
+    h: &History,
+    counters: &GridCounters,
+    solar: &[(String, f64)],
+    history: &[OffPeakEntry],
+    prices: &[PricePeriod],
+    currency: Option<&str>,
+    from: NaiveDate,
+    to: NaiveDate,
+    per: CostPer,
+    now: Micros,
+) -> Result<EnergyCost, HistoryError> {
+    let zone = h.zone();
+    let to = check_range(from, to, local_date(zone, now))?;
+    let db = h.db()?;
+    if counters.bought.is_empty() {
+        return Err(HistoryError::NoGridMeter);
+    }
+    let start = day_bounds(zone, from).0;
+    let end = day_bounds(zone, to).1;
+    let with_factor = |ids: &[String]| -> Vec<(String, f64)> {
+        ids.iter()
+            .map(|id| (id.clone(), counters.factor(id)))
+            .collect()
+    };
+    let bought = hour_kwh(db, &with_factor(&counters.bought), start, end).await?;
+    let sold = hour_kwh(db, &with_factor(&counters.sold), start, end).await?;
+    let solar_hours = if solar.is_empty() {
+        None
+    } else {
+        Some(hour_kwh(db, solar, start, end).await?)
+    };
+    Ok(build_cost(&CostInput {
+        zone,
+        from,
+        to,
+        per,
+        now,
+        history,
+        prices,
+        currency,
+        bought: &bought,
+        sold: &sold,
+        solar: solar_hours.as_deref(),
+    }))
+}
+
 /// Builds the report for `input`; see the module docs.
 pub fn build_cost(input: &CostInput) -> EnergyCost {
     let zone = input.zone;
@@ -229,7 +326,7 @@ pub fn build_cost(input: &CostInput) -> EnergyCost {
             match (price, has_currency) {
                 (Some(p), true) => {
                     acc.priced = true;
-                    let c = energy_cost(p, data.off_peak, data.peak, data.export);
+                    let c = price_cost(p, data.off_peak, data.peak, data.export);
                     acc.parts.off_peak += c.off_peak;
                     acc.parts.peak += c.peak;
                     acc.parts.export += c.export;

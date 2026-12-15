@@ -329,3 +329,54 @@ fn day_rows_per_day() {
     let starts: Vec<_> = c.rows.iter().map(|r| r.start.as_str()).collect();
     assert_eq!(starts, ["2026-01-01", "2026-01-02", "2026-01-03"]);
 }
+
+fn bad(r: Result<NaiveDate, HistoryError>) -> String {
+    match r {
+        Err(HistoryError::BadRequest(m)) => m,
+        other => panic!("expected BadRequest, got {other:?}"),
+    }
+}
+
+#[test]
+fn check_range_rejects_reversed() {
+    let m = bad(check_range(
+        d("2026-03-02"),
+        d("2026-03-01"),
+        d("2026-12-01"),
+    ));
+    assert_eq!(m, "to is before from");
+}
+
+#[test]
+fn check_range_rejects_over_400_days() {
+    let from = d("2025-01-01");
+    // 400 days inclusive is fine, 401 is not.
+    assert_eq!(
+        check_range(from, d("2026-02-04"), d("2027-01-01")).unwrap(),
+        d("2026-02-04")
+    );
+    let m = bad(check_range(from, d("2026-02-05"), d("2027-01-01")));
+    assert_eq!(m, "range over 400 days");
+}
+
+#[test]
+fn check_range_rejects_future_from() {
+    let m = bad(check_range(
+        d("2026-12-02"),
+        d("2026-12-03"),
+        d("2026-12-01"),
+    ));
+    assert_eq!(m, "from is in the future");
+}
+
+#[test]
+fn check_range_caps_to_at_today() {
+    assert_eq!(
+        check_range(d("2026-11-01"), d("2026-12-31"), d("2026-12-01")).unwrap(),
+        d("2026-12-01")
+    );
+    assert_eq!(
+        check_range(d("2026-11-01"), d("2026-11-30"), d("2026-12-01")).unwrap(),
+        d("2026-11-30")
+    );
+}
