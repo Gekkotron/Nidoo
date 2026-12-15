@@ -34,27 +34,60 @@ entries() {
   ' "$config"
 }
 
-# Prints the name of each group that has no update-types. Such a group takes every
-# bump, majors included, while a major bump should get its own pull request.
-groups_without_update_types() {
+# Prints "<group> <problem>" for each group that could take a major bump, which
+# should get its own pull request instead:
+#   untyped  no update-types, so the group takes every bump, majors included;
+#   major    update-types lists major;
+#   inline   the group is a flow mapping ({patterns: [...], update-types: [...]}).
+# The parser is line-based and reads block-style groups only, with update-types as
+# an inline list ([minor, patch]) or a block list (- minor). A flow-mapping group
+# is refused rather than parsed, like the directories: list above.
+group_problems() {
   awk '
     function indent(line) { match(line, /^ */); return RLENGTH }
-    function close_group() { if (group != "" && !typed) print group; group = "" }
+    function value_of(line, key) {
+      sub(".*" key ":", "", line); sub(/#.*/, "", line); return line
+    }
+    function add_types(s,   v, k, i) {
+      gsub(/[]["\047,]/, " ", s)
+      k = split(s, v, /[[:space:]]+/)
+      for (i = 1; i <= k; i++) if (v[i] == "major") major = 1
+    }
+    function open_group(line) {
+      group = $1; sub(/:.*/, "", group)
+      typed = 0; major = 0; in_types = 0
+      sub(/^[^:]*:/, "", line); sub(/#.*/, "", line)
+      inline = (line ~ /[^[:space:]]/)
+    }
+    function close_group() {
+      if (group == "") return
+      if (inline) print group, "inline"
+      else if (!typed) print group, "untyped"
+      else if (major) print group, "major"
+      group = ""; in_types = 0
+    }
     /^[[:space:]]*(#|$)/ { next }
     {
       n = indent($0)
-      if (in_groups && n <= groups_indent) { close_group(); in_groups = 0 }
-      if (in_groups && n == group_indent) {
-        close_group()
-        group = $1; sub(/:$/, "", group); typed = 0
+      if (in_types && n >= types_indent && $1 ~ /^-/) {
+        item = $0; sub(/^[[:space:]]*-/, "", item); sub(/#.*/, "", item)
+        add_types(item)
         next
       }
+      in_types = 0
+      if (in_groups && n <= groups_indent) { close_group(); in_groups = 0 }
+      if (in_groups && n == group_indent) { close_group(); open_group($0); next }
       if (in_groups && group == "" && n > groups_indent) {
         group_indent = n
-        group = $1; sub(/:$/, "", group); typed = 0
+        open_group($0)
         next
       }
-      if (in_groups && $1 == "update-types:") typed = 1
+      if (in_groups && group != "" && $1 == "update-types:") {
+        typed = 1
+        rest = value_of($0, "update-types")
+        if (rest ~ /[^[:space:]]/) add_types(rest)
+        else { in_types = 1; types_indent = n }
+      }
       if ($1 == "groups:") { in_groups = 1; groups_indent = n; group_indent = -1 }
     }
     END { close_group() }
@@ -87,11 +120,15 @@ while read -r eco dir; do
   fi
 done <<< "$declared"
 
-while read -r group; do
+while read -r group problem; do
   [ -n "$group" ] || continue
-  echo "$config: group $group has no update-types, so major bumps would be grouped too"
+  case "$problem" in
+    untyped) echo "$config: group $group has no update-types, so major bumps would be grouped too" ;;
+    major) echo "$config: group $group lists major in update-types, so major bumps would be grouped too" ;;
+    inline) echo "$config: group $group is written inline, write it in block style so its update-types can be checked" ;;
+  esac
   status=1
-done <<< "$(groups_without_update_types)"
+done <<< "$(group_problems)"
 
 # Every tracked lock file needs an entry, except the throwaway wake spike (macOS only,
 # never built by CI).
