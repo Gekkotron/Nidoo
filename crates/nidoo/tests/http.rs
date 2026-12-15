@@ -558,6 +558,144 @@ async fn post_area_gives_a_free_id_and_refuses_bad_names() {
     );
 }
 
+#[tokio::test]
+async fn delete_area_drops_an_empty_room_and_keeps_the_others() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"dehors","name":"Dehors","order":1,"groupNames":{"cover":"Volets"}},{"id":"test","name":"Test"}]}"#,
+    );
+
+    let response = server
+        .client
+        .delete(server.url("/api/v1/areas/test"))
+        .send()
+        .await
+        .expect("DELETE");
+    assert_eq!(response.status(), StatusCode::OK);
+    let areas: Value = response.json().await.expect("json");
+    let ids: Vec<&str> = areas
+        .as_array()
+        .expect("an array")
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert!(!ids.contains(&"test"), "got {ids:?}");
+    assert!(ids.contains(&"dehors"), "got {ids:?}");
+    let published = server.publisher.try_recv().expect("the areas publish");
+    assert_eq!(published.topic, "nidoo/ui/_areas");
+    assert!(published.retain);
+    assert_eq!(
+        published.payload,
+        r#"{"areas":[{"id":"dehors","name":"Dehors","order":1,"groupNames":{"cover":"Volets"}}]}"#
+    );
+}
+
+#[tokio::test]
+async fn delete_area_refuses_a_room_with_devices_unassigned_and_unknown() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"dehors","name":"Dehors"}]}"#,
+    );
+    server
+        .hub
+        .ingest(&format!("nidoo/ui/{SWITCH_ID}"), br#"{"area":"dehors"}"#);
+
+    for (path, status) in [
+        ("/api/v1/areas/dehors", StatusCode::UNPROCESSABLE_ENTITY),
+        ("/api/v1/areas/Unassigned", StatusCode::UNPROCESSABLE_ENTITY),
+        ("/api/v1/areas/attic", StatusCode::NOT_FOUND),
+    ] {
+        let response = server
+            .client
+            .delete(server.url(path))
+            .send()
+            .await
+            .expect("DELETE");
+        assert_eq!(response.status(), status, "{path}");
+    }
+    assert!(
+        server.publisher.try_recv().is_err(),
+        "a refused delete publishes nothing"
+    );
+}
+
+async fn post_area_order(server: &Server, order: &[&str]) -> reqwest::Response {
+    server
+        .client
+        .post(server.url("/api/v1/areas/order"))
+        .json(&json!({ "order": order }))
+        .send()
+        .await
+        .expect("POST")
+}
+
+#[tokio::test]
+async fn post_area_order_numbers_the_rooms_and_keeps_their_fields() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"dehors","name":"Dehors","order":1,"groupNames":{"cover":"Volets"}},{"id":"salon","name":"Salon","order":2},{"id":"test","name":"Test"}]}"#,
+    );
+
+    // "salon" is left out: it keeps its place after the listed rooms. "stair", which only the
+    // switch carries, stays undeclared, after the ordered rooms.
+    let response = post_area_order(&server, &["test", "dehors"]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let areas: Value = response.json().await.expect("json");
+    let ids: Vec<&str> = areas
+        .as_array()
+        .expect("an array")
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["test", "dehors", "salon", "stair"]);
+    let published = server.publisher.try_recv().expect("the areas publish");
+    assert_eq!(published.topic, "nidoo/ui/_areas");
+    assert_eq!(
+        published.payload,
+        r#"{"areas":[{"id":"dehors","name":"Dehors","order":2,"groupNames":{"cover":"Volets"}},{"id":"salon","name":"Salon","order":3},{"id":"test","name":"Test","order":1}]}"#
+    );
+
+    for order in [vec!["attic"], vec!["Unassigned"], vec!["test", "test"]] {
+        let response = post_area_order(&server, &order).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{order:?}"
+        );
+    }
+    assert!(
+        server.publisher.try_recv().is_err(),
+        "a refused order publishes nothing"
+    );
+}
+
+#[tokio::test]
+async fn post_area_order_declares_a_room_only_its_devices_carry() {
+    let mut server = Server::start().await;
+    server.online();
+    server.hub.ingest(
+        "nidoo/ui/_areas",
+        br#"{"areas":[{"id":"dehors","name":"Dehors","order":1}]}"#,
+    );
+    server
+        .hub
+        .ingest(&format!("nidoo/ui/{SWITCH_ID}"), br#"{"area":"garage"}"#);
+
+    let response = post_area_order(&server, &["garage", "dehors"]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let published = server.publisher.try_recv().expect("the areas publish");
+    assert_eq!(
+        published.payload,
+        r#"{"areas":[{"id":"dehors","name":"Dehors","order":2},{"id":"garage","name":"garage","order":1}]}"#
+    );
+}
+
 async fn patch_group(server: &Server, path: &str, body: Value) -> reqwest::Response {
     server
         .client

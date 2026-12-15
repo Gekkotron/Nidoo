@@ -198,7 +198,7 @@ Some routes have no tool, because they are admin routes, stream binary data or h
 - Push status and alert actions: see [Alerts and push](http-api.md#alerts-and-push).
 - The alarm test chirp: see [Alarm](http-api.md#alarm).
 - The flow wake-up, area and labels shortcuts: `set_flow` covers them. See [Flows](http-api.md#flows).
-- Renaming a room: `set_areas` covers it. See [Areas](http-api.md#areas).
+- Renaming, deleting and ordering rooms: `set_areas` covers them. See [Areas](http-api.md#areas).
 - The setup wizard and its connection tests: it only runs while the hub is being set up. See [Setup and settings](http-api.md#setup-and-settings).
 - Talking to the assistant: it is a live conversation from a page, so it has no tool. See [Assist](http-api.md#assist).
 - Removing a satellite: it publishes a command to the sound service, so it stays in the web UI. See [Sound](http-api.md#sound).

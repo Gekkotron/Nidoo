@@ -58,6 +58,15 @@ pub enum DeviceText {
     NewRoom,
     /// Submits a new room's name.
     AddRoom,
+    /// Room edit mode: move the room one place among the rooms.
+    MoveRoomUp,
+    MoveRoomDown,
+    /// Room edit mode: delete the room, its inline question and its yes.
+    DeleteRoom,
+    DeleteRoomQuestion,
+    Delete,
+    /// Why Delete room is off: the room still holds devices.
+    RoomHasDevices,
     FirmwareUpdate,
     Entities,
     Zigbee2mqttDevices,
@@ -176,6 +185,12 @@ impl DeviceText {
         DeviceText::NoRoom,
         DeviceText::NewRoom,
         DeviceText::AddRoom,
+        DeviceText::MoveRoomUp,
+        DeviceText::MoveRoomDown,
+        DeviceText::DeleteRoom,
+        DeviceText::DeleteRoomQuestion,
+        DeviceText::Delete,
+        DeviceText::RoomHasDevices,
         DeviceText::FirmwareUpdate,
         DeviceText::Entities,
         DeviceText::Zigbee2mqttDevices,
@@ -311,6 +326,15 @@ pub fn device_text(lang: Lang, k: DeviceText) -> &'static str {
         T::NoRoom => ("No room", "Sans pièce"),
         T::NewRoom => ("New room", "Nouvelle pièce"),
         T::AddRoom => ("Add", "Ajouter"),
+        T::MoveRoomUp => ("Move up", "Monter"),
+        T::MoveRoomDown => ("Move down", "Descendre"),
+        T::DeleteRoom => ("Delete room", "Supprimer la pièce"),
+        T::DeleteRoomQuestion => ("Delete this room?", "Supprimer cette pièce\u{a0}?"),
+        T::Delete => ("Delete", "Supprimer"),
+        T::RoomHasDevices => (
+            "Move its devices to another room to delete it",
+            "Déplacez ses appareils dans une autre pièce pour la supprimer",
+        ),
         T::FirmwareUpdate => (
             "Firmware update available",
             "Mise à jour du firmware disponible",
