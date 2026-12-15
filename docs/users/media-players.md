@@ -68,8 +68,8 @@ previous. The usual discovery keys (`availability` list, `device`,
 - `image_url` must be `http://` or `https://`. The cover is only displayed,
   loaded straight from that address. The card draws it 100 px wide, so a small
   image is enough. For a Google-hosted cover (`lh3`/`yt3.googleusercontent.com`
-  ending in `=w…-h…`), the card asks for the size it draws (100 px times the
-  screen's pixel ratio), whatever size was sent.
+  ending in `=w…-h…`), the card offers the browser that size at 1x to 4x, so it
+  loads the one the screen needs, whatever size was sent.
 - `color` is the cover's colour as `#rrggbb`, already darkened enough for
   white text. Anything else leaves the card plain.
 - `position_s` is the position at `position_at` (RFC 3339). Send it again

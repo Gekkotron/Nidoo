@@ -12,46 +12,50 @@ use crate::i18n::devices::{DeviceText, use_device_text};
 use crate::icons::{MEDIA_NEXT, MEDIA_NOTE, MEDIA_PREVIOUS, PAUSE, PLAY};
 
 /// The side of `.media__cover` in CSS pixels (`styles/cards.css`; phones draw it smaller).
-const COVER_CSS_PX: f64 = 100.0;
+const COVER_CSS_PX: u32 = 100;
 
-/// The side, in device pixels, of the cover to ask for on a screen of `dpr` device pixels per
-/// CSS pixel: the box at 1x to 4x. A bad `dpr` counts as 1.
-pub(crate) fn cover_px(dpr: f64) -> u32 {
-    let dpr = if dpr.is_finite() {
-        dpr.clamp(1.0, 4.0)
-    } else {
-        1.0
-    };
-    (COVER_CSS_PX * dpr).round() as u32
+/// The `srcset` of a Google-hosted cover: the box at 1x to 4x, so the browser asks for the
+/// size the screen needs, and again when the window moves to another screen or is zoomed.
+/// `None` for any other URL, which has no size to ask for.
+pub(crate) fn cover_srcset(url: &str) -> Option<String> {
+    let candidates = (1..=4)
+        .map(|density| {
+            let src = google_sized(url, COVER_CSS_PX * density)?;
+            Some(format!("{src} {density}x"))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(candidates.join(", "))
 }
 
 /// `url` asking for a `px` x `px` image when it is a Google-hosted cover with a size suffix
 /// (`…=w1200-h1200-l90-rj` becomes `…=w<px>-h<px>-l90-rj`). Players send covers sized for a
 /// big screen; the card draws 100 px. Any other URL is returned unchanged.
 pub(crate) fn sized_cover(url: &str, px: u32) -> String {
-    let resized = || {
-        let rest = url.strip_prefix("https://")?;
-        let (host, path) = rest.split_once('/')?;
-        if !matches!(
-            host,
-            "lh3.googleusercontent.com" | "yt3.googleusercontent.com"
-        ) {
-            return None;
-        }
-        let (head, params) = path.rsplit_once('=')?;
-        let after_w = params.strip_prefix('w')?;
-        let width_end = after_w.find(|c: char| !c.is_ascii_digit())?;
-        let after_h = after_w[width_end..].strip_prefix("-h")?;
-        let height_end = after_h
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(after_h.len());
-        if width_end == 0 || height_end == 0 {
-            return None;
-        }
-        let tail = &after_h[height_end..];
-        Some(format!("https://{host}/{head}=w{px}-h{px}{tail}"))
-    };
-    resized().unwrap_or_else(|| url.to_owned())
+    google_sized(url, px).unwrap_or_else(|| url.to_owned())
+}
+
+/// `url` resized to `px` x `px` when it is a Google-hosted cover with a size suffix.
+fn google_sized(url: &str, px: u32) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    let (host, path) = rest.split_once('/')?;
+    if !matches!(
+        host,
+        "lh3.googleusercontent.com" | "yt3.googleusercontent.com"
+    ) {
+        return None;
+    }
+    let (head, params) = path.rsplit_once('=')?;
+    let after_w = params.strip_prefix('w')?;
+    let width_end = after_w.find(|c: char| !c.is_ascii_digit())?;
+    let after_h = after_w[width_end..].strip_prefix("-h")?;
+    let height_end = after_h
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after_h.len());
+    if width_end == 0 || height_end == 0 {
+        return None;
+    }
+    let tail = &after_h[height_end..];
+    Some(format!("https://{host}/{head}=w{px}-h{px}{tail}"))
 }
 
 /// Seconds into the song at `now_ms`: the position, plus the time since `position_at` while
@@ -167,17 +171,19 @@ pub fn MediaPlayerCard(entity: EntityView) -> impl IntoView {
         .then(|| button("next", DeviceText::MediaNext, MEDIA_NEXT, "media__skip"));
 
     let broken = RwSignal::new(false);
-    #[cfg(target_arch = "wasm32")]
-    let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
-    #[cfg(not(target_arch = "wasm32"))]
-    let dpr = 1.0;
     let image = (player.image_url.as_deref())
         .filter(|_| !idle)
-        .map(|url| sized_cover(url, cover_px(dpr)));
+        .map(|url| (sized_cover(url, COVER_CSS_PX), cover_srcset(url)));
     let placeholder = || view! { <span class="media__placeholder" inner_html=MEDIA_NOTE></span> };
     let cover = move || match image.clone() {
-        Some(src) if !broken.get() => view! {
-            <img src=src alt="" referrerpolicy="no-referrer" on:error=move |_| broken.set(true) />
+        Some((src, srcset)) if !broken.get() => view! {
+            <img
+                src=src
+                srcset=srcset
+                alt=""
+                referrerpolicy="no-referrer"
+                on:error=move |_| broken.set(true)
+            />
         }
         .into_any(),
         _ => placeholder().into_any(),
@@ -254,7 +260,7 @@ pub fn MediaPlayerCard(entity: EntityView) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{cover_px, elapsed_s, sized_cover, tint_style, toggle_guess};
+    use super::{cover_srcset, elapsed_s, sized_cover, tint_style, toggle_guess};
     use nidoo_core::model::MediaPlayerState;
 
     const NOW: i64 = 1_793_960_400_000;
@@ -383,15 +389,31 @@ mod tests {
     }
 
     #[test]
-    fn cover_size_follows_the_screen_density() {
-        assert_eq!(cover_px(1.0), 100);
-        assert_eq!(cover_px(2.0), 200);
-        assert_eq!(cover_px(2.625), 263);
-        assert_eq!(cover_px(3.0), 300);
-        // Never blurrier than 1x, never more than 4x.
-        assert_eq!(cover_px(0.5), 100);
-        assert_eq!(cover_px(8.0), 400);
-        assert_eq!(cover_px(f64::NAN), 100);
-        assert_eq!(cover_px(0.0), 100);
+    fn google_cover_offers_every_screen_density() {
+        assert_eq!(
+            cover_srcset(YT).as_deref(),
+            Some(
+                "https://yt3.googleusercontent.com/IXXGog-n_uOfWT=w100-h100-l90-rj 1x, \
+                 https://yt3.googleusercontent.com/IXXGog-n_uOfWT=w200-h200-l90-rj 2x, \
+                 https://yt3.googleusercontent.com/IXXGog-n_uOfWT=w300-h300-l90-rj 3x, \
+                 https://yt3.googleusercontent.com/IXXGog-n_uOfWT=w400-h400-l90-rj 4x"
+            )
+        );
+        // Already sent at the 1x size: the other densities are still offered.
+        assert!(
+            cover_srcset("https://lh3.googleusercontent.com/abc=w100-h100")
+                .is_some_and(|set| set.ends_with("abc=w400-h400 4x"))
+        );
+    }
+
+    #[test]
+    fn other_covers_have_no_srcset() {
+        for url in [
+            "https://img.example/cover.jpg",
+            "https://yt3.googleusercontent.com/abc=s1200",
+            "/api/v1/entities/tv/picture",
+        ] {
+            assert_eq!(cover_srcset(url), None);
+        }
     }
 }
