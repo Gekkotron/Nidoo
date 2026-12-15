@@ -87,12 +87,17 @@ pub fn slot_range(local: &str) -> String {
     }
 }
 
-/// What the day's export is called: sold when it earned money, lost when the day has a price but
-/// export pays nothing, plain exported when the day has no price.
+/// Whether the day's export income is worth showing: from half a cent, so it reads 0.01 or more.
+fn shows_export_income(cost: &DayCost) -> bool {
+    cost.export >= 0.005
+}
+
+/// What the day's export is called: sold when the cost line shows its income, lost when the day
+/// has a price but export pays nothing, else plain exported (no price, or under half a cent).
 pub fn export_label(day: &GridDay) -> EnergyText {
     match &day.cost {
-        Some(c) if c.export > 0.0 => EnergyText::Sold,
-        Some(_) if day.totals.export > 0.0 => EnergyText::ExportedLost,
+        Some(c) if shows_export_income(c) => EnergyText::Sold,
+        Some(c) if c.export <= 0.0 && day.totals.export > 0.0 => EnergyText::ExportedLost,
         _ => EnergyText::Exported,
     }
 }
@@ -161,7 +166,7 @@ pub fn cost_line(lang: Lang, cost: &DayCost, tariffs: bool) -> String {
         parts.push(format!("{energy} {}", n(cost.off_peak + cost.peak)));
     }
     parts.push(format!("{subscription} {}", n(cost.subscription)));
-    if cost.export >= 0.005 {
+    if shows_export_income(cost) {
         parts.push(format!("{export} {}", n(cost.export)));
     }
     parts.join(" · ")
