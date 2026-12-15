@@ -32,6 +32,8 @@ pub enum EnergyText {
     Bought,
     Sold,
     SolarExport,
+    ReportLink,
+    AddPrices,
     // Flux (Sankey) view.
     Export,
     BatteryCharging,
@@ -96,6 +98,8 @@ pub fn energy_text(lang: Lang, k: EnergyText) -> &'static str {
         Bought => ("Bought", "Acheté"),
         Sold => ("Sold", "Vendu"),
         SolarExport => ("Solar export", "Injection solaire"),
+        ReportLink => ("Report →", "Bilan →"),
+        AddPrices => ("Add your prices", "Ajoutez vos prix"),
         Export => ("To the grid", "Vers le réseau"),
         BatteryCharging => ("Battery charging", "Charge batterie"),
         Unitemised => ("Not itemised", "Non détaillé"),
@@ -128,6 +132,22 @@ pub fn part_names(lang: Lang) -> (&'static str, &'static str, &'static str, &'st
     match lang {
         Lang::En => ("off-peak", "peak", "bought", "sold"),
         Lang::Fr => ("heures creuses", "heures pleines", "acheté", "vendu"),
+    }
+}
+
+/// The short labels of a day cost line: `(off-peak, peak, subscription, energy, export)`.
+pub fn cost_part_names(
+    lang: Lang,
+) -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+) {
+    match lang {
+        Lang::En => ("off-peak", "peak", "subscription", "energy", "export"),
+        Lang::Fr => ("HC", "HP", "abo", "énergie", "revente"),
     }
 }
 

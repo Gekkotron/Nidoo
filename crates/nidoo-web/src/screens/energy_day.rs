@@ -8,8 +8,8 @@ use leptos::task::spawn_local;
 use crate::api::history::HistoryApiError;
 use crate::components::now::Now;
 use crate::energy_day::{
-    GridDay, aria_summary, day_label, has_data, scale, shift_day, shown_day, tick_hours, tooltip,
-    totals_text, x_of,
+    GridDay, aria_summary, cost_line, day_label, has_data, scale, shift_day, shown_day, tick_hours,
+    tooltip, totals_text, x_of,
 };
 use crate::i18n::energy::{EnergyText, energy_text as word, history_error};
 use crate::i18n::format::time;
@@ -295,6 +295,21 @@ pub fn GridDayCard() -> impl IntoView {
             };
             let tariffs = d.tariffs;
             let has_export = d.has_export;
+            let cost = match &d.cost {
+                Some(c) => view! {
+                    <p class="energy-day__cost">
+                        {cost_line(lang_now, c, tariffs)} " "
+                        <a href="/energy/report">{word(lang_now, EnergyText::ReportLink)}</a>
+                    </p>
+                }
+                .into_any(),
+                None => view! {
+                    <p class="energy-day__cost">
+                        <a href="/settings/home">{word(lang_now, EnergyText::AddPrices)}</a>
+                    </p>
+                }
+                .into_any(),
+            };
             view! {
                 <div class="energy-day__totals">
                     <div>
@@ -303,6 +318,7 @@ pub fn GridDayCard() -> impl IntoView {
                     </div>
                     {sold.map(|s| view! { <div class="energy-day__total">{s}</div> })}
                 </div>
+                {cost}
                 <svg
                     class="energy-day__svg"
                     viewBox=format!("0 0 {view_w} {VIEW_H}")

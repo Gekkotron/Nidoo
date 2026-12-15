@@ -6053,6 +6053,7 @@ html:has(.flow-canvas-screen) {
 }
 
 .energy-day__split,
+.energy-day__cost,
 .energy-day__detail,
 .energy-day__empty {
   color: var(--muted);

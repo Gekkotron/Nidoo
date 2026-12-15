@@ -206,3 +206,47 @@ fn aria_summary_reads_the_totals() {
         "Réseau, hier\u{a0}: acheté 17,1\u{a0}kWh, heures creuses 7,2 · heures pleines 9,9, vendu 3,1\u{a0}kWh."
     );
 }
+
+fn cost(off_peak: f64, peak: f64, subscription: f64, export: f64) -> DayCost {
+    DayCost {
+        currency: "EUR".into(),
+        supplier: None,
+        off_peak,
+        peak,
+        subscription,
+        export,
+        total: off_peak + peak + subscription - export,
+    }
+}
+
+#[test]
+fn cost_line_fr() {
+    assert_eq!(
+        cost_line(Lang::Fr, &cost(1.10, 1.80, 0.52, 0.0), true),
+        "3,42\u{a0}€ · HC 1,10 · HP 1,80 · abo 0,52"
+    );
+}
+
+#[test]
+fn cost_line_en() {
+    assert_eq!(
+        cost_line(Lang::En, &cost(1.10, 1.80, 0.52, 0.0), true),
+        "€3.42 · off-peak 1.10 · peak 1.80 · subscription 0.52"
+    );
+}
+
+#[test]
+fn cost_line_single_price() {
+    assert_eq!(
+        cost_line(Lang::Fr, &cost(0.0, 2.38, 0.52, 0.0), false),
+        "2,90\u{a0}€ · énergie 2,38 · abo 0,52"
+    );
+}
+
+#[test]
+fn cost_line_shows_export_income() {
+    let with = cost_line(Lang::Fr, &cost(1.10, 1.80, 0.52, 0.20), true);
+    assert!(with.ends_with(" · revente 0,20"), "{with}");
+    let without = cost_line(Lang::Fr, &cost(1.10, 1.80, 0.52, 0.004), true);
+    assert!(!without.contains("revente"), "{without}");
+}
