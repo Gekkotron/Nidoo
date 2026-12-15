@@ -6,11 +6,12 @@ use chrono::{DateTime, NaiveDate, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
 
 use nidoo_api::{
-    DailyPer, GridDay, GridSlot, GridTotals, HistoryDaily, HistoryExtent, HistoryFields,
+    DailyPer, DayCost, GridDay, GridSlot, GridTotals, HistoryDaily, HistoryExtent, HistoryFields,
     HistoryRange, HistorySeries, HistoryToday, LastChange, LastChangeItem,
 };
 use nidoo_core::energy::{
-    GridCounters, OffPeakDevice, OffPeakEntry, device_off_peak, is_off_peak, windows_for,
+    GridCounters, OffPeakDevice, OffPeakEntry, PricePeriod, device_off_peak, energy_cost,
+    is_off_peak, price_on, subscription_for_day, windows_for,
 };
 use nidoo_core::flow::fields as entity_fields;
 use nidoo_core::history::buckets::{
@@ -116,6 +117,9 @@ pub struct DayInput<'a> {
     /// What the off-peak device said through the day, when one is set; a moment no span
     /// answers for is split by the windows.
     pub device: Option<&'a [DeviceSpan]>,
+    /// The price periods and the house currency; the day has no cost without both.
+    pub prices: &'a [PricePeriod],
+    pub currency: Option<&'a str>,
 }
 
 /// `[from, to)` during which the off-peak device said `off_peak`; `None` when its reading was
@@ -177,6 +181,34 @@ pub fn device_spans(
         }
     }
     spans
+}
+
+fn round4(x: f64) -> f64 {
+    (x * 1e4).round() / 1e4
+}
+
+/// What the day's energy cost at the period in force on `date`, subscription included in
+/// full. `None` without a currency or a period covering the day. `total` is rounded from the
+/// unrounded parts, export income is subtracted in it.
+pub fn day_cost(
+    prices: &[PricePeriod],
+    currency: Option<&str>,
+    date: NaiveDate,
+    totals: &GridTotals,
+) -> Option<DayCost> {
+    let currency = currency?;
+    let period = price_on(prices, date)?;
+    let mut parts = energy_cost(period, totals.off_peak, totals.peak, totals.export);
+    parts.subscription = subscription_for_day(period, date);
+    Some(DayCost {
+        currency: currency.to_owned(),
+        supplier: period.supplier.clone(),
+        off_peak: round4(parts.off_peak),
+        peak: round4(parts.peak),
+        subscription: round4(parts.subscription),
+        export: round4(parts.export),
+        total: round4(parts.total()),
+    })
 }
 
 /// The grid day from its readings: half-hour slots to now, split by the windows in force on
@@ -249,6 +281,7 @@ pub fn build_grid_day(input: &DayInput) -> GridDay {
         peak: sum(|s| s.peak, &slots),
         export: sum(|s| s.export, &slots),
     };
+    let cost = day_cost(input.prices, input.currency, input.date, &totals);
     let ymd = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
     GridDay {
         date: ymd(input.date),
@@ -260,7 +293,7 @@ pub fn build_grid_day(input: &DayInput) -> GridDay {
         totals,
         has_export: input.has_export,
         tariffs,
-        cost: None,
+        cost,
     }
 }
 
@@ -270,6 +303,8 @@ pub async fn grid_day(
     counters: &GridCounters,
     history: &[OffPeakEntry],
     device: Option<&OffPeakDevice>,
+    prices: &[PricePeriod],
+    currency: Option<&str>,
     date: Option<NaiveDate>,
     now: Micros,
 ) -> Result<GridDay, HistoryError> {
@@ -341,6 +376,8 @@ pub async fn grid_day(
         has_export: !counters.sold.is_empty(),
         now,
         device: spans.as_deref(),
+        prices,
+        currency,
     }))
 }
 

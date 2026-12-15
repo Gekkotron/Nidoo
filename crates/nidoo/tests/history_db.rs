@@ -1153,9 +1153,18 @@ async fn grid_day_totals_match_counter_increase_db() {
     };
     let date = chrono::NaiveDate::from_ymd_opt(2026, 10, 23);
     let now = paris("2026-10-24 09:00:00");
-    let day = query::grid_day(&h, &counters, &off_peak_history(), None, date, now)
-        .await
-        .unwrap();
+    let day = query::grid_day(
+        &h,
+        &counters,
+        &off_peak_history(),
+        None,
+        &[],
+        None,
+        date,
+        now,
+    )
+    .await
+    .unwrap();
     assert_eq!(day.slots.len(), 48);
     assert_eq!(
         (day.totals.off_peak, day.totals.peak, day.totals.export),
@@ -1165,13 +1174,31 @@ async fn grid_day_totals_match_counter_increase_db() {
     assert_eq!(day.first_date.as_deref(), Some("2026-10-22"));
 
     let future = chrono::NaiveDate::from_ymd_opt(2026, 10, 25);
-    let err = query::grid_day(&h, &counters, &off_peak_history(), None, future, now)
-        .await
-        .unwrap_err();
+    let err = query::grid_day(
+        &h,
+        &counters,
+        &off_peak_history(),
+        None,
+        &[],
+        None,
+        future,
+        now,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.code(), "bad_request");
-    let err = query::grid_day(&h, &GridCounters::default(), &[], None, None, now)
-        .await
-        .unwrap_err();
+    let err = query::grid_day(
+        &h,
+        &GridCounters::default(),
+        &[],
+        None,
+        &[],
+        None,
+        None,
+        now,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.code(), "no_grid_meter");
 
     tdb.drop_db().await;
@@ -1241,7 +1268,7 @@ async fn grid_day_reads_text_device_rows_db() {
     let date = chrono::NaiveDate::from_ymd_opt(2026, 10, 23);
     let now = paris("2026-10-24 09:00:00");
     // No windows: 01:30 is off-peak by the device, 03:30 has no usable reading → peak.
-    let day = query::grid_day(&h, &counters, &[], Some(&device), date, now)
+    let day = query::grid_day(&h, &counters, &[], Some(&device), &[], None, date, now)
         .await
         .unwrap();
     assert_eq!((day.totals.off_peak, day.totals.peak), (0.4, 0.6));

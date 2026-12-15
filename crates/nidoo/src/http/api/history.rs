@@ -173,12 +173,15 @@ pub(super) async fn history_grid_day(
         }
     };
     let history = require_history(&hub)?;
+    let settings = hub.home_settings();
     Ok(Json(
         history_query::grid_day(
             history,
             &hub.grid_counters(),
             &hub.off_peak_history(),
-            hub.home_settings().off_peak_device.as_ref(),
+            settings.off_peak_device.as_ref(),
+            settings.price_periods(),
+            settings.currency.as_deref(),
             date,
             now_micros(),
         )

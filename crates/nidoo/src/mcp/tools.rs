@@ -600,7 +600,9 @@ impl NidooMcp {
     /// What crossed the grid meter on one house-local day, per half hour: kWh bought off-peak
     /// and peak, kWh sold. `date` is YYYY-MM-DD, today when absent. The split follows the
     /// off-peak windows in force that day (`get_home_settings`); the grid meter is the entity
-    /// whose energy role is `grid`.
+    /// whose energy role is `grid`. `cost` is the day's cost at the price period in force
+    /// (energy, the day's share of the subscription, export income; `total` subtracts the
+    /// income), absent when no currency or price period covers the day.
     #[tool(name = "get_grid_day", annotations(read_only_hint = true))]
     async fn get_grid_day(
         &self,
@@ -616,11 +618,14 @@ impl NidooMcp {
             .map(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d"))
             .transpose()
             .map_err(|_| ToolError("bad_request: `date` must be YYYY-MM-DD".into()))?;
+        let settings = self.hub.home_settings();
         let day = history_query::grid_day(
             history,
             &self.hub.grid_counters(),
             &self.hub.off_peak_history(),
-            self.hub.home_settings().off_peak_device.as_ref(),
+            settings.off_peak_device.as_ref(),
+            settings.price_periods(),
+            settings.currency.as_deref(),
             date,
             crate::clock::now_micros(),
         )

@@ -14,7 +14,7 @@ pub struct DayCost {
     /// Bought at peak.
     pub peak: f64,
     pub subscription: f64,
-    /// Income from the energy exported (a credit, not subtracted from the other figures).
+    /// Income from the energy exported (listed separately; subtracted only in `total`).
     pub export: f64,
     /// `off_peak + peak + subscription - export`.
     pub total: f64,
