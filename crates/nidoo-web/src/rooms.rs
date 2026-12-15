@@ -95,10 +95,16 @@ pub(crate) fn sidebar_rooms(chips: &[AreaView], areas: &[AreaView]) -> Vec<AreaV
         .collect()
 }
 
-/// The room ids, Unassigned left out, in the hub's order once room `id` moved one place up
-/// (`-1`) or down (`1`): it takes the place of its neighbour in `shown` (the rooms the sidebar
-/// lists), so the rooms the sidebar hides do not swallow the move; a room the sidebar does not
-/// list moves among all the rooms. `None` when the room is already first or last, or unknown.
+/// The room ids to send so that room `id` moves one place up (`-1`) or down (`1`): it takes the
+/// place of its neighbour in `shown` (the rooms on screen: the sidebar's list, or the rooms Home
+/// shows), so the rooms not on screen do not swallow the move; a room not in `shown` moves among
+/// all the rooms. Favorites and Unassigned are never a place to move to.
+///
+/// Only the head of the new order is sent, up to and including the later of the two rooms: the
+/// hub keeps every room it is not sent in its place. That matters for the rooms only devices
+/// carry, which the hub lists after the declared ones: a room it is sent becomes declared and
+/// then stays, empty, once its devices leave. `None` when the room is already first or last,
+/// or unknown.
 pub(crate) fn moved_room(
     areas: &[AreaView],
     shown: &[AreaView],
@@ -110,14 +116,21 @@ pub(crate) fn moved_room(
         .filter(|a| a.id != UNASSIGNED_AREA)
         .map(|a| a.id.clone())
         .collect();
-    let listed: Vec<&str> = if shown.iter().any(|a| a.id == id) {
-        shown.iter().map(|a| a.id.as_str()).collect()
+    let on_screen: Vec<&str> = shown
+        .iter()
+        .map(|a| a.id.as_str())
+        .filter(|x| ids.iter().any(|i| i == x))
+        .collect();
+    let listed: Vec<&str> = if on_screen.contains(&id) {
+        on_screen
     } else {
         ids.iter().map(String::as_str).collect()
     };
     let at = listed.iter().position(|x| *x == id)?;
     let neighbour = (*listed.get(at.checked_add_signed(step)?)?).to_owned();
     crate::room_order::move_onto(&mut ids, id, &neighbour);
+    let last = ids.iter().rposition(|x| *x == id || *x == neighbour)?;
+    ids.truncate(last + 1);
     Some(ids)
 }
 
@@ -327,10 +340,11 @@ mod tests {
             area("test"),
         ];
         let shown = [area("living"), area("kitchen"), area("test")];
-        // "hidden" is not listed: moving "kitchen" up passes "living", not "hidden".
+        // "hidden" is not listed: moving "kitchen" up passes "living", not "hidden". Only the
+        // rooms up to the later of the two are sent; the hub keeps the others in place.
         assert_eq!(
             moved_room(&areas, &shown, "kitchen", -1).unwrap(),
-            ["kitchen", "living", "hidden", "test"]
+            ["kitchen", "living"]
         );
         assert_eq!(
             moved_room(&areas, &shown, "test", -1).unwrap(),
@@ -338,7 +352,7 @@ mod tests {
         );
         assert_eq!(
             moved_room(&areas, &shown, "living", 1).unwrap(),
-            ["hidden", "kitchen", "living", "test"]
+            ["hidden", "kitchen", "living"]
         );
         // Already first or last, or not a room: nothing to send.
         assert!(moved_room(&areas, &shown, "living", -1).is_none());
@@ -348,7 +362,38 @@ mod tests {
         // A room the sidebar does not list moves among all the rooms.
         assert_eq!(
             moved_room(&areas, &shown, "hidden", 1).unwrap(),
-            ["living", "kitchen", "hidden", "test"]
+            ["living", "kitchen", "hidden"]
         );
+    }
+
+    #[test]
+    fn a_move_leaves_the_rooms_after_it_unsent() {
+        // The hub lists the rooms only devices carry ("porch", "shed") after the declared ones;
+        // sending them would declare them, and an emptied one would then stay as an empty room.
+        let areas = [area("a"), area("b"), area("porch"), area("shed")];
+        assert_eq!(moved_room(&areas, &areas, "b", -1).unwrap(), ["b", "a"]);
+        assert_eq!(moved_room(&areas, &areas, "a", 1).unwrap(), ["b", "a"]);
+        assert_eq!(
+            moved_room(&areas, &areas, "porch", -1).unwrap(),
+            ["a", "porch", "b"]
+        );
+    }
+
+    #[test]
+    fn home_moves_a_room_among_the_rooms_it_shows() {
+        let mut empty = area("empty");
+        empty.entity_count = 0;
+        // Home shows Favorites, a, b and Unassigned; the empty room only shows in the sidebar.
+        let shown = [area(FAVORITES), area("a"), area("b"), area(UNASSIGNED_AREA)];
+        let areas = [area("a"), empty.clone(), area("b"), area(UNASSIGNED_AREA)];
+        assert_eq!(moved_room(&areas, &shown, "b", -1).unwrap(), ["b", "a"]);
+        assert_eq!(
+            moved_room(&areas, &shown, "a", 1).unwrap(),
+            ["empty", "b", "a"]
+        );
+        // Neither Favorites nor Unassigned is a place to move to.
+        assert!(moved_room(&areas, &shown, "b", 1).is_none());
+        let areas = [empty, area("a"), area("b"), area(UNASSIGNED_AREA)];
+        assert!(moved_room(&areas, &shown, "a", -1).is_none());
     }
 }

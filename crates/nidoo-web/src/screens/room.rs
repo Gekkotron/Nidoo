@@ -300,7 +300,9 @@ pub(crate) fn RoomSection(id: String, #[prop(optional)] anchored: bool) -> impl 
             });
         })
     };
-    let room = renamable.clone().map(|id| room_actions(id, busy, editing));
+    let room = renamable
+        .clone()
+        .map(|id| room_actions(id, anchored, busy, editing));
     let edit = editable.then_some(RoomEdit {
         editing,
         busy,
@@ -352,13 +354,26 @@ pub(crate) fn RoomSection(id: String, #[prop(optional)] anchored: bool) -> impl 
 }
 
 /// Move up, Move down and Delete room for room `id`, written at once (not held for Save). A
-/// move follows the sidebar's list; a deleted room leaves its page for Home.
-fn room_actions(id: String, busy: RwSignal<bool>, editing: RwSignal<bool>) -> RoomActions {
+/// move follows the rooms on screen: on the overview (`on_home`) the rooms Home shows, on a
+/// room's page the sidebar's list, which also has the empty rooms. A deleted room leaves its
+/// page for Home.
+fn room_actions(
+    id: String,
+    on_home: bool,
+    busy: RwSignal<bool>,
+    editing: RwSignal<bool>,
+) -> RoomActions {
     let house = expect_context::<House>();
     let toasts = expect_context::<Toasts>();
     let navigate = leptos_router::hooks::use_navigate();
     let chips = use_room_chips();
-    let shown = Memo::new(move |_| chips.with(|c| house.areas.with(|a| sidebar_rooms(c, a))));
+    let shown = Memo::new(move |_| {
+        if on_home {
+            chips.get()
+        } else {
+            chips.with(|c| house.areas.with(|a| sidebar_rooms(c, a)))
+        }
+    });
     let moved = {
         let id = id.clone();
         move |step: isize| {
