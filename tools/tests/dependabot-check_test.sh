@@ -355,4 +355,89 @@ YML
 git -C "$T" add -A
 expect_pass "ignore rule beside groups"
 
+# 15. A flow list of update-types spread over several lines is refused, not read
+# as an empty list (its major would slip through).
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [
+          minor, major
+        ]
+YML
+git -C "$T" add -A
+expect_fail "multi-line flow list"
+case "$OUT" in *"group actions writes update-types over several lines"*) ;; *) fail "multi-line flow list: message should say so" ;; esac
+# 16. An update-types key with no value (YAML null) counts as no filter, so
+# majors would be grouped too.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+        patterns: ["*"]
+YML
+git -C "$T" add -A
+expect_fail "bare update-types"
+case "$OUT" in *"group actions has an empty update-types"*) ;; *) fail "bare update-types: message should say update-types is empty" ;; esac
+# 17. The same with an empty list.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: []
+YML
+git -C "$T" add -A
+expect_fail "empty update-types list"
+case "$OUT" in *"group actions has an empty update-types"*) ;; *) fail "empty update-types list: message should say update-types is empty" ;; esac
+# 18. The same with an explicit null.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: ~ # nothing
+YML
+git -C "$T" add -A
+expect_fail "null update-types"
+case "$OUT" in *"group actions has an empty update-types"*) ;; *) fail "null update-types: message should say update-types is empty" ;; esac
 echo "dependabot-check tests: all passed"
