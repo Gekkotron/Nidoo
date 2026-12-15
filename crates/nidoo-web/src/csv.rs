@@ -50,12 +50,20 @@ fn file(header: &str, rows: impl Iterator<Item = String>) -> String {
     out
 }
 
-/// A chart series: one row per point with its mean and its lowest and highest reading.
-pub fn series_csv(s: &HistorySeries) -> String {
+/// A chart series: one row per point with its mean, its lowest and highest reading, and the
+/// `unit` they are in (an empty cell when unknown).
+pub fn series_csv(s: &HistorySeries, unit: Option<&str>) -> String {
+    let unit = escape(unit.unwrap_or_default());
     file(
-        "time,unix,mean,min,max",
+        "time,unix,mean,min,max,unit",
         s.points.iter().map(|&(t, mean, min, max)| {
-            format!("{},{t},{},{},{}", iso(t), num(mean), num(min), num(max))
+            format!(
+                "{},{t},{},{},{},{unit}",
+                iso(t),
+                num(mean),
+                num(min),
+                num(max)
+            )
         }),
     )
 }
@@ -192,10 +200,13 @@ mod tests {
             ],
             span: None,
         };
-        let lines = body(&series_csv(&s));
-        assert_eq!(lines[0], "time,unix,mean,min,max");
-        assert_eq!(lines[1], "2026-12-13T10:00:00+01:00,1797152400,20.5,20,21");
-        assert!(lines[2].starts_with("2026-07-01T12:00:00+02:00,1782900000,1,1,1"));
+        let lines = body(&series_csv(&s, Some("°C")));
+        assert_eq!(lines[0], "time,unix,mean,min,max,unit");
+        assert_eq!(
+            lines[1],
+            "2026-12-13T10:00:00+01:00,1797152400,20.5,20,21,°C"
+        );
+        assert!(lines[2].starts_with("2026-07-01T12:00:00+02:00,1782900000,1,1,1,°C"));
         assert_eq!(lines.len(), 3);
     }
 
@@ -206,7 +217,26 @@ mod tests {
             points: vec![(0, f64::NAN, 1.0, f64::INFINITY)],
             span: None,
         };
-        assert_eq!(body(&series_csv(&s))[1], "1970-01-01T01:00:00+01:00,0,,1,");
+        assert_eq!(
+            body(&series_csv(&s, None))[1],
+            "1970-01-01T01:00:00+01:00,0,,1,,"
+        );
+    }
+
+    #[test]
+    fn a_series_names_its_unit_on_every_row() {
+        // A counter's day chart draws its paired power sensor: the rows say watts.
+        let s = HistorySeries {
+            window: 60,
+            points: vec![(0, 1500.0, 1200.0, 1800.0)],
+            span: None,
+        };
+        assert_eq!(
+            body(&series_csv(&s, Some("W")))[1],
+            "1970-01-01T01:00:00+01:00,0,1500,1200,1800,W"
+        );
+        // A unit with a comma is quoted.
+        assert!(body(&series_csv(&s, Some("a,b")))[1].ends_with(",\"a,b\""));
     }
 
     #[test]

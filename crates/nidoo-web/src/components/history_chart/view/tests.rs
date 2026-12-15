@@ -43,7 +43,7 @@ fn a_period_at_the_right_edge_stays_inside_the_box() {
 }
 
 use super::super::fetch::{
-    Compared, FetchResult, compared_next, compared_state, daily_days_for, map_error,
+    Compared, FetchResult, compared_next, compared_state, daily_days_for, drawn_entity, map_error,
 };
 use super::super::window::{compare_request, compared_req, present_range, window_per, x_domain};
 use super::*;
@@ -144,6 +144,39 @@ fn drawn_unit_is_the_paired_power_sensors_for_a_counter_day_chart() {
         drawn_unit(&temp, "sensor.t", Some("°C".into()), unit_of),
         Some("°C".into())
     );
+}
+
+#[test]
+fn the_export_is_named_after_the_entity_the_chart_draws() {
+    // A counter's day chart draws its paired power sensor: the file says so.
+    let paired = plan_fetch(
+        "counter.e",
+        &ChartWindow::Preset(HistoryRange::Day),
+        Flavor::Counter,
+        Some("sensor.power"),
+    );
+    assert_eq!(drawn_entity(&paired), "sensor.power");
+    let bars = plan_fetch(
+        "counter.e",
+        &ChartWindow::Preset(HistoryRange::Week),
+        Flavor::Counter,
+        Some("sensor.power"),
+    );
+    assert_eq!(drawn_entity(&bars), "counter.e");
+    let unpaired = plan_fetch(
+        "counter.e",
+        &ChartWindow::Preset(HistoryRange::Day),
+        Flavor::Counter,
+        None,
+    );
+    assert_eq!(drawn_entity(&unpaired), "counter.e");
+    let line = plan_fetch(
+        "sensor.t",
+        &ChartWindow::Preset(HistoryRange::Hour),
+        Flavor::Series,
+        None,
+    );
+    assert_eq!(drawn_entity(&line), "sensor.t");
 }
 
 #[test]

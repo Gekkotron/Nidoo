@@ -106,6 +106,16 @@ pub(super) fn compared_plan(shown: &FetchPlan, req: WindowReq) -> FetchPlan {
     }
 }
 
+/// The entity whose readings `plan` draws: a counter's day ranges draw its paired power sensor.
+pub(super) fn drawn_entity(plan: &FetchPlan) -> &str {
+    match plan {
+        FetchPlan::Series(id)
+        | FetchPlan::Daily(id, _)
+        | FetchPlan::SeriesWindow(id, _)
+        | FetchPlan::DailyWindow(id, _, _) => id,
+    }
+}
+
 /// The unit of the line `plan` draws for `entity`: `unit` for the entity's own series, else the
 /// drawn entity's (`unit_of`).
 pub fn drawn_unit(
