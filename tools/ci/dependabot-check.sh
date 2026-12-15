@@ -37,11 +37,15 @@ entries() {
 # Prints "<group> <problem>" for each group that could take a major bump, which
 # should get its own pull request instead:
 #   untyped  no update-types, so the group takes every bump, majors included;
+#   empty    update-types has no values (a bare key, ~, null or []), which
+#            Dependabot reads like no filter at all;
 #   major    update-types lists major;
-#   inline   the group is a flow mapping ({patterns: [...], update-types: [...]}).
+#   inline   the group is a flow mapping ({patterns: [...], update-types: [...]});
+#   unclosed update-types opens a flow list ([) it closes on a later line.
 # The parser is line-based and reads block-style groups only, with update-types as
-# an inline list ([minor, patch]) or a block list (- minor). A flow-mapping group
-# is refused rather than parsed, like the directories: list above.
+# an inline list on one line ([minor, patch]) or a block list (- minor). A
+# flow-mapping group or a flow list spread over several lines is refused rather
+# than parsed, like the directories: list above.
 group_problems() {
   awk '
     function indent(line) { match(line, /^ */); return RLENGTH }
@@ -51,11 +55,15 @@ group_problems() {
     function add_types(s,   v, k, i) {
       gsub(/[]["\047,]/, " ", s)
       k = split(s, v, /[[:space:]]+/)
-      for (i = 1; i <= k; i++) if (v[i] == "major") major = 1
+      for (i = 1; i <= k; i++) {
+        if (v[i] == "" || v[i] == "~" || v[i] == "null") continue
+        values++
+        if (v[i] == "major") major = 1
+      }
     }
     function open_group(line) {
       group = $1; sub(/:.*/, "", group)
-      typed = 0; major = 0; in_types = 0
+      typed = 0; major = 0; values = 0; unclosed = 0; in_types = 0
       sub(/^[^:]*:/, "", line); sub(/#.*/, "", line)
       inline = (line ~ /[^[:space:]]/)
     }
@@ -63,6 +71,8 @@ group_problems() {
       if (group == "") return
       if (inline) print group, "inline"
       else if (!typed) print group, "untyped"
+      else if (unclosed) print group, "unclosed"
+      else if (!values) print group, "empty"
       else if (major) print group, "major"
       group = ""; in_types = 0
     }
@@ -85,7 +95,8 @@ group_problems() {
       if (in_groups && group != "" && $1 == "update-types:") {
         typed = 1
         rest = value_of($0, "update-types")
-        if (rest ~ /[^[:space:]]/) add_types(rest)
+        if (rest ~ /\[/ && rest !~ /\]/) unclosed = 1
+        else if (rest ~ /[^[:space:]]/) add_types(rest)
         else { in_types = 1; types_indent = n }
       }
       if ($1 == "groups:") { in_groups = 1; groups_indent = n; group_indent = -1 }
@@ -125,6 +136,8 @@ while read -r group problem; do
   case "$problem" in
     untyped) echo "$config: group $group has no update-types, so major bumps would be grouped too" ;;
     major) echo "$config: group $group lists major in update-types, so major bumps would be grouped too" ;;
+    empty) echo "$config: group $group has an empty update-types, which Dependabot reads as every bump, major included" ;;
+    unclosed) echo "$config: group $group writes update-types over several lines, write it on one line ([minor, patch]) or as a block list so it can be checked" ;;
     inline) echo "$config: group $group is written inline, write it in block style so its update-types can be checked" ;;
   esac
   status=1
