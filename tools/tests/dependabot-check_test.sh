@@ -186,6 +186,79 @@ updates:
       interval: weekly
 YML
 git -C "$T" add -A
+# webXapp has a manifest, so only the lock-file lookup can fail: a regex match
+# (/web.app matching /webXapp) would wrongly pass.
+mkdir -p "$T/webXapp"
+: > "$T/webXapp/package.json"
+git -C "$T" add -A
 expect_fail "regex lookalike must not cover web.app"
+case "$OUT" in *"no npm entry for /web.app"*) ;; *) fail "regex lookalike: message should name /web.app" ;; esac
+
+# 8. A trailing comment does not become the ecosystem.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo # the hub
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: "github-actions"   # actions
+    directory: /
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_pass "trailing comment on the ecosystem"
+
+# 9. A group without update-types would fold major bumps in with the rest.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+YML
+git -C "$T" add -A
+expect_fail "group without update-types"
+case "$OUT" in *"group actions"*) ;; *) fail "group without update-types: message should name the group" ;; esac
+
+# 10. Groups that all list update-types pass, patterns or not.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types:
+          - minor
+          - patch
+YML
+git -C "$T" add -A
+expect_pass "groups with update-types"
 
 echo "dependabot-check tests: all passed"
