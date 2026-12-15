@@ -41,9 +41,9 @@ Under the grid day chart on the [Energy page](web-ui.md#energy), one line shows 
 - French: `3,42 € · HC 1,10 · HP 1,80 · abo 0,52`
 - English: `€3.42 · off-peak 1.10 · peak 1.80 · subscription 0.52`
 
-The first figure is the total. The other figures are the off-peak energy cost, the peak energy cost and the subscription share for the day. A subscription is spread over the days of the month, so a full month adds up to the monthly fee on your bill. If you sold energy, the line adds the export income, such as `· export 0,20`. It appears only when it is not zero.
+The first figure is the total. The other figures are the off-peak energy cost, the peak energy cost and the subscription share for the day. A subscription is spread over the days of the month, so a full month adds up to the monthly fee on your bill. If you sold energy, the line adds the export income, such as `· revente 0,20` in French or `· export 0.20` in English. It appears only when it is not zero.
 
-Today's figure covers the day so far, plus the full day's subscription.
+Today's figure covers the day so far, plus the full day's subscription. The line also uses the current hour, which the report does not: the report counts complete hours only, so the current hour shows on the Energy page before it shows in the report.
 
 If you have not entered prices, or no period covers the day, the line says **Add your prices** and links to the settings. Click **Report →** at the end of the line to open the report.
 
@@ -54,9 +54,11 @@ Open the report from **Report →** on the Energy page, or at `/energy/report`.
 - **Year**: pick the year with the previous and next arrows. It opens on the current year.
 - **Tiles** at the top: the cost (so far, for the current year), the kWh you bought, the average price per kWh, the solar savings, and the change against the same dates last year.
 - **Monthly bars**: the cost of each month, split into off-peak, peak and subscription. Hover a bar to see the figures. A month with no price shows its kWh only, with a "no price" mark.
-- **Monthly table**: the kWh bought off-peak and at peak, the kWh exported, each cost part, the total and the supplier. Last year's kWh for each month appears too.
+- **Monthly table**: the kWh bought off-peak and at peak, the kWh exported, each cost part (with an export income column when you are paid for exports), the total and the supplier. Last year's kWh for each month appears too.
 
-Months with incomplete data are marked **incomplete data**. This happens when less than 95 % of the hours of that month were recorded, for example when the hub was off. In that case the change against last year shows "—", because the comparison would not be fair.
+Months with incomplete data are marked **incomplete data**. This happens when less than 95 % of the hours of that month were recorded, for example when the hub was off. The change against last year shows "—" when the totals of either year are incomplete, because the comparison would not be fair.
+
+When some days of the year have no price, the average price shows "—" and a note says how many days have none, because the average would be wrong.
 
 ### Print or save as PDF
 
@@ -66,7 +68,7 @@ Press **Ctrl+P** (Windows and Linux) or **Cmd+P** (Mac) on the report page. In t
 
 The report uses the hourly records of your meters. Each hour is split between off-peak and peak using the off-peak hours that were in force on that day.
 
-If an **off-peak device** drives your tariff (see the [Settings reference](../reference/configuration.md)), the Energy page follows the device's own readings for each moment. The report uses the hours and the off-peak windows. So a day's cost can differ slightly between the Energy page and the report. The difference is usually small.
+If an **off-peak device** drives your tariff (see [Energy](web-ui.md#energy) in the web UI guide), the Energy page follows the device's own readings for each moment. The report uses the hours and the off-peak windows. So a day's cost can differ slightly between the Energy page and the report. The difference is usually small.
 
 ## For assistants and scripts
 
