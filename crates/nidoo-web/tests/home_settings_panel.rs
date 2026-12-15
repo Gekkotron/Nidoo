@@ -296,3 +296,38 @@ async fn a_currency_that_arrives_late_is_shown() {
             .is_none()
     );
 }
+
+#[wasm_bindgen_test]
+async fn picking_other_then_a_late_offered_currency_shows_that_currency() {
+    let (host, house) = mount().await;
+    tick().await;
+    let select = || {
+        host.query_selector("#home-Currency")
+            .unwrap()
+            .unwrap()
+            .unchecked_into::<web_sys::HtmlSelectElement>()
+    };
+    // No currency yet: pick Other and type nothing, so the form is still untouched.
+    type_into(&select(), "other");
+    tick().await;
+    assert_eq!(select().value(), "other");
+    assert!(
+        host.query_selector("input[maxlength='3']")
+            .unwrap()
+            .is_some()
+    );
+
+    // The settings then arrive with an offered code: the refill selects it, Other goes.
+    house.home_settings.set(HomeSettings {
+        currency: Some("EUR".into()),
+        ..Default::default()
+    });
+    tick().await;
+    tick().await;
+    assert_eq!(select().value(), "EUR");
+    assert!(
+        host.query_selector("input[maxlength='3']")
+            .unwrap()
+            .is_none()
+    );
+}
