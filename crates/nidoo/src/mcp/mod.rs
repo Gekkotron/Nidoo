@@ -263,7 +263,9 @@ fn instructions() -> String {
     home settings document: `eco_setpoint` (°C), `mode_entity` (a select), `indoor_entity` (a \
     temperature sensor), `cold_below` and `hot_above` (°C, the web reads cold below 15 and warm \
     above 26 when unset), `energy_view` (`classic`, `flux` or `orbite`, the web Energy page's live \
-    diagram). The native alarm is optional (`enabled` in its settings): \
+    diagram), `prices` (electricity price periods, each with `since`, `peak_kwh`, optional \
+    `off_peak_kwh`, `subscription_month`, `export_kwh`; an empty list clears them) and `currency` \
+    (a three-letter code, needed with prices). The native alarm is optional (`enabled` in its settings): \
     `alarm_status` reads the settings and the panel state, `set_alarm_settings` replaces the \
     whole document (read it first). Arm and disarm with `send_command` on `nidoo_alarm_house`, \
     `{{\"type\":\"arm\",\"mode\":\"away\"}}` or `{{\"type\":\"disarm\"}}`; there are no codes.",

@@ -10,7 +10,7 @@ use nidoo_api::{HomeSettings, WsEvent};
 use nidoo_core::command::Publish;
 use nidoo_core::energy::{
     EnergyMeters, GridCounters, OffPeakEntry, device_off_peak, next_boundary, record_change,
-    resolve_off_peak, validate_windows, windows_for,
+    resolve_off_peak, sort_prices, validate_prices, validate_windows, windows_for,
 };
 use nidoo_core::model::Kind;
 use nidoo_core::registry::Registry;
@@ -42,16 +42,23 @@ pub fn topic(ui_prefix: &str) -> String {
 
 /// The document to store for `incoming`: the client's `off_peak_history` is replaced by the
 /// hub's, with an entry for `today` when the windows in force change; a document without
-/// `wake_up` keeps the stored one (a client that does not know it must not turn it off).
+/// `wake_up` keeps the stored one (a client that does not know it must not turn it off). The
+/// same goes for `prices` and `currency`; an empty `prices` list clears them. Prices are sorted.
 pub fn next_document(
     current: &HomeSettings,
     incoming: HomeSettings,
     today: NaiveDate,
 ) -> HomeSettings {
     let off_peak_history = record_change(&current.off_peak_history, &incoming.off_peak, today);
+    let mut prices = incoming.prices.or_else(|| current.prices.clone());
+    if let Some(prices) = prices.as_mut() {
+        sort_prices(prices);
+    }
     HomeSettings {
         off_peak_history,
         wake_up: incoming.wake_up.or(current.wake_up),
+        prices,
+        currency: incoming.currency.or_else(|| current.currency.clone()),
         ..incoming
     }
 }
@@ -72,6 +79,7 @@ pub fn effective_history(settings: &HomeSettings, today: NaiveDate) -> Vec<OffPe
 /// The message names the field.
 pub fn validate(settings: &HomeSettings, reg: &Registry) -> Result<(), String> {
     validate_windows(&settings.off_peak)?;
+    validate_prices(settings.price_periods(), settings.currency.as_deref())?;
     if let Some(eco) = settings.eco_setpoint
         && !(eco.is_finite() && (ECO_MIN..=ECO_MAX).contains(&eco))
     {
@@ -226,15 +234,15 @@ impl Hub {
         EnergyMeters::grid_counters(&nidoo_api::energy_entities(&entities))
     }
 
-    /// Validates, publishes the document retained and applies it. Returns the stored document.
+    /// Merges the document with the stored one, validates it, publishes it retained and applies it. Returns the stored document.
     pub fn set_home_settings(&self, settings: HomeSettings) -> Result<HomeSettings, HubError> {
-        validate(&settings, &self.read()).map_err(HubError::Rejected)?;
         let today =
             chrono::DateTime::<chrono::Utc>::from_timestamp_micros(crate::clock::now_micros())
                 .unwrap_or_default()
                 .with_timezone(&self.zone())
                 .date_naive();
         let settings = next_document(&self.home_settings(), settings, today);
+        validate(&settings, &self.read()).map_err(HubError::Rejected)?;
         let payload = serde_json::to_string(&settings)
             .map_err(|err| HubError::Rejected(format!("home settings: {err}")))?;
         self.publish(Publish {
