@@ -101,15 +101,28 @@ pub(super) fn offers_blank(currency: &str) -> bool {
     currency.trim().is_empty()
 }
 
-/// The currency picker, the period rows and add/delete. `children` render under the block, where
-/// the caller shows its validation messages.
+/// The currency picker, the period rows and add/delete. `base_currency` is the currency of the
+/// copy the edits started from: when it changes, the draft was refilled. `children` render under
+/// the block, where the caller shows its validation messages.
 #[component]
-pub fn PriceEditor(draft: RwSignal<Draft>, children: Children) -> impl IntoView {
+pub fn PriceEditor(
+    draft: RwSignal<Draft>,
+    base_currency: Memo<String>,
+    children: Children,
+) -> impl IntoView {
     let lang = use_context::<RwSignal<Lang>>();
     let t = move |k: HomeText| home_text(lang.map_or(Lang::En, |l| l.get()), k);
     // Other was picked by hand or its box typed in; a code the picker does not offer shows Other
     // on its own.
     let picked_other = RwSignal::new(false);
+    // A refill (another tab, the MCP, a save) replaces the draft's currency: drop a hand-picked
+    // Other with it, or the picker would stay on Other with the new code in its box. A refill that
+    // keeps the currency (a language toggle) keeps the pick.
+    Effect::watch(
+        move || base_currency.get(),
+        move |_, _, _| picked_other.set(false),
+        false,
+    );
     let other = move || draft.with(|d| shows_other(&d.currency, picked_other.get()));
     let value = move || draft.with(|d| select_value(&d.currency, picked_other.get()));
     let blank = move || draft.with(|d| offers_blank(&d.currency));

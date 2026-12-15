@@ -535,6 +535,7 @@ pub fn HomeSettingsPanel() -> impl IntoView {
     let draft = RwSignal::new(fresh_draft.clone());
     // The copy the edits started from, to tell edited fields from untouched ones on Save.
     let base = RwSignal::new(fresh_draft);
+    let base_currency = Memo::new(move |_| base.with(|b| b.currency.clone()));
     let error = RwSignal::new(None::<(Field, Message)>);
     let saving = RwSignal::new(false);
 
@@ -686,7 +687,7 @@ pub fn HomeSettingsPanel() -> impl IntoView {
                 |d, v| d.hot = v,
             )}
             <OffPeakEditor draft=draft>{error_for(Field::OffPeak)}</OffPeakEditor>
-            <PriceEditor draft=draft>
+            <PriceEditor draft=draft base_currency=base_currency>
                 {error_for(Field::Prices)}
                 {error_for(Field::Currency)}
             </PriceEditor>
