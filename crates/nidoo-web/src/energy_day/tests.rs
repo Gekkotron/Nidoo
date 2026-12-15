@@ -303,6 +303,14 @@ fn export_is_sold_only_when_it_earns() {
         totals_text(Lang::Fr, &d).2,
         Some("Vendu 2,0\u{a0}kWh".to_string())
     );
+    // Under half a cent the cost line shows no resale, so the totals don't say sold either; nor
+    // lost, since export does pay.
+    d.cost = Some(cost(0.1, 0.2, 0.5, 0.003));
+    assert_eq!(export_label(&d), EnergyText::Exported);
+    assert!(!cost_line(Lang::Fr, d.cost.as_ref().unwrap(), true).contains("revente"));
+    d.cost = Some(cost(0.1, 0.2, 0.5, 0.005));
+    assert_eq!(export_label(&d), EnergyText::Sold);
+    assert!(cost_line(Lang::Fr, d.cost.as_ref().unwrap(), true).ends_with(" · revente 0,01"));
     let mut quiet = day(vec![slot("00:00", 1.0, 1.0, 0.0)], true, true);
     quiet.cost = Some(cost(0.1, 0.2, 0.5, 0.0));
     assert_eq!(export_label(&quiet), EnergyText::Exported);
