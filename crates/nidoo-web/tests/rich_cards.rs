@@ -722,17 +722,22 @@ async fn media_card_asks_for_a_cover_the_size_it_draws() {
     }
     let host = mount(e, None);
     tick().await;
-    let dpr = web_sys::window().unwrap().device_pixel_ratio();
-    let px = (100.0 * dpr.clamp(1.0, 4.0)).round();
-    let src = host
+    let img = host
         .query_selector(".media__cover img")
         .unwrap()
-        .expect("a cover")
-        .get_attribute("src")
-        .unwrap();
+        .expect("a cover");
+    let at = |px: u32| format!("https://yt3.googleusercontent.com/abc=w{px}-h{px}-l90-rj");
+    assert_eq!(img.get_attribute("src").unwrap(), at(100));
+    // The browser picks the density, and picks again when the screen or the zoom changes.
     assert_eq!(
-        src,
-        format!("https://yt3.googleusercontent.com/abc=w{px}-h{px}-l90-rj")
+        img.get_attribute("srcset").unwrap(),
+        format!(
+            "{} 1x, {} 2x, {} 3x, {} 4x",
+            at(100),
+            at(200),
+            at(300),
+            at(400)
+        )
     );
 }
 
