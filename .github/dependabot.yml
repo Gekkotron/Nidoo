@@ -1,6 +1,7 @@
 # Weekly dependency update pull requests. Minor and patch bumps come grouped in one
 # pull request per ecosystem; a major bump gets its own. tools/ci/dependabot-check.sh
-# keeps every directory below pointing at a real manifest.
+# keeps every directory below pointing at a real manifest and every group limited to
+# minor and patch bumps.
 version: 2
 updates:
   # The hub workspace (Cargo.lock at the root).
@@ -37,6 +38,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   # The documentation site.
   - package-ecosystem: npm

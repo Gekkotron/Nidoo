@@ -19,13 +19,45 @@ fi
 # comments are stripped from the values.
 entries() {
   awk '
-    /package-ecosystem:/ { eco = $NF; gsub(/["\047]/, "", eco) }
+    /package-ecosystem:/ {
+      eco = $0
+      sub(/.*package-ecosystem:/, "", eco)
+      sub(/#.*/, "", eco)
+      gsub(/["\047[:space:]]/, "", eco)
+    }
     /^[[:space:]]+directory:/ {
       dir = $2
       sub(/#.*/, "", dir)
       gsub(/["\047]/, "", dir)
       print eco, dir
     }
+  ' "$config"
+}
+
+# Prints the name of each group that has no update-types. Such a group takes every
+# bump, majors included, while a major bump should get its own pull request.
+groups_without_update_types() {
+  awk '
+    function indent(line) { match(line, /^ */); return RLENGTH }
+    function close_group() { if (group != "" && !typed) print group; group = "" }
+    /^[[:space:]]*(#|$)/ { next }
+    {
+      n = indent($0)
+      if (in_groups && n <= groups_indent) { close_group(); in_groups = 0 }
+      if (in_groups && n == group_indent) {
+        close_group()
+        group = $1; sub(/:$/, "", group); typed = 0
+        next
+      }
+      if (in_groups && group == "" && n > groups_indent) {
+        group_indent = n
+        group = $1; sub(/:$/, "", group); typed = 0
+        next
+      }
+      if (in_groups && $1 == "update-types:") typed = 1
+      if ($1 == "groups:") { in_groups = 1; groups_indent = n; group_indent = -1 }
+    }
+    END { close_group() }
   ' "$config"
 }
 
@@ -54,6 +86,12 @@ while read -r eco dir; do
     status=1
   fi
 done <<< "$declared"
+
+while read -r group; do
+  [ -n "$group" ] || continue
+  echo "$config: group $group has no update-types, so major bumps would be grouped too"
+  status=1
+done <<< "$(groups_without_update_types)"
 
 # Every tracked lock file needs an entry, except the throwaway wake spike (macOS only,
 # never built by CI).
