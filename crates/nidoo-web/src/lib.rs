@@ -41,6 +41,7 @@ pub mod icons;
 pub mod if_value;
 pub mod layout;
 pub mod live_icon;
+pub mod money;
 pub mod nav;
 pub mod override_editor;
 pub mod playlist_fields;
