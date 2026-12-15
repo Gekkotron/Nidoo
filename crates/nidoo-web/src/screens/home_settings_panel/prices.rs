@@ -107,7 +107,8 @@ pub(super) fn offers_blank(currency: &str) -> bool {
 pub fn PriceEditor(draft: RwSignal<Draft>, children: Children) -> impl IntoView {
     let lang = use_context::<RwSignal<Lang>>();
     let t = move |k: HomeText| home_text(lang.map_or(Lang::En, |l| l.get()), k);
-    // Other was picked by hand; a code the picker does not offer shows Other on its own.
+    // Other was picked by hand or its box typed in; a code the picker does not offer shows Other
+    // on its own.
     let picked_other = RwSignal::new(false);
     let other = move || draft.with(|d| shows_other(&d.currency, picked_other.get()));
     let value = move || draft.with(|d| select_value(&d.currency, picked_other.get()));
@@ -173,6 +174,11 @@ pub fn PriceEditor(draft: RwSignal<Draft>, children: Children) -> impl IntoView 
                                     prop:value=move || draft.with(|d| d.currency.clone())
                                     on:input=move |ev| {
                                         let v = event_target_value(&ev).to_uppercase();
+                                        // Typing here holds Other, so emptying the box (or typing
+                                        // an offered code) does not remove it mid-edit.
+                                        if !picked_other.get_untracked() {
+                                            picked_other.set(true);
+                                        }
                                         draft.update(|d| d.currency = v);
                                     }
                                 />
