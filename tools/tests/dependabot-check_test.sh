@@ -261,4 +261,98 @@ YML
 git -C "$T" add -A
 expect_pass "groups with update-types"
 
+# 11. A group whose update-types lets major in is caught, inline list.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-all:
+        update-types: [major, "minor", patch] # everything
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_fail "inline update-types with major"
+case "$OUT" in *"group cargo-all lists major"*) ;; *) fail "inline major: message should name the group and major" ;; esac
+
+# 12. The same with a block list.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types:
+          - minor
+          - 'major' # oops
+YML
+git -C "$T" add -A
+expect_fail "block update-types with major"
+case "$OUT" in *"group actions lists major"*) ;; *) fail "block major: message should name the group and major" ;; esac
+case "$OUT" in *"cargo-minor-patch"*) fail "block major: the minor/patch group must not be reported" ;; esac
+
+# 13. A group written as a flow mapping is refused with a message saying so,
+# not reported as having no update-types.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions: {patterns: ["*"], update-types: [minor, patch]}
+YML
+git -C "$T" add -A
+expect_fail "flow-mapping group"
+case "$OUT" in *"group actions is written inline"*) ;; *) fail "flow-mapping group: message should say it is inline" ;; esac
+case "$OUT" in *"no update-types"*) fail "flow-mapping group: must not claim the group has no update-types" ;; esac
+
+# 14. A semver-major ignore rule next to the groups is not read as a group's
+# update-types.
+setup
+cat > "$T/.github/dependabot.yml" <<'YML'
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+YML
+git -C "$T" add -A
+expect_pass "ignore rule beside groups"
+
 echo "dependabot-check tests: all passed"
