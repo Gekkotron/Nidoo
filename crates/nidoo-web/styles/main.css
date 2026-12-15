@@ -6176,6 +6176,291 @@ html:has(.flow-canvas-screen) {
   }
 }
 
+/* Cost report page (/energy/report). */
+.energy-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--ink);
+}
+
+.energy-report .sheet__back {
+  align-self: flex-start;
+}
+
+.energy-report__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.energy-report__title {
+  flex: 1;
+  margin: 0;
+  font: var(--type-display);
+  letter-spacing: var(--type-display-spacing);
+}
+
+.energy-report__picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.energy-report__year {
+  min-width: 3.5em;
+  font-weight: 600;
+  text-align: center;
+}
+
+.energy-report__nav {
+  width: 40px;
+  padding: 0;
+  font-size: 1.2rem;
+}
+
+.energy-report__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--grid-gap);
+}
+
+.energy-report__tile {
+  padding: var(--card-padding);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  background: var(--tile-bg);
+  break-inside: avoid;
+}
+
+.energy-report__tile-value {
+  font: var(--type-card-value);
+  font-size: 1.25rem;
+}
+
+.energy-report__tile-label {
+  color: var(--muted);
+  font: var(--type-label);
+}
+
+.energy-report__subtitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.energy-report__svg {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  height: auto;
+  margin-inline: auto;
+  overflow: visible;
+}
+
+.energy-report__gridline {
+  stroke: var(--card-border);
+  stroke-dasharray: 3 4;
+}
+
+.energy-report__axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.energy-report__no-price {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.energy-report__hit {
+  fill: transparent;
+}
+
+.energy-report__column {
+  cursor: pointer;
+  outline: none;
+}
+
+.energy-report__column--active .energy-report__hit,
+.energy-report__column:focus-visible .energy-report__hit {
+  fill: var(--card-border);
+}
+
+.energy-report__bar--off-peak {
+  fill: var(--tariff-off-peak);
+}
+
+.energy-report__bar--peak {
+  fill: var(--tariff-peak);
+}
+
+.energy-report__bar--subscription {
+  fill: var(--muted);
+}
+
+.energy-report__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.energy-report__legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.energy-report__key {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.energy-report__key--off-peak {
+  background: var(--tariff-off-peak);
+}
+
+.energy-report__key--peak {
+  background: var(--tariff-peak);
+}
+
+.energy-report__key--subscription {
+  background: var(--muted);
+}
+
+.energy-report__detail {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.energy-report__empty,
+.energy-report__footnote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.energy-report__skeleton {
+  height: 220px;
+  border-radius: var(--radius-card);
+  background: var(--card-border);
+  opacity: 0.4;
+}
+
+.energy-report__table-wrap {
+  overflow-x: auto;
+}
+
+.energy-report__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.energy-report__table th,
+.energy-report__table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--card-border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.energy-report__table th[scope="row"],
+.energy-report__table th[scope="col"][rowspan] {
+  text-align: left;
+}
+
+.energy-report__table thead th[scope="colgroup"] {
+  text-align: center;
+}
+
+.energy-report__table tr {
+  break-inside: avoid;
+}
+
+.energy-report__table tfoot th,
+.energy-report__table tfoot td {
+  border-top: 2px solid var(--card-border);
+  font-weight: 600;
+}
+
+.energy-report__incomplete {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 0.75rem;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  .energy-report {
+    gap: 8px;
+    color: #000;
+  }
+
+  /* The app chrome is not part of the sheet; the page fills the paper. */
+  .sidebar,
+  .shell__scrim,
+  .content-header {
+    display: none;
+  }
+
+  .shell {
+    display: block;
+    min-height: 0;
+  }
+
+  /* Nothing interactive on paper: the picker, back link, print button and the hover line. */
+  .energy-report .sheet__back,
+  .energy-report__picker,
+  .energy-report__print,
+  .energy-report__detail,
+  .energy-report__column title {
+    display: none;
+  }
+
+  .energy-report .card,
+  .energy-report__tile {
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: #999;
+    break-inside: avoid;
+  }
+
+  .energy-report__tile-label,
+  .energy-report__axis,
+  .energy-report__no-price,
+  .energy-report__footnote {
+    color: #333;
+    fill: #333;
+  }
+
+  .energy-report__table th,
+  .energy-report__table td {
+    border-color: #999;
+  }
+
+  .energy-report__table-wrap {
+    overflow: visible;
+  }
+}
+
 .energy-card .card__icon {
   color: inherit;
 }

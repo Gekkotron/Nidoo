@@ -27,6 +27,7 @@ use crate::screens::climate::ClimateScreen;
 use crate::screens::dashboard::DashboardScreen;
 use crate::screens::devices::DevicesScreen;
 use crate::screens::energy::{EnergyScreen, install_history_refresh};
+use crate::screens::energy_report::EnergyReportScreen;
 use crate::screens::entity_sheet::EntitySheetScreen;
 use crate::screens::flow_canvas::{FlowCanvasScreen, NewFlowScreen};
 use crate::screens::flows::FlowsScreen;
@@ -223,6 +224,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("/history/:id") view=HistoryDetailScreen />
                     <Route path=path!("/group/:id") view=GroupSheetV2Screen />
                     <Route path=path!("/energy") view=EnergyScreen />
+                    <Route path=path!("/energy/report") view=EnergyReportScreen />
                     <Route path=path!("/security") view=SecurityScreen />
                     <Route path=path!("/climate") view=ClimateScreen />
                     <Route path=path!("/wake-up") view=WakeUpScreen />
