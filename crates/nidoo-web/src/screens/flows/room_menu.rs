@@ -11,6 +11,7 @@ use wasm_bindgen::JsCast;
 
 use crate::api;
 use crate::api::flow_labels::{edit_flow_labels, set_flow_labels};
+use crate::components::confirm::ConfirmDialog;
 use crate::components::toast::Toasts;
 use crate::flow_list::{label_by_name, new_label_id, toggled_labels};
 use crate::house::House;
@@ -364,26 +365,19 @@ pub fn RoomMenu(
                             }
                         }
                     >
-                        <div class="room-menu__confirm" role="alertdialog" aria-label=move || t(FlowText::DeleteFlowLabel)>
-                            <p class="room-menu__prompt">
-                                <strong>{move || delete_flow_prompt(lang(), &name.get_value())}</strong>
-                                " "
-                                {move || t(FlowText::CantUndo)}
-                            </p>
-                            <div class="room-menu__actions">
-                                <button
-                                    type="button"
-                                    class="btn btn--ghost"
-                                    node_ref=cancel_button
-                                    on:click=move |_| confirming.set(false)
-                                >
-                                    {move || t(FlowText::Cancel)}
-                                </button>
-                                <button type="button" class="btn btn--danger" on:click=delete>
-                                    {move || key_text(Key::Delete)}
-                                </button>
-                            </div>
-                        </div>
+                        <ConfirmDialog
+                            class="room-menu__confirm"
+                            prompt_class="room-menu__prompt"
+                            actions_class="room-menu__actions"
+                            prompt=move || delete_flow_prompt(lang(), &name.get_value())
+                            cancel=move || t(FlowText::Cancel)
+                            confirm=move || key_text(Key::Delete)
+                            cancel_ref=cancel_button
+                            on_confirm=Callback::new(move |()| delete(()))
+                            on_cancel=Callback::new(move |()| confirming.set(false))
+                        >
+                            {move || t(FlowText::CantUndo)}
+                        </ConfirmDialog>
                     </Show>
                 </div>
             </Show>
