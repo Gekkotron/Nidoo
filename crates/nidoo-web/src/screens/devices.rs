@@ -28,6 +28,42 @@ fn visible_count(limit: usize, total: usize) -> usize {
     limit.min(total)
 }
 
+/// The row cap together with the search it was raised for, so a new search reads the first
+/// page in the same render instead of re-mounting the old cap's rows until an effect resets it.
+#[derive(Clone, Debug, PartialEq)]
+struct Paging {
+    query: String,
+    limit: usize,
+}
+
+impl Default for Paging {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            limit: DEVICE_PAGE,
+        }
+    }
+}
+
+impl Paging {
+    /// The cap for `query`: the raised one if it belongs to `query`, else the first page.
+    fn limit_for(&self, query: &str) -> usize {
+        if self.query == query {
+            self.limit
+        } else {
+            DEVICE_PAGE
+        }
+    }
+
+    /// The paging after a "Show more" press while `query` is shown: one page more.
+    fn more(&self, query: &str) -> Self {
+        Self {
+            query: query.to_owned(),
+            limit: self.limit_for(query) + DEVICE_PAGE,
+        }
+    }
+}
+
 /// How many rows the next "Show more" press adds: a page, or what is left.
 fn next_step(limit: usize, total: usize) -> usize {
     DEVICE_PAGE.min(total.saturating_sub(limit))
@@ -208,12 +244,9 @@ pub fn DevicesScreen() -> impl IntoView {
         devices
     });
     let total = Memo::new(move |_| house.devices.with(Vec::len));
-    let limit = RwSignal::new(DEVICE_PAGE);
-    // A new search starts again from the first page.
-    Effect::new(move |_| {
-        query.track();
-        limit.set(DEVICE_PAGE);
-    });
+    // A new search starts again from the first page: the cap is read against the query.
+    let paging = RwSignal::new(Paging::default());
+    let limit = Memo::new(move |_| query.with(|q| paging.with(|p| p.limit_for(q))));
     let visible = Memo::new(move |_| {
         filtered.with(|f| {
             f.iter()
@@ -254,7 +287,10 @@ pub fn DevicesScreen() -> impl IntoView {
                 <button
                     type="button"
                     class="btn devices__more"
-                    on:click=move |_| limit.update(|l| *l += DEVICE_PAGE)
+                    on:click=move |_| {
+                        let next = query.with_untracked(|q| paging.with_untracked(|p| p.more(q)));
+                        paging.set(next);
+                    }
                 >
                     {move || show_more_devices(lang(), more.get())}
                 </button>
@@ -284,7 +320,7 @@ pub fn DevicesScreen() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEVICE_PAGE, matches, next_step, room_line, visible_count};
+    use super::{DEVICE_PAGE, Paging, matches, next_step, room_line, visible_count};
     use crate::i18n::Lang;
     use nidoo_api::DeviceView;
     use nidoo_core::model::Availability;
@@ -353,6 +389,26 @@ mod tests {
         assert_eq!(next_step(DEVICE_PAGE, DEVICE_PAGE + 5), 5);
         assert_eq!(next_step(DEVICE_PAGE, DEVICE_PAGE), 0);
         assert_eq!(next_step(DEVICE_PAGE, 3), 0);
+    }
+
+    #[test]
+    fn the_cap_belongs_to_the_query_it_was_raised_for() {
+        let paging = Paging::default().more("lamp").more("lamp");
+        assert_eq!(paging.limit_for("lamp"), 3 * DEVICE_PAGE);
+        // A new query reads the first page at once, before anything resets the stored cap.
+        assert_eq!(paging.limit_for("lam"), DEVICE_PAGE);
+        assert_eq!(paging.limit_for(""), DEVICE_PAGE);
+        assert_eq!(Paging::default().limit_for(""), DEVICE_PAGE);
+    }
+
+    #[test]
+    fn show_more_after_a_new_query_adds_a_page_to_the_first_page() {
+        let paging = Paging::default().more("").more("");
+        assert_eq!(paging.limit_for(""), 3 * DEVICE_PAGE);
+        let paging = paging.more("lamp");
+        assert_eq!(paging.limit_for("lamp"), 2 * DEVICE_PAGE);
+        // Going back to the earlier query starts over too: the old cap is gone.
+        assert_eq!(paging.limit_for(""), DEVICE_PAGE);
     }
 
     #[test]
