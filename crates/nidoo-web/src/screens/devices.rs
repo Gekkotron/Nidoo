@@ -38,14 +38,20 @@ struct Paging {
 
 impl Default for Paging {
     fn default() -> Self {
-        Self {
-            query: String::new(),
-            limit: DEVICE_PAGE,
-        }
+        Self::first_page("")
     }
 }
 
 impl Paging {
+    /// The paging after the search box changes to `query`: its first page, whatever was
+    /// raised before, so going back to an earlier search does not bring its old cap back.
+    fn first_page(query: &str) -> Self {
+        Self {
+            query: query.to_owned(),
+            limit: DEVICE_PAGE,
+        }
+    }
+
     /// The cap for `query`: the raised one if it belongs to `query`, else the first page.
     fn limit_for(&self, query: &str) -> usize {
         if self.query == query {
@@ -244,7 +250,8 @@ pub fn DevicesScreen() -> impl IntoView {
         devices
     });
     let total = Memo::new(move |_| house.devices.with(Vec::len));
-    // A new search starts again from the first page: the cap is read against the query.
+    // A new search starts again from the first page: the cap is read against the query, and
+    // typing resets it, so returning to an earlier search does not restore its raised cap.
     let paging = RwSignal::new(Paging::default());
     let limit = Memo::new(move |_| query.with(|q| paging.with(|p| p.limit_for(q))));
     let visible = Memo::new(move |_| {
@@ -270,7 +277,11 @@ pub fn DevicesScreen() -> impl IntoView {
                     placeholder=move || t(DeviceText::SearchPlaceholder)
                     aria-label=move || t(DeviceText::SearchDevices)
                     prop:value=move || query.get()
-                    on:input=move |ev| query.set(event_target_value(&ev))
+                    on:input=move |ev| {
+                        let next = event_target_value(&ev);
+                        paging.set(Paging::first_page(&next));
+                        query.set(next);
+                    }
                 />
             </label>
             <p class="devices__count">
@@ -409,6 +420,19 @@ mod tests {
         assert_eq!(paging.limit_for("lamp"), 2 * DEVICE_PAGE);
         // Going back to the earlier query starts over too: the old cap is gone.
         assert_eq!(paging.limit_for(""), DEVICE_PAGE);
+    }
+
+    #[test]
+    fn typing_a_query_then_going_back_starts_from_the_first_page() {
+        // "Show more" twice on the unfiltered list, type "x", then clear the box.
+        let paging = Paging::default().more("").more("");
+        assert_eq!(paging.limit_for(""), 3 * DEVICE_PAGE);
+        let paging = Paging::first_page("x");
+        assert_eq!(paging.limit_for("x"), DEVICE_PAGE);
+        let paging = Paging::first_page("");
+        assert_eq!(paging.limit_for(""), DEVICE_PAGE);
+        // "Show more" after going back adds a single page to the first one.
+        assert_eq!(paging.more("").limit_for(""), 2 * DEVICE_PAGE);
     }
 
     #[test]
