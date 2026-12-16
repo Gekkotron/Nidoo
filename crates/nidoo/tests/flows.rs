@@ -227,6 +227,34 @@ async fn delete_flow_publishes_empty_retained() {
 }
 
 #[tokio::test]
+async fn a_flow_refused_by_a_full_store_is_cleared_from_the_broker() {
+    let (hub, mut publisher) = hub();
+    for n in 0..nidoo::flows::MAX_FLOWS {
+        hub.ingest(&format!("nidoo/automation/f{n}"), b"{");
+    }
+    assert!(
+        publisher.try_recv().is_err(),
+        "filling the store publishes nothing"
+    );
+
+    // A new id beyond the cap is never stored, so its retained payload is cleared: a restart
+    // then loads the same flows, and nothing stays on the broker that the hub cannot delete.
+    hub.ingest("nidoo/automation/one-too-many", b"{");
+    let publish = publisher.try_recv().expect("a publish");
+    assert_eq!(publish.topic, "nidoo/automation/one-too-many");
+    assert!(publish.payload.is_empty());
+    assert!(publish.retain);
+    assert!(hub.flow("one-too-many").is_none());
+    assert_eq!(hub.flows().len(), nidoo::flows::MAX_FLOWS);
+
+    // The broker's echo of the clear changes nothing, and a known id still updates.
+    hub.ingest("nidoo/automation/one-too-many", b"");
+    hub.ingest("nidoo/automation/f0", b"[]");
+    assert!(publisher.try_recv().is_err());
+    assert_eq!(hub.flows().len(), nidoo::flows::MAX_FLOWS);
+}
+
+#[tokio::test]
 async fn set_flow_enabled_round_trips() {
     let (hub, mut publisher) = hub_with_entities();
     hub.set_flow(reference_flow()).await.expect("set_flow");

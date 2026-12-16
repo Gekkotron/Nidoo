@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "0.1.78"
+version = "0.1.82"
 authors = ["Gekkotron <60887050+Gekkotron@users.noreply.github.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/Gekkotron/Nidoo"
@@ -72,8 +72,9 @@ incremental = true
 # plain `trunk build`) keep the fast dev profile.
 # Fat LTO, one codegen unit and size-first optimisation cut the wasm from 19.8 MB to
 # 13.6 MB (brotli 4.1 MB to 3.1 MB). It lives apart from `release` so the native hub keeps
-# its fast incremental release builds. Panics stay unwinding: the web UI's error handling
-# relies on them.
+# its fast incremental release builds. It sets no `panic` key: wasm32-unknown-unknown
+# already aborts on panic (the module traps), and `console_error_panic_hook` logs the
+# message before that whatever the strategy.
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"

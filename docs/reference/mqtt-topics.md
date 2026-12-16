@@ -22,7 +22,7 @@ The table lists every topic the hub reads or writes, with its default prefix. "I
 | `nidoo/ui/_types` | out | yes | The whole [type table](entity-types.md#the-type-table) | `[topics] ui_prefix` | no |
 | `nidoo/ui/dashboards/<id>` | in, out | yes | A dashboard definition; empty removes it | `[topics] ui_prefix` | yes |
 | `nidoo/ui/ambiances/<id>` | in, out | yes | An ambiance definition; empty deletes it | `[topics] ui_prefix` | yes |
-| `nidoo/automation/<flow id>` | in, out | yes | A [flow](flow-nodes.md) document; empty removes it. At most 256 KiB each and 500 flows: a bigger payload shows as an invalid flow, a new id past the 500th is ignored | `[topics] automation_prefix` | yes |
+| `nidoo/automation/<flow id>` | in, out | yes | A [flow](flow-nodes.md) document; empty removes it. At most 256 KiB each and 500 flows: a bigger payload shows as an invalid flow, a new id past the 500th is refused and its retained payload cleared | `[topics] automation_prefix` | yes |
 | `nidoo/automation/<flow id>/fired/<node id>` | in, out | yes | `{"due": <unix seconds>}`: the time a trigger with [catch-up](flow-nodes.md#catch-up-if-missed) was last due. Cleared when its flow or node goes, or its catch-up is turned off | `[topics] automation_prefix` | no |
 | `nidoo/flow_labels` | in, out | yes | The [flow label catalog](flow-nodes.md#flow-labels) (`{"labels": […], "choices": […]}`), written by the hub only | `[topics] flow_labels` | yes |
 | `<first discovery prefix>/<switch\|number\|button\|select>/virtual/<id>/config` | out | yes | Discovery of a virtual entity | `[topics] discovery_prefixes` (first entry) | yes |
