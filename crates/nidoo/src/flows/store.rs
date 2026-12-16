@@ -80,7 +80,7 @@ impl FlowStore {
                 None => StoreApplied::NotFound,
             };
         }
-        if !self.entries.contains_key(id) && self.entries.len() >= MAX_FLOWS {
+        if !self.has_room_for(id) {
             return StoreApplied::Rejected;
         }
         if payload.len() > MAX_PAYLOAD_BYTES {
@@ -125,7 +125,7 @@ impl FlowStore {
         if len > MAX_PAYLOAD_BYTES {
             return Err(Self::too_large(len));
         }
-        if !self.entries.contains_key(id) && self.entries.len() >= MAX_FLOWS {
+        if !self.has_room_for(id) {
             return Err(format!("the limit of {MAX_FLOWS} flows is reached"));
         }
         Ok(())
@@ -205,6 +205,11 @@ impl FlowStore {
                 Entry::Invalid { .. } => None,
             })
             .collect()
+    }
+
+    /// Whether a payload for `id` could be stored: the store holds it already or has room left.
+    pub fn has_room_for(&self, id: &str) -> bool {
+        self.entries.contains_key(id) || self.entries.len() < MAX_FLOWS
     }
 
     /// Whether the store holds this id, valid or invalid.
