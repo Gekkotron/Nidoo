@@ -57,7 +57,9 @@ impl Hub {
             }
             StoreApplied::Rejected => {
                 // Never stored, so the hub could not delete it and a restart could load it in
-                // place of a flow loaded today: its retained payload is cleared instead.
+                // place of a flow loaded today: its retained payload is cleared instead, with
+                // the catch-up markers an earlier boot left, so a later flow with this id does
+                // not inherit them. A marker arriving after this is cleared by `ingest_fired`.
                 tracing::warn!(flow = id, "flow refused: the store is full; clearing it");
                 if let Err(err) = self.publish(Publish {
                     topic: self.flow_topic(id),
@@ -66,6 +68,7 @@ impl Hub {
                 }) {
                     tracing::warn!(flow = id, %err, "cannot clear the refused flow");
                 }
+                self.clear_fired(id, &BTreeSet::new());
                 false
             }
             StoreApplied::Unchanged | StoreApplied::NotFound => false,
@@ -876,9 +879,22 @@ impl Hub {
     /// must not undo a newer one.
     pub(crate) fn ingest_fired(&self, flow: &str, node: &str, payload: &[u8]) {
         let key = (flow.to_owned(), node.to_owned());
-        let mut fired = self.fired();
         if payload.is_empty() {
-            fired.remove(&key);
+            self.fired().remove(&key);
+            return;
+        }
+        let has_room = self.flow_store().has_room_for(flow);
+        if !has_room {
+            // The full store cannot hold this flow, so nothing would ever clear its marker.
+            tracing::warn!(flow, node, "catch-up marker of a refused flow; clearing it");
+            let cleared = self.publish(Publish {
+                topic: self.fired_topic(flow, node),
+                payload: String::new(),
+                retain: true,
+            });
+            if let Err(err) = cleared {
+                tracing::warn!(flow, node, error = %err, "could not clear a catch-up marker");
+            }
             return;
         }
         match serde_json::from_slice::<serde_json::Value>(payload)
@@ -886,6 +902,7 @@ impl Hub {
             .and_then(|v| v.get("due")?.as_i64())
         {
             Some(due) => {
+                let mut fired = self.fired();
                 let slot = fired.entry(key).or_insert(due);
                 *slot = (*slot).max(due);
             }
