@@ -13,11 +13,25 @@ use crate::format::{list_label, room_name, wrap_id};
 use crate::house::House;
 use crate::i18n::devices::{
     DeviceText, availability_text, devices_count, ignored_topics, link_quality_badge,
-    use_device_text,
+    show_more_devices, use_device_text,
 };
 use crate::i18n::{Lang, use_lang};
 use crate::icons::MAGNIFIER;
 use crate::screens::entity_sheet::availability_class;
+
+/// Rows rendered at first, and added by each "Show more": a house with 300+ devices would
+/// otherwise mount every row at once.
+const DEVICE_PAGE: usize = 60;
+
+/// The rows to render now: the cap, or all of them when fewer are left.
+fn visible_count(limit: usize, total: usize) -> usize {
+    limit.min(total)
+}
+
+/// How many rows the next "Show more" press adds: a page, or what is left.
+fn next_step(limit: usize, total: usize) -> usize {
+    DEVICE_PAGE.min(total.saturating_sub(limit))
+}
 
 /// True when the device's name, model, vendor, IEEE address or one of its `rooms` contains
 /// `query`, ignoring case. A blank query matches everything.
@@ -194,6 +208,21 @@ pub fn DevicesScreen() -> impl IntoView {
         devices
     });
     let total = Memo::new(move |_| house.devices.with(Vec::len));
+    let limit = RwSignal::new(DEVICE_PAGE);
+    // A new search starts again from the first page.
+    Effect::new(move |_| {
+        query.track();
+        limit.set(DEVICE_PAGE);
+    });
+    let visible = Memo::new(move |_| {
+        filtered.with(|f| {
+            f.iter()
+                .take(visible_count(limit.get(), f.len()))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+    let more = Memo::new(move |_| next_step(limit.get(), filtered.with(Vec::len)));
     let lang = use_lang();
     let t = use_device_text();
 
@@ -216,11 +245,20 @@ pub fn DevicesScreen() -> impl IntoView {
             </p>
             <ul class="device-list">
                 <For
-                    each=move || filtered.get()
+                    each=move || visible.get()
                     key=|d| d.id.clone()
                     children=move |device| view! { <DeviceRow device expanded /> }
                 />
             </ul>
+            <Show when=move || { more.get() > 0 }>
+                <button
+                    type="button"
+                    class="btn devices__more"
+                    on:click=move |_| limit.update(|l| *l += DEVICE_PAGE)
+                >
+                    {move || show_more_devices(lang(), more.get())}
+                </button>
+            </Show>
             <section class="sheet__panel">
                 <h2 class="sheet__heading">
                     {move || ignored_topics(lang(), house.ignored.with(Vec::len))}
@@ -246,7 +284,7 @@ pub fn DevicesScreen() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, room_line};
+    use super::{DEVICE_PAGE, matches, next_step, room_line, visible_count};
     use crate::i18n::Lang;
     use nidoo_api::DeviceView;
     use nidoo_core::model::Availability;
@@ -299,6 +337,22 @@ mod tests {
         let rooms = vec!["Bedroom".to_owned()];
         assert!(matches(&d, &rooms, "bed"));
         assert!(!matches(&d, &[], "bed"));
+    }
+
+    #[test]
+    fn the_cap_shows_a_page_then_all_that_is_left() {
+        assert_eq!(visible_count(DEVICE_PAGE, 10), 10);
+        assert_eq!(visible_count(DEVICE_PAGE, 300), DEVICE_PAGE);
+        assert_eq!(visible_count(2 * DEVICE_PAGE, 130), 2 * DEVICE_PAGE);
+        assert_eq!(visible_count(3 * DEVICE_PAGE, 130), 130);
+    }
+
+    #[test]
+    fn show_more_adds_a_page_or_the_remainder_and_vanishes_at_the_end() {
+        assert_eq!(next_step(DEVICE_PAGE, 300), DEVICE_PAGE);
+        assert_eq!(next_step(DEVICE_PAGE, DEVICE_PAGE + 5), 5);
+        assert_eq!(next_step(DEVICE_PAGE, DEVICE_PAGE), 0);
+        assert_eq!(next_step(DEVICE_PAGE, 3), 0);
     }
 
     #[test]
