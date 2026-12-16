@@ -14,6 +14,7 @@ use crate::cards::light::power_command;
 use crate::cards::{PowerToggle, Sender};
 use crate::components::card_frame::open_entity;
 use crate::components::card_place::InSheet;
+use crate::components::confirm::ConfirmDialog;
 use crate::components::toast::Toasts;
 use crate::format::{area_name, display_value, is_on};
 use crate::house::House;
@@ -328,27 +329,21 @@ fn Settings(
                 </button>
             </div>
             <Show when=move || confirming.get()>
-                <section
+                <ConfirmDialog
                     class="sheet__panel"
-                    role="alertdialog"
-                    aria-label=move || group_text(lang(), GroupText::DeleteGroup)
+                    actions_class="sheet__actions"
+                    prompt=move || delete_question(lang(), &current().name)
+                    cancel=move || device_text(lang(), DeviceText::Cancel)
+                    confirm=move || text(lang(), Key::Delete)
+                    busy=deleting
+                    on_confirm=Callback::new({
+                        let delete = delete.clone();
+                        move |()| delete(())
+                    })
+                    on_cancel=Callback::new(move |()| confirming.set(false))
                 >
-                    <h3 class="sheet__subheading">
-                        {move || delete_question(lang(), &current().name)}
-                    </h3>
-                    <p>{move || delete_message(lang(), &current().used_by_flows)}</p>
-                    <button
-                        type="button"
-                        class="btn"
-                        disabled=move || deleting.get()
-                        on:click=delete.clone()
-                    >
-                        {move || text(lang(), Key::Delete)}
-                    </button>
-                    <button type="button" class="btn" on:click=move |_| confirming.set(false)>
-                        {move || device_text(lang(), DeviceText::Cancel)}
-                    </button>
-                </section>
+                    {move || delete_message(lang(), &current().used_by_flows)}
+                </ConfirmDialog>
             </Show>
         </section>
     }
