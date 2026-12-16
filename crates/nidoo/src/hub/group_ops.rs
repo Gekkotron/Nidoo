@@ -45,7 +45,7 @@ impl Hub {
     /// members' echoes ([`Self::on_member_state_change`]). A member that never reports fails
     /// the command, and the clients are told.
     pub async fn on_group_command(&self, id: &str, cmd: Command) -> CommandResponse {
-        match self.group_command_once(id, cmd).await {
+        match self.group_command_once(id, cmd, &mut BTreeSet::new()).await {
             Sent::Answered(response) => *response,
             Sent::NoEcho(reason) => self.no_echo(&groups::topics::unique_id(id), reason),
         }
@@ -53,7 +53,17 @@ impl Hub {
 
     /// One send of [`Self::on_group_command`]. Members that never report are a
     /// [`Sent::NoEcho`], which a caller may send again, and nobody is told yet.
-    pub(super) async fn group_command_once(&self, id: &str, cmd: Command) -> Sent {
+    ///
+    /// `confirmed` holds the members that reported on an earlier send of the same command:
+    /// they are skipped, since a member already switched may stay silent the second time, and
+    /// the members that report now are added. A send that finds every reachable member
+    /// already confirmed is accepted.
+    pub(super) async fn group_command_once(
+        &self,
+        id: &str,
+        cmd: Command,
+        confirmed: &mut BTreeSet<String>,
+    ) -> Sent {
         let reject = |reason: String| {
             Sent::Answered(Box::new(CommandResponse {
                 accepted: false,
@@ -75,6 +85,9 @@ impl Hub {
         {
             let reg = self.read();
             for target in groups::fanout::targets(&spec, &members) {
+                if confirmed.contains(&target) {
+                    continue;
+                }
                 let Some(member) = members.iter().find(|m| m.id == target) else {
                     continue;
                 };
@@ -101,8 +114,18 @@ impl Hub {
             .filter(|m| targeted.contains(*m))
             .cloned()
             .collect();
+        let accepted = || {
+            Sent::Answered(Box::new(CommandResponse {
+                accepted: true,
+                reason: None,
+                state: None,
+            }))
+        };
         if waiting.is_empty() {
-            return reject("no reachable member".to_owned());
+            if confirmed.is_empty() {
+                return reject("no reachable member".to_owned());
+            }
+            return accepted();
         }
         for publish in publishes {
             if let Err(err) = self.publish(publish) {
@@ -123,12 +146,9 @@ impl Hub {
             }
         })
         .await;
+        confirmed.extend(targeted.into_iter().filter(|m| !waiting.contains(m)));
         if waiting.is_empty() {
-            return Sent::Answered(Box::new(CommandResponse {
-                accepted: true,
-                reason: None,
-                state: None,
-            }));
+            return accepted();
         }
         Sent::NoEcho(format!("{}: no echo", waiting.join(", ")))
     }

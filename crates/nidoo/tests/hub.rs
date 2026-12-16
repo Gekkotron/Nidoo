@@ -1870,6 +1870,129 @@ async fn a_group_command_that_never_lands_stops_after_the_last_try() {
     assert_eq!(failures, vec!["group_stair".to_owned()]);
 }
 
+/// How the fake broker treats the commands for one switch of [`echo_switches`].
+struct SwitchBroker {
+    /// The switch's command topic without `/set`, which is also its state topic.
+    base: &'static str,
+    /// The first commands that reach nobody.
+    lost: usize,
+    /// How many of the commands that land get an echo: a switch that reports only when its
+    /// state changes answers the first one and then stays silent.
+    echoes: usize,
+}
+
+/// Plays the broker for several switches, each as its [`SwitchBroker`] says, and counts the
+/// commands sent to each of them, in the same order.
+fn echo_switches(
+    hub: &Arc<Hub>,
+    mut publisher: mpsc::Receiver<Publish>,
+    mut switches: Vec<SwitchBroker>,
+) -> Arc<Vec<std::sync::atomic::AtomicUsize>> {
+    let sent: Arc<Vec<_>> = Arc::new(
+        (0..switches.len())
+            .map(|_| std::sync::atomic::AtomicUsize::new(0))
+            .collect(),
+    );
+    let count = Arc::clone(&sent);
+    let hub = Arc::clone(hub);
+    tokio::spawn(async move {
+        while let Some(publish) = publisher.recv().await {
+            let Some(i) = switches
+                .iter()
+                .position(|s| publish.topic == format!("{}/set", s.base))
+            else {
+                continue;
+            };
+            count[i].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let switch = &mut switches[i];
+            if switch.lost > 0 {
+                switch.lost -= 1;
+                continue;
+            }
+            if switch.echoes == 0 {
+                continue;
+            }
+            switch.echoes -= 1;
+            let echo = serde_json::json!({ "state": publish.payload }).to_string();
+            hub.ingest(switch.base, echo.as_bytes());
+        }
+    });
+    sent
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_group_retry_skips_the_members_that_confirmed() {
+    // The stair switch confirms the first send and, already switched, stays silent after;
+    // the hall one misses the first send. Sending to both again would fail on the stair.
+    let (hub, mut rx) = groups_hub();
+    feed_hall_switch(&hub);
+    hub.set_group("living", two_switch_group())
+        .await
+        .expect("created");
+    drain(&mut rx);
+    let sent = echo_switches(
+        &hub,
+        rx,
+        vec![
+            SwitchBroker {
+                base: "zigbee2mqtt/rooms/stair/light",
+                lost: 0,
+                echoes: 1,
+            },
+            SwitchBroker {
+                base: "zigbee2mqtt/rooms/hall/light",
+                lost: 1,
+                echoes: usize::MAX,
+            },
+        ],
+    );
+
+    let (response, sends) = hub
+        .send_command_retrying("group_living", Command::TurnOff, 3)
+        .await
+        .expect("a response");
+    assert!(response.accepted, "{response:?}");
+    assert_eq!(sends, 2);
+    assert_eq!(sent[0].load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(sent[1].load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_group_retry_names_only_the_silent_members() {
+    let (hub, mut rx) = groups_hub();
+    feed_hall_switch(&hub);
+    hub.set_group("living", two_switch_group())
+        .await
+        .expect("created");
+    drain(&mut rx);
+    let sent = echo_switches(
+        &hub,
+        rx,
+        vec![
+            SwitchBroker {
+                base: "zigbee2mqtt/rooms/stair/light",
+                lost: 0,
+                echoes: usize::MAX,
+            },
+            SwitchBroker {
+                base: "zigbee2mqtt/rooms/hall/light",
+                lost: usize::MAX,
+                echoes: 0,
+            },
+        ],
+    );
+
+    let (response, sends) = hub
+        .send_command_retrying("group_living", Command::TurnOff, 3)
+        .await
+        .expect("a response");
+    assert!(!response.accepted);
+    assert_eq!(response.reason, Some(format!("{HALL_ID}: no echo")));
+    assert_eq!(sends, 3);
+    assert_eq!(sent[0].load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(sent[1].load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_lost_group_toggle_is_not_sent_again() {
     // A toggle that landed with its echo lost would be undone by a second one.
