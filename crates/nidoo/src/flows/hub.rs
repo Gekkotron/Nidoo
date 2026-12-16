@@ -56,7 +56,16 @@ impl Hub {
                 true
             }
             StoreApplied::Rejected => {
-                tracing::warn!(flow = id, "flow refused: the store is full");
+                // Never stored, so the hub could not delete it and a restart could load it in
+                // place of a flow loaded today: its retained payload is cleared instead.
+                tracing::warn!(flow = id, "flow refused: the store is full; clearing it");
+                if let Err(err) = self.publish(Publish {
+                    topic: self.flow_topic(id),
+                    payload: String::new(),
+                    retain: true,
+                }) {
+                    tracing::warn!(flow = id, %err, "cannot clear the refused flow");
+                }
                 false
             }
             StoreApplied::Unchanged | StoreApplied::NotFound => false,
