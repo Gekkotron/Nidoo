@@ -106,6 +106,81 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// Whether sending the command a second time leaves the entity as one send would: it
+    /// names the state it wants (on, off, a position, a value). A toggle, a press, a cover's
+    /// stop, an alarm change, a vacuum or media action and a generic control do not, so a
+    /// copy of one that already landed could undo or repeat it.
+    pub fn safe_to_resend(&self) -> bool {
+        match self {
+            Self::TurnOn { .. }
+            | Self::TurnOff
+            | Self::SetPosition { .. }
+            | Self::Open
+            | Self::Close
+            | Self::SetTemperature { .. }
+            | Self::SetHvacMode { .. }
+            | Self::SetFanMode { .. }
+            | Self::SetNumber { .. }
+            | Self::SelectOption { .. }
+            | Self::SetFanSpeed { .. } => true,
+            Self::Toggle
+            | Self::Stop
+            | Self::Press
+            | Self::Arm { .. }
+            | Self::Disarm { .. }
+            | Self::VacuumAction { .. }
+            | Self::MediaAction { .. }
+            | Self::PlayMedia { .. }
+            | Self::PlayPlaylist { .. }
+            | Self::Control { .. } => false,
+        }
+    }
+}
+
 fn default_true() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_commands_that_name_a_state_are_safe_to_resend() {
+        let safe = [
+            Command::TurnOn {
+                brightness: Some(255),
+                color: None,
+                effect: None,
+            },
+            Command::TurnOff,
+            Command::SetPosition { position: 40 },
+            Command::Open,
+            Command::Close,
+            Command::SetNumber { value: 3.0 },
+            Command::SelectOption {
+                option: "eco".to_owned(),
+            },
+        ];
+        for command in &safe {
+            assert!(command.safe_to_resend(), "{command:?}");
+        }
+        let unsafe_ = [
+            Command::Toggle,
+            Command::Stop,
+            Command::Press,
+            Command::Disarm { code: None },
+            Command::MediaAction {
+                action: "next".to_owned(),
+            },
+            Command::Control {
+                control: "beep".to_owned(),
+                value: None,
+            },
+        ];
+        for command in &unsafe_ {
+            assert!(!command.safe_to_resend(), "{command:?}");
+        }
+    }
 }
