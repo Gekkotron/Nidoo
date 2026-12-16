@@ -12,6 +12,14 @@ use crate::alarm::ALARM_ENTITY_ID;
 
 use super::{Hub, HubError};
 
+/// How one send of a command ended.
+enum Sent {
+    /// Confirmed by its echo, accepted with no echo to wait for, or refused.
+    Answered(Box<CommandResponse>),
+    /// Published, and nothing came back within the confirm timeout: the reason.
+    NoEcho(String),
+}
+
 impl Hub {
     /// Maps `cmd`, publishes it and waits up to `confirm_timeout_ms` for the entity's value to
     /// change or for a report on one of its state topics (a no-op command is echoed
@@ -20,21 +28,73 @@ impl Hub {
     /// entity is rejected before anything is published, and a broker link that is down is
     /// [`HubError::Publish`] right away rather than a wait for an echo that cannot come.
     pub async fn send_command(&self, id: &str, cmd: Command) -> Result<CommandResponse, HubError> {
+        Ok(match self.send_once(id, cmd).await? {
+            Sent::Answered(response) => *response,
+            Sent::NoEcho(reason) => self.no_echo(id, reason),
+        })
+    }
+
+    /// [`Self::send_command`], sent again when no echo came back, up to `tries` sends in
+    /// all, for a command that is [safe to resend](Command::safe_to_resend): a Zigbee
+    /// delivery that failed once usually lands the next time. Any other command is sent
+    /// once. A refusal is never retried. Returns the last response and how many sends it
+    /// took.
+    pub async fn send_command_retrying(
+        &self,
+        id: &str,
+        cmd: Command,
+        tries: u32,
+    ) -> Result<(CommandResponse, u32), HubError> {
+        let tries = if cmd.safe_to_resend() {
+            tries.max(1)
+        } else {
+            1
+        };
+        let mut sent = 1;
+        loop {
+            match self.send_once(id, cmd.clone()).await? {
+                Sent::Answered(response) => return Ok((*response, sent)),
+                Sent::NoEcho(reason) if sent < tries => {
+                    tracing::warn!(entity = %id, attempt = sent, %reason, "no echo, sending again");
+                    sent += 1;
+                }
+                Sent::NoEcho(reason) => return Ok((self.no_echo(id, reason), sent)),
+            }
+        }
+    }
+
+    /// The failed response to a command whose echo never came, told to the clients too.
+    fn no_echo(&self, id: &str, reason: String) -> CommandResponse {
+        self.broadcast(WsEvent::CommandFailed {
+            id: id.to_owned(),
+            reason: reason.clone(),
+        });
+        CommandResponse {
+            accepted: false,
+            reason: Some(reason),
+            state: None,
+        }
+    }
+
+    /// One send of [`Self::send_command`], without telling anyone when the echo is missing.
+    async fn send_once(&self, id: &str, cmd: Command) -> Result<Sent, HubError> {
         if id == ALARM_ENTITY_ID {
             let Some(hub) = self.me.upgrade() else {
                 return Err(HubError::Rejected("hub is shutting down".to_owned()));
             };
-            return Ok(hub.alarm_command(cmd).await);
+            return Ok(Sent::Answered(Box::new(hub.alarm_command(cmd).await)));
         }
         if let Some(group_id) = id.strip_prefix("group_") {
             if !self.groups_enabled {
-                return Ok(CommandResponse {
+                return Ok(Sent::Answered(Box::new(CommandResponse {
                     accepted: false,
                     reason: Some("groups disabled".to_owned()),
                     state: None,
-                });
+                })));
             }
-            return Ok(self.on_group_command(group_id, cmd).await);
+            return Ok(Sent::Answered(Box::new(
+                self.on_group_command(group_id, cmd).await,
+            )));
         }
         // Subscribed before publishing, so a fast echo cannot slip between the two.
         let mut events = self.subscribe();
@@ -70,11 +130,11 @@ impl Hub {
             self.commands_sent.fetch_add(1, Ordering::Relaxed);
         }
         if no_echo_expected {
-            return Ok(CommandResponse {
+            return Ok(Sent::Answered(Box::new(CommandResponse {
                 accepted: true,
                 reason: None,
                 state: None,
-            });
+            })));
         }
 
         let confirmed = tokio::time::timeout(self.confirm_timeout, async {
@@ -113,33 +173,22 @@ impl Hub {
         .ok()
         .flatten();
 
-        match confirmed {
+        Ok(match confirmed {
             Some(mut state) => {
                 if let Some(entity) = self.read().entity(id) {
                     mask_secret(entity, &mut state);
                 }
-                Ok(CommandResponse {
+                Sent::Answered(Box::new(CommandResponse {
                     accepted: true,
                     reason: None,
                     state: Some(state),
-                })
+                }))
             }
-            None => {
-                let reason = format!(
-                    "no state change within {} ms",
-                    self.confirm_timeout.as_millis()
-                );
-                self.broadcast(WsEvent::CommandFailed {
-                    id: id.to_owned(),
-                    reason: reason.clone(),
-                });
-                Ok(CommandResponse {
-                    accepted: false,
-                    reason: Some(reason),
-                    state: None,
-                })
-            }
-        }
+            None => Sent::NoEcho(format!(
+                "no state change within {} ms",
+                self.confirm_timeout.as_millis()
+            )),
+        })
     }
 
     /// Hands a publish to the MQTT task without waiting. While the broker link is not

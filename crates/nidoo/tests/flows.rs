@@ -392,9 +392,16 @@ pub(crate) fn engine_hub() -> (
 
 /// Plays the broker: records every command published to the LED and echoes the state it asks
 /// for, so `send_command` confirms.
-pub(crate) fn echo(
+pub(crate) fn echo(publisher: mpsc::Receiver<Publish>, hub: Arc<Hub>) -> Arc<Mutex<Vec<String>>> {
+    echo_losing(publisher, hub, 0)
+}
+
+/// [`echo`], except that the first `lost` commands reach nobody: they are recorded and never
+/// answered, like a Zigbee delivery that failed.
+fn echo_losing(
     mut publisher: mpsc::Receiver<Publish>,
     hub: Arc<Hub>,
+    mut lost: usize,
 ) -> Arc<Mutex<Vec<String>>> {
     let log = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&log);
@@ -404,6 +411,10 @@ pub(crate) fn echo(
                 continue;
             }
             sink.lock().expect("log").push(publish.payload.clone());
+            if lost > 0 {
+                lost -= 1;
+                continue;
+            }
             let on = serde_json::from_str::<serde_json::Value>(&publish.payload)
                 .is_ok_and(|v| v["state"] == "ON");
             let echo: &[u8] = if on {
@@ -961,7 +972,91 @@ async fn command_failure_ends_the_run_failed() {
     let last = run.steps.last().expect("a step");
     assert_eq!(last.node, "on");
     assert_eq!(last.outcome, StepOutcome::Failed);
-    assert_eq!(last.detail, "no state change within 50 ms");
+    assert_eq!(last.detail, "no state change within 50 ms (3 tries)");
+}
+
+/// A flow that sends `command` to the LED when the motion sensor reports.
+fn command_flow(command: serde_json::Value) -> String {
+    serde_json::json!({
+        "id": "living", "name": "One command", "enabled": true, "mode": "single",
+        "nodes": [
+            { "id": "motion", "type": "trigger.state",
+              "params": { "entity": MOTION_ID, "to": true } },
+            { "id": "send", "type": "command",
+              "params": { "entity": LED_ID, "command": command } }
+        ],
+        "edges": [ { "from": "motion", "to": "send" } ]
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn a_lost_command_is_sent_again() {
+    let (hub, publisher, _engine) = engine_hub();
+    let log = echo_losing(publisher, Arc::clone(&hub), 1);
+    hub.ingest(
+        FLOW_TOPIC,
+        command_flow(serde_json::json!({ "type": "turn_off" })).as_bytes(),
+    );
+    settle().await;
+    let mut events = hub.subscribe();
+
+    motion(&hub, false);
+    motion(&hub, true);
+    let run = next_run_event(&mut events, RunStatus::Done).await;
+    let last = run.steps.last().expect("a step");
+    assert_eq!(last.node, "send");
+    assert_eq!(last.outcome, StepOutcome::Ok);
+    assert_eq!(last.detail, "accepted after 2 tries");
+    let sent = published(&log);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(
+        sent.iter().all(|p| p.contains("\"state\":\"OFF\"")),
+        "{sent:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_command_that_never_lands_stops_after_three_tries() {
+    let (hub, publisher, _engine) = engine_hub();
+    let log = echo_losing(publisher, Arc::clone(&hub), usize::MAX);
+    hub.ingest(
+        FLOW_TOPIC,
+        command_flow(serde_json::json!({ "type": "turn_off" })).as_bytes(),
+    );
+    settle().await;
+    let mut events = hub.subscribe();
+
+    motion(&hub, false);
+    motion(&hub, true);
+    let run = next_run_event(&mut events, RunStatus::Failed).await;
+    assert_eq!(
+        run.steps.last().expect("a step").detail,
+        "no state change within 50 ms (3 tries)"
+    );
+    assert_eq!(published(&log).len(), 3);
+}
+
+#[tokio::test]
+async fn a_lost_toggle_is_not_sent_again() {
+    // A toggle that landed but whose echo got lost would be undone by a second one.
+    let (hub, publisher, _engine) = engine_hub();
+    let log = echo_losing(publisher, Arc::clone(&hub), 1);
+    hub.ingest(
+        FLOW_TOPIC,
+        command_flow(serde_json::json!({ "type": "toggle" })).as_bytes(),
+    );
+    settle().await;
+    let mut events = hub.subscribe();
+
+    motion(&hub, false);
+    motion(&hub, true);
+    let run = next_run_event(&mut events, RunStatus::Failed).await;
+    assert_eq!(
+        run.steps.last().expect("a step").detail,
+        "no state change within 50 ms"
+    );
+    assert_eq!(published(&log).len(), 1);
 }
 
 #[tokio::test]

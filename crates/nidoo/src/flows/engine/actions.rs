@@ -170,6 +170,10 @@ pub(super) async fn run_speak(
     }
 }
 
+/// How many times a `command` node sends a command that is safe to resend when no echo comes
+/// back. A run nobody watches, such as the 01:00 lights-off, has no one to press again.
+const COMMAND_TRIES: u32 = 3;
+
 /// `command`: sends a command to an entity, its number from a math result when asked.
 pub(super) async fn run_command(
     params: &CommandParams,
@@ -199,20 +203,29 @@ pub(super) async fn run_command(
         }
         None => params.command.clone(),
     };
-    match hub.send_command(&params.entity, command).await {
-        Ok(response) if response.accepted => {
-            let detail = if kept_in_range {
-                "accepted (kept in range)"
-            } else {
-                "accepted"
-            };
-            (StepOutcome::Ok, detail.to_owned(), Vec::new())
+    match hub
+        .send_command_retrying(&params.entity, command, COMMAND_TRIES)
+        .await
+    {
+        Ok((response, sent)) if response.accepted => {
+            let mut detail = "accepted".to_owned();
+            if sent > 1 {
+                detail.push_str(&format!(" after {sent} tries"));
+            }
+            if kept_in_range {
+                detail.push_str(" (kept in range)");
+            }
+            (StepOutcome::Ok, detail, Vec::new())
         }
-        Ok(response) => failed(
-            response
+        Ok((response, sent)) => {
+            let mut reason = response
                 .reason
-                .unwrap_or_else(|| "command not accepted".to_owned()),
-        ),
+                .unwrap_or_else(|| "command not accepted".to_owned());
+            if sent > 1 {
+                reason.push_str(&format!(" ({sent} tries)"));
+            }
+            failed(reason)
+        }
         Err(err) => failed(err.to_string()),
     }
 }

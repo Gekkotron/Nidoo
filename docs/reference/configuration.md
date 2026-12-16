@@ -267,7 +267,7 @@ Up to v0.1.36 the default was `["nidoo"]`, and every hub set up before then stor
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `confirm_timeout_ms` | `5000` | How long a command waits for the entity's state echo before it reports `accepted: false`. Flow `command` nodes and `send_command` use it. |
+| `confirm_timeout_ms` | `5000` | How long a command waits for the entity's state echo before it reports `accepted: false`. Flow `command` nodes and `send_command` use it; a flow `command` node waits it up to three times, see [`command`](flow-nodes.md#command). |
 | `subscription_debounce_ms` | `500` | How long the MQTT task waits after the set of state topics changes before it re-diffs its subscriptions. |
 
 ### `automation`
