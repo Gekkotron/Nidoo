@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use crate::groups::{self, GroupStore};
 use nidoo_api::{
-    CommandResponse, EntityView, GroupMemberView, GroupSpec, GroupView, WsEvent, area_views,
-    entity_views,
+    CommandResponse, EntityView, GroupMemberView, GroupSpec, GroupView, area_views, entity_views,
 };
 use nidoo_core::command::{Publish, map_command};
 use nidoo_core::model::Command;
@@ -16,6 +15,7 @@ use tokio::sync::broadcast;
 
 use crate::climate::ClimateHub;
 
+use super::commands::Sent;
 use super::ingest::node_entity;
 use super::{Hub, HubError, MigrationOutcome, ShutterMarkOutcome};
 
@@ -42,12 +42,24 @@ impl Hub {
 
     /// Fans `cmd` out to the reachable members of group `id` and waits up to two seconds for
     /// each of them to report. The group's own state is not published here: it follows the
-    /// members' echoes ([`Self::on_member_state_change`]).
+    /// members' echoes ([`Self::on_member_state_change`]). A member that never reports fails
+    /// the command, and the clients are told.
     pub async fn on_group_command(&self, id: &str, cmd: Command) -> CommandResponse {
-        let reject = |reason: String| CommandResponse {
-            accepted: false,
-            reason: Some(reason),
-            state: None,
+        match self.group_command_once(id, cmd).await {
+            Sent::Answered(response) => *response,
+            Sent::NoEcho(reason) => self.no_echo(&groups::topics::unique_id(id), reason),
+        }
+    }
+
+    /// One send of [`Self::on_group_command`]. Members that never report are a
+    /// [`Sent::NoEcho`], which a caller may send again, and nobody is told yet.
+    pub(super) async fn group_command_once(&self, id: &str, cmd: Command) -> Sent {
+        let reject = |reason: String| {
+            Sent::Answered(Box::new(CommandResponse {
+                accepted: false,
+                reason: Some(reason),
+                state: None,
+            }))
         };
         if !self.groups_enabled {
             return reject("groups disabled".to_owned());
@@ -112,18 +124,13 @@ impl Hub {
         })
         .await;
         if waiting.is_empty() {
-            return CommandResponse {
+            return Sent::Answered(Box::new(CommandResponse {
                 accepted: true,
                 reason: None,
                 state: None,
-            };
+            }));
         }
-        let reason = format!("{}: no echo", waiting.join(", "));
-        self.broadcast(WsEvent::CommandFailed {
-            id: groups::topics::unique_id(id),
-            reason: reason.clone(),
-        });
-        reject(reason)
+        Sent::NoEcho(format!("{}: no echo", waiting.join(", ")))
     }
 
     /// Recomputes and republishes every group that lists `member_id`: the combined state when

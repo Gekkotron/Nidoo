@@ -13,10 +13,11 @@ use crate::alarm::ALARM_ENTITY_ID;
 use super::{Hub, HubError};
 
 /// How one send of a command ended.
-enum Sent {
+pub(super) enum Sent {
     /// Confirmed by its echo, accepted with no echo to wait for, or refused.
     Answered(Box<CommandResponse>),
-    /// Published, and nothing came back within the confirm timeout: the reason.
+    /// Published, and nothing came back within the confirm timeout (for a group, from some
+    /// of its members within the group window): the reason.
     NoEcho(String),
 }
 
@@ -64,7 +65,7 @@ impl Hub {
     }
 
     /// The failed response to a command whose echo never came, told to the clients too.
-    fn no_echo(&self, id: &str, reason: String) -> CommandResponse {
+    pub(super) fn no_echo(&self, id: &str, reason: String) -> CommandResponse {
         self.broadcast(WsEvent::CommandFailed {
             id: id.to_owned(),
             reason: reason.clone(),
@@ -92,9 +93,7 @@ impl Hub {
                     state: None,
                 })));
             }
-            return Ok(Sent::Answered(Box::new(
-                self.on_group_command(group_id, cmd).await,
-            )));
+            return Ok(self.group_command_once(group_id, cmd).await);
         }
         // Subscribed before publishing, so a fast echo cannot slip between the two.
         let mut events = self.subscribe();

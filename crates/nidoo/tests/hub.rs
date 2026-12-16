@@ -1796,6 +1796,99 @@ async fn group_command_timeout_lists_missing_members_in_definition_order() {
     );
 }
 
+/// Plays the broker for the stair switch: counts the commands sent to it and answers each with
+/// the state it asks for, except the first `lost`, which reach nobody.
+fn echo_stair_losing(
+    hub: &Arc<Hub>,
+    mut publisher: mpsc::Receiver<Publish>,
+    mut lost: usize,
+) -> Arc<std::sync::atomic::AtomicUsize> {
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = Arc::clone(&sent);
+    let hub = Arc::clone(hub);
+    tokio::spawn(async move {
+        while let Some(publish) = publisher.recv().await {
+            if publish.topic != "zigbee2mqtt/rooms/stair/light/set" {
+                continue;
+            }
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if lost > 0 {
+                lost -= 1;
+                continue;
+            }
+            // The switch takes a bare `ON` or `OFF` and reports it as `{"state": …}`.
+            let echo = serde_json::json!({ "state": publish.payload }).to_string();
+            hub.ingest("zigbee2mqtt/rooms/stair/light", echo.as_bytes());
+        }
+    });
+    sent
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_group_command_is_sent_again() {
+    let (hub, mut rx) = groups_hub();
+    hub.set_group("stair", switch_group())
+        .await
+        .expect("created");
+    drain(&mut rx);
+    let sent = echo_stair_losing(&hub, rx, 1);
+
+    let (response, sends) = hub
+        .send_command_retrying("group_stair", Command::TurnOff, 3)
+        .await
+        .expect("a response");
+    assert!(response.accepted, "{response:?}");
+    assert_eq!(sends, 2);
+    assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_group_command_that_never_lands_stops_after_the_last_try() {
+    let (hub, mut rx) = groups_hub();
+    hub.set_group("stair", switch_group())
+        .await
+        .expect("created");
+    drain(&mut rx);
+    let sent = echo_stair_losing(&hub, rx, usize::MAX);
+    let mut events = hub.subscribe();
+
+    let (response, sends) = hub
+        .send_command_retrying("group_stair", Command::TurnOff, 3)
+        .await
+        .expect("a response");
+    assert!(!response.accepted);
+    assert_eq!(response.reason, Some(format!("{SWITCH_ID}: no echo")));
+    assert_eq!(sends, 3);
+    assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 3);
+    // The clients hear about the failure once, under the group's id, after the last send.
+    let mut failures = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let WsEvent::CommandFailed { id, .. } = event {
+            failures.push(id);
+        }
+    }
+    assert_eq!(failures, vec!["group_stair".to_owned()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_group_toggle_is_not_sent_again() {
+    // A toggle that landed with its echo lost would be undone by a second one.
+    let (hub, mut rx) = groups_hub();
+    hub.set_group("stair", switch_group())
+        .await
+        .expect("created");
+    drain(&mut rx);
+    let sent = echo_stair_losing(&hub, rx, 1);
+
+    let (response, sends) = hub
+        .send_command_retrying("group_stair", Command::Toggle, 3)
+        .await
+        .expect("a response");
+    assert!(!response.accepted);
+    assert_eq!(sends, 1);
+    assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn group_command_refused_when_switch_is_off() {
     let (hub, mut rx) = hub();
