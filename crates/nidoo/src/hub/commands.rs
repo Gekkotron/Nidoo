@@ -1,5 +1,6 @@
 //! Sending commands to entities, and publishing to the broker.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
 use nidoo_api::{CommandResponse, ConnectionStatus, WsEvent, mask_secret};
@@ -29,7 +30,7 @@ impl Hub {
     /// entity is rejected before anything is published, and a broker link that is down is
     /// [`HubError::Publish`] right away rather than a wait for an echo that cannot come.
     pub async fn send_command(&self, id: &str, cmd: Command) -> Result<CommandResponse, HubError> {
-        Ok(match self.send_once(id, cmd).await? {
+        Ok(match self.send_once(id, cmd, &mut BTreeSet::new()).await? {
             Sent::Answered(response) => *response,
             Sent::NoEcho(reason) => self.no_echo(id, reason),
         })
@@ -38,7 +39,8 @@ impl Hub {
     /// [`Self::send_command`], sent again when no echo came back, up to `tries` sends in
     /// all, for a command that is [safe to resend](Command::safe_to_resend): a Zigbee
     /// delivery that failed once usually lands the next time. Any other command is sent
-    /// once. A refusal is never retried. Returns the last response and how many sends it
+    /// once. A refusal is never retried. A group's later sends go only to the members that
+    /// have not reported yet. Returns the last response and how many sends it
     /// took.
     pub async fn send_command_retrying(
         &self,
@@ -52,8 +54,9 @@ impl Hub {
             1
         };
         let mut sent = 1;
+        let mut confirmed = BTreeSet::new();
         loop {
-            match self.send_once(id, cmd.clone()).await? {
+            match self.send_once(id, cmd.clone(), &mut confirmed).await? {
                 Sent::Answered(response) => return Ok((*response, sent)),
                 Sent::NoEcho(reason) if sent < tries => {
                     tracing::warn!(entity = %id, attempt = sent, %reason, "no echo, sending again");
@@ -78,7 +81,14 @@ impl Hub {
     }
 
     /// One send of [`Self::send_command`], without telling anyone when the echo is missing.
-    async fn send_once(&self, id: &str, cmd: Command) -> Result<Sent, HubError> {
+    /// `confirmed` is the group members that reported on an earlier send (see
+    /// [`Self::group_command_once`]); any other entity ignores it.
+    async fn send_once(
+        &self,
+        id: &str,
+        cmd: Command,
+        confirmed: &mut BTreeSet<String>,
+    ) -> Result<Sent, HubError> {
         if id == ALARM_ENTITY_ID {
             let Some(hub) = self.me.upgrade() else {
                 return Err(HubError::Rejected("hub is shutting down".to_owned()));
@@ -93,7 +103,7 @@ impl Hub {
                     state: None,
                 })));
             }
-            return Ok(self.group_command_once(group_id, cmd).await);
+            return Ok(self.group_command_once(group_id, cmd, confirmed).await);
         }
         // Subscribed before publishing, so a fast echo cannot slip between the two.
         let mut events = self.subscribe();

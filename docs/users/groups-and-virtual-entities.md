@@ -32,7 +32,7 @@ A command sent to a group (from the web UI, `send_command`, a flow `command` nod
 
 - Offline members and members that are not of the group's kind are skipped.
 - The group's own controls offer only what **every** member supports: brightness and colour only if all lights have them, a position only if all covers do, the modes that all climates share. If a member drifted since, it is skipped for that command.
-- The hub waits up to two seconds for each targeted member to report. The command is accepted when they all did. A flow `command` node sends `turn_on`, `turn_off` and the other commands that name a state again, up to 3 times, while a member stays silent. With no reachable member it is rejected with `no reachable member`.
+- The hub waits up to two seconds for each targeted member to report. The command is accepted when they all did. For `turn_on`, `turn_off` and the other commands that name a state, a flow `command` node sends them again while a member stays silent, up to 3 sends in all. Only the silent members get the command again: a member that already reported is left alone. With no reachable member it is rejected with `no reachable member`.
 - The group's own state is not set by the command: it follows the members' echoes.
 
 ### How state combines
