@@ -64,7 +64,7 @@ fn PopupDialog(
     });
     on_cleanup(move || hook.detach());
 
-    let title_id = crate::components::confirm::next_prompt_id();
+    let title_id = crate::components::dom_id("popup-title");
     let class = match size {
         PopupSize::Sheet => "popup",
         PopupSize::Small => "popup popup--small",
