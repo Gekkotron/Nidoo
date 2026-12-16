@@ -64,6 +64,7 @@ fn PopupDialog(
     });
     on_cleanup(move || hook.detach());
 
+    let title_id = crate::components::confirm::next_prompt_id();
     let class = match size {
         PopupSize::Sheet => "popup",
         PopupSize::Small => "popup popup--small",
@@ -74,6 +75,7 @@ fn PopupDialog(
         <dialog
             class=class
             node_ref=dialog
+            aria-labelledby=title_id.clone()
             on:cancel=move |ev: web_sys::Event| {
                 ev.prevent_default();
                 close.run(());
@@ -88,7 +90,7 @@ fn PopupDialog(
             }
         >
             <div class="popup__bar">
-                <h2 class="popup__title">{move || title.get()}</h2>
+                <h2 class="popup__title" id=title_id.clone()>{move || title.get()}</h2>
                 <button
                     type="button"
                     class="popup__close"
