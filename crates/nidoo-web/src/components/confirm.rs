@@ -2,8 +2,6 @@
 //! rings (`ConfirmBar`), and the labelled delete question the sheets and menus ask
 //! (`ConfirmDialog`).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use leptos::prelude::*;
 
 /// The entity whose card is asking "are you sure?", if any. Kept above the cards: a card is
@@ -67,8 +65,7 @@ pub fn ConfirmBar(
 
 /// A fresh DOM id for a dialog's prompt, so `aria-labelledby` never points at a twin.
 pub fn next_prompt_id() -> String {
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    format!("confirm-prompt-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+    super::dom_id("confirm-prompt")
 }
 
 /// The inline destructive question: a `role="alertdialog"` named by its prompt, with a Cancel

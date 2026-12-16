@@ -24,3 +24,24 @@ pub mod sparkline;
 pub mod status_pill;
 pub mod system_chart;
 pub mod toast;
+
+/// A fresh DOM id that starts with `prefix` (`popup-title-3`), so `aria-labelledby` never
+/// points at a twin and the id still says what it names.
+pub fn dom_id(prefix: &str) -> String {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    format!("{prefix}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dom_id;
+
+    #[test]
+    fn dom_ids_keep_their_prefix_and_never_repeat() {
+        let a = dom_id("popup-title");
+        let b = dom_id("popup-title");
+        assert!(a.starts_with("popup-title-"), "{a}");
+        assert_ne!(a, b);
+    }
+}
