@@ -23,6 +23,8 @@ pub struct Limits {
     pub time: Duration,
     /// How many requests may run at once.
     pub concurrent: usize,
+    /// How many `/ws` streams may be open at once.
+    pub ws_clients: usize,
 }
 
 impl Default for Limits {
@@ -30,6 +32,7 @@ impl Default for Limits {
         Self {
             time: Duration::from_secs(30),
             concurrent: 64,
+            ws_clients: 64,
         }
     }
 }
@@ -152,6 +155,7 @@ mod tests {
         Limits {
             time: Duration::from_millis(time_ms),
             concurrent,
+            ..Limits::default()
         }
     }
 

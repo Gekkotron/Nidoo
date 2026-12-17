@@ -77,7 +77,12 @@ fn build(
         .route("/health", get(api::health))
         .nest("/api/v1", api::routes(limits))
         .route("/api/{*rest}", any(api::not_found))
-        .route("/ws", get(ws::upgrade))
+        .route(
+            "/ws",
+            get(ws::upgrade).layer(axum::Extension(Arc::new(tokio::sync::Semaphore::new(
+                limits.ws_clients,
+            )))),
+        )
         .nest_service("/mcp", mcp::mcp_service(Arc::clone(&hub)))
         .fallback(static_ui::index)
         .layer(CorsLayer::permissive())

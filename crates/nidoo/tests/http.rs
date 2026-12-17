@@ -724,6 +724,83 @@ async fn rename_keeps_group_fields() {
     );
 }
 
+/// Opens `/ws` with an `Origin` header; the handshake error's status when refused.
+async fn ws_with_origin(server: &Server, origin: &str) -> Result<Ws, StatusCode> {
+    use tokio_tungstenite::tungstenite::Error;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = format!("ws://{}/ws", server.addr)
+        .into_client_request()
+        .expect("request");
+    request
+        .headers_mut()
+        .insert("origin", origin.parse().expect("header"));
+    match tokio_tungstenite::connect_async(request).await {
+        Ok((stream, _)) => Ok(stream),
+        Err(Error::Http(response)) => {
+            Err(StatusCode::from_u16(response.status().as_u16()).unwrap())
+        }
+        Err(other) => panic!("unexpected error {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn ws_refuses_a_page_from_another_origin() {
+    let server = Server::start().await;
+    let refused = ws_with_origin(&server, "https://evil.example").await;
+    assert_eq!(refused.err(), Some(StatusCode::FORBIDDEN));
+
+    let same = format!("http://{}", server.addr);
+    let mut ws = ws_with_origin(&server, &same).await.expect("same origin");
+    assert_eq!(next_json(&mut ws).await["type"], "snapshot");
+}
+
+#[tokio::test]
+async fn ws_caps_open_streams() {
+    let limits = Limits {
+        ws_clients: 1,
+        ..Limits::default()
+    };
+    let server = Server::start_with_limits(config(), limits).await;
+    let mut first = server.ws().await;
+    assert_eq!(next_json(&mut first).await["type"], "snapshot");
+
+    let second = ws_with_origin(&server, &format!("http://{}", server.addr)).await;
+    assert_eq!(second.err(), Some(StatusCode::SERVICE_UNAVAILABLE));
+
+    // Closing frees the slot.
+    first.close(None).await.expect("close");
+    drop(first);
+    let mut again = None;
+    for _ in 0..50 {
+        match ws_with_origin(&server, &format!("http://{}", server.addr)).await {
+            Ok(ws) => {
+                again = Some(ws);
+                break;
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    }
+    assert!(again.is_some(), "the slot is freed after a close");
+}
+
+#[tokio::test]
+async fn ws_drops_an_oversized_frame() {
+    use futures_util::SinkExt;
+    let server = Server::start().await;
+    let mut ws = server.ws().await;
+    next_json(&mut ws).await;
+    let _ = ws.send(Message::Binary(vec![0u8; 256 * 1024].into())).await;
+    let end = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(Ok(frame)) = ws.next().await {
+            if matches!(frame, Message::Close(_)) {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(end.is_ok(), "the hub ends a stream that sends a huge frame");
+}
+
 #[tokio::test]
 async fn ws_sends_snapshot_then_events() {
     let server = Server::start().await;
@@ -3505,6 +3582,7 @@ async fn long_routes_skip_the_cap() {
     let limits = Limits {
         time: Duration::from_secs(30),
         concurrent: 0,
+        ..Limits::default()
     };
     let server = Server::start_with_limits(live_config(&fake), limits).await;
     let busy = "the hub is busy, try again";
