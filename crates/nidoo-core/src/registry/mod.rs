@@ -123,6 +123,9 @@ pub struct Registry {
     overrides: BTreeMap<String, UiOverride>,
     areas: AreasDocument,
     devices: Vec<Device>,
+    /// A `bridge/devices` list was received, so an empty [`Self::devices`] means Zigbee2MQTT
+    /// has no devices, not that its list has not arrived yet.
+    devices_received: bool,
     bridge: BridgeInfo,
     ignored: ignored::IgnoredSet,
     /// Subscribed topic → entities reading it, sorted.
@@ -157,6 +160,7 @@ impl Registry {
             overrides: BTreeMap::new(),
             areas: AreasDocument::default(),
             devices: Vec::new(),
+            devices_received: false,
             bridge: BridgeInfo::default(),
             ignored: ignored::IgnoredSet::default(),
             topic_index: BTreeMap::new(),
@@ -207,16 +211,17 @@ impl Registry {
             Inbound::Areas(payload) => self.apply_areas(&payload, &mut changes),
             Inbound::Ignored => {}
             Inbound::Z2mDevices(payload) => {
-                if let Ok(devices) = Device::parse_list(&payload)
-                    && devices != self.devices
-                {
-                    self.devices = devices;
-                    changes.push(Change::DevicesChanged);
-                    let before = self.subscriptions.clone();
-                    self.sync_exposed_actions(&mut changes);
-                    self.recompute(&mut changes);
-                    if self.subscriptions != before {
-                        changes.push(Change::SubscriptionsChanged);
+                if let Ok(devices) = Device::parse_list(&payload) {
+                    self.devices_received = true;
+                    if devices != self.devices {
+                        self.devices = devices;
+                        changes.push(Change::DevicesChanged);
+                        let before = self.subscriptions.clone();
+                        self.sync_exposed_actions(&mut changes);
+                        self.recompute(&mut changes);
+                        if self.subscriptions != before {
+                            changes.push(Change::SubscriptionsChanged);
+                        }
                     }
                 }
             }
@@ -304,6 +309,11 @@ impl Registry {
 
     pub fn state(&self, unique_id: &str) -> Option<&EntityState> {
         self.states.get(unique_id)
+    }
+
+    /// Whether a Zigbee2MQTT `bridge/devices` list was received since boot, even an empty one.
+    pub fn devices_received(&self) -> bool {
+        self.devices_received
     }
 
     pub fn devices(&self) -> impl Iterator<Item = &Device> {

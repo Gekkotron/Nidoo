@@ -30,6 +30,8 @@ pub struct Limits {
     pub concurrent: usize,
     /// How long a flow file may take to arrive at `POST /flow-files/import`.
     pub flow_file_time: Duration,
+    /// How many `/ws` streams may be open at once.
+    pub ws_clients: usize,
 }
 
 impl Default for Limits {
@@ -38,6 +40,7 @@ impl Default for Limits {
             time: Duration::from_secs(30),
             concurrent: 64,
             flow_file_time: Duration::from_secs(300),
+            ws_clients: 64,
         }
     }
 }
