@@ -9,8 +9,8 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 
 use nidoo_api::{
-    ConnectionStatus, FlowView, FlowWriteOutcome, RunStatus, RunView, StepView, TriggerInfo,
-    WsEvent,
+    ConnectionStatus, FlowBundle, FlowImportIssue, FlowImportReport, FlowView, FlowWriteOutcome,
+    RunStatus, RunView, StepView, TriggerInfo, WsEvent,
 };
 use nidoo_core::command::{Publish, map_command};
 use nidoo_core::flow::template::parse;
@@ -152,6 +152,63 @@ impl Hub {
             .collect();
         self.clear_fired(&flow.definition.id, &keep);
         Ok(FlowWriteOutcome { flow, warning })
+    }
+
+    /// The definitions of `ids` (all valid flows when `ids` is `None`), as a bundle file. An
+    /// unknown or invalid id is `UnknownFlow`.
+    pub fn export_flows(&self, ids: Option<&[String]>) -> Result<FlowBundle, HubError> {
+        let mut flows = self.flow_definitions();
+        if let Some(ids) = ids {
+            for id in ids {
+                if !flows.iter().any(|flow| &flow.id == id) {
+                    return Err(HubError::UnknownFlow(id.clone()));
+                }
+            }
+            flows.retain(|flow| ids.contains(&flow.id));
+        }
+        Ok(FlowBundle::new(flows))
+    }
+
+    /// Writes each flow of `items` like `set_flow` does, one by one: a flow the house refuses is
+    /// reported and the others still come in. An id that exists is skipped unless `overwrite`.
+    /// A broker link that is down aborts the whole import.
+    pub async fn import_flows(
+        &self,
+        items: Vec<serde_json::Value>,
+        overwrite: bool,
+    ) -> Result<FlowImportReport, HubError> {
+        let mut report = FlowImportReport::default();
+        for (index, item) in items.into_iter().enumerate() {
+            let label = item
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map_or_else(|| format!("#{}", index + 1), str::to_owned);
+            let flow = match Flow::decode(item.to_string().as_bytes()) {
+                Ok(flow) => flow,
+                Err(reason) => {
+                    report.failed.push(FlowImportIssue { id: label, reason });
+                    continue;
+                }
+            };
+            if !overwrite && self.flow_store().exists(&flow.id) {
+                report.skipped.push(FlowImportIssue {
+                    id: flow.id,
+                    reason: "a flow with this id already exists".to_owned(),
+                });
+                continue;
+            }
+            let id = flow.id.clone();
+            match self.set_flow(flow).await {
+                Ok(_) => report.imported.push(id),
+                Err(err @ HubError::Publish(_)) => return Err(err),
+                Err(err) => report.failed.push(FlowImportIssue {
+                    id,
+                    reason: err.to_string(),
+                }),
+            }
+        }
+        Ok(report)
     }
 
     /// Removes a flow, valid or not: publishes an empty retained payload and applies it. Its

@@ -3576,3 +3576,173 @@ async fn a_body_over_two_mib_is_413() {
     }
     panic!("the server never answered");
 }
+
+/// A second valid flow, to export and import beside `reference_flow`.
+fn second_flow() -> Value {
+    let mut flow = reference_flow();
+    flow["id"] = json!("porch");
+    flow["name"] = json!("Porch");
+    flow["enabled"] = json!(false);
+    flow
+}
+
+#[tokio::test]
+async fn export_flows_bundle_all_or_some() {
+    let server = Server::start_with_flows().await;
+    for flow in [reference_flow(), second_flow()] {
+        let id = flow["id"].as_str().unwrap().to_owned();
+        let res = server
+            .client
+            .put(server.url(&format!("/api/v1/flows/{id}")))
+            .json(&flow)
+            .send()
+            .await
+            .expect("PUT");
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    let all = server.get("/api/v1/flow-files/export").await;
+    assert_eq!(all.status(), StatusCode::OK);
+    let disposition = all.headers()["content-disposition"].to_str().unwrap();
+    assert!(disposition.contains("attachment"), "{disposition}");
+    assert!(disposition.contains("nidoo-flows.json"), "{disposition}");
+    let all: Value = all.json().await.expect("json");
+    assert_eq!(all["format"], "nidoo-flows");
+    assert_eq!(all["version"], 1);
+    let ids: Vec<&str> = all["flows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["living", "porch"]);
+    // The definition only: no runs, no engine state.
+    assert!(all["flows"][0].get("runs").is_none());
+    assert_eq!(all["flows"][1]["enabled"], false);
+
+    let one = server.get("/api/v1/flow-files/export?ids=porch").await;
+    assert_eq!(one.status(), StatusCode::OK);
+    let disposition = one.headers()["content-disposition"].to_str().unwrap();
+    assert!(disposition.contains("porch.json"), "{disposition}");
+    let one: Value = one.json().await.expect("json");
+    assert_eq!(one["flows"].as_array().map(Vec::len), Some(1));
+    assert_eq!(one["flows"][0]["id"], "porch");
+
+    let missing = server.get("/api/v1/flow-files/export?ids=porch,nope").await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn import_flows_round_trip_skip_overwrite_and_partial_failure() {
+    let server = Server::start_with_flows().await;
+    let import = |query: &'static str, body: Value| {
+        let url = server.url(&format!("/api/v1/flow-files/import{query}"));
+        let client = server.client.clone();
+        async move {
+            let res = client.post(url).json(&body).send().await.expect("POST");
+            let status = res.status();
+            (status, res.json::<Value>().await.expect("json"))
+        }
+    };
+
+    // A bundle, one flow of it bad: the other still comes in.
+    let mut bad = second_flow();
+    bad["id"] = json!("broken");
+    bad["nodes"][1]["params"]["entity"] = json!("no_such_entity");
+    let bundle = json!({"format": "nidoo-flows", "version": 1, "flows": [reference_flow(), bad]});
+    let (status, report) = import("", bundle.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(report["imported"], json!(["living"]));
+    assert_eq!(report["skipped"], json!([]));
+    assert_eq!(report["failed"][0]["id"], "broken");
+    assert!(
+        report["failed"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("no_such_entity")
+    );
+    assert_eq!(
+        server.get("/api/v1/flows/living").await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        server.get("/api/v1/flows/broken").await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // The same id again is skipped, not replaced, unless asked.
+    let mut renamed = reference_flow();
+    renamed["name"] = json!("Renamed");
+    let (_, report) = import(
+        "",
+        json!({"format": "nidoo-flows", "version": 1, "flows": [renamed.clone()]}),
+    )
+    .await;
+    assert_eq!(report["imported"], json!([]));
+    assert_eq!(report["skipped"][0]["id"], "living");
+    let one: Value = server
+        .get("/api/v1/flows/living")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(one["definition"]["name"], "Living LED on motion");
+
+    let (_, report) = import(
+        "?overwrite=true",
+        json!({"format": "nidoo-flows", "version": 1, "flows": [renamed]}),
+    )
+    .await;
+    assert_eq!(report["imported"], json!(["living"]));
+    let one: Value = server
+        .get("/api/v1/flows/living")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(one["definition"]["name"], "Renamed");
+
+    // A bare flow and an array are accepted too; a disabled flow stays disabled.
+    let (_, report) = import("", second_flow()).await;
+    assert_eq!(report["imported"], json!(["porch"]));
+    let porch: Value = server
+        .get("/api/v1/flows/porch")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(porch["definition"]["enabled"], false);
+    let mut third = second_flow();
+    third["id"] = json!("third");
+    let (_, report) = import("", json!([third])).await;
+    assert_eq!(report["imported"], json!(["third"]));
+}
+
+#[tokio::test]
+async fn import_flows_refuses_a_file_that_is_not_flows() {
+    let server = Server::start_with_flows().await;
+    for body in [
+        json!({"format": "something-else", "version": 1, "flows": []}),
+        json!({"format": "nidoo-flows", "version": 99, "flows": []}),
+        json!("flows"),
+        json!({"hello": "world"}),
+    ] {
+        let res = server
+            .client
+            .post(server.url("/api/v1/flow-files/import"))
+            .json(&body)
+            .send()
+            .await
+            .expect("POST");
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    server.hub.set_connection(ConnectionStatus::Connecting);
+    let res = server
+        .client
+        .post(server.url("/api/v1/flow-files/import"))
+        .json(&json!({"format": "nidoo-flows", "version": 1, "flows": [reference_flow()]}))
+        .send()
+        .await
+        .expect("POST");
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

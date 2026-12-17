@@ -216,6 +216,13 @@ pub async fn delete_flow(id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Sends a parsed flow file to the hub, which writes each flow it holds; an existing id is
+/// skipped. The reply says, flow by flow, what came in.
+pub async fn import_flows(file: &Value) -> Result<nidoo_api::FlowImportReport, ApiError> {
+    let response = check(Request::post("/api/v1/flow-files/import").json(file), None).await?;
+    read_json(response).await
+}
+
 /// The `[flows]` settings: the house point, the time zone and whether the Paris fallback is on.
 pub async fn get_flows_config() -> Result<FlowsConfigView, ApiError> {
     let response = check(Request::get("/api/v1/config/flows").build(), None).await?;

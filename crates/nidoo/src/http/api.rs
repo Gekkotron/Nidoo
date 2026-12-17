@@ -50,9 +50,9 @@ use entities::{
     set_areas, set_override, snapshot,
 };
 use flows::{
-    delete_flow, edit_flow_labels, flow_labels, flows, flows_config, get_flow, put_flow, run_flow,
-    schedule_preview, set_flow_area, set_flow_enabled, set_flow_labels, set_wake_up_time,
-    switch_flow_label,
+    delete_flow, edit_flow_labels, export_flows, flow_labels, flows, flows_config, get_flow,
+    import_flows, put_flow, run_flow, schedule_preview, set_flow_area, set_flow_enabled,
+    set_flow_labels, set_wake_up_time, switch_flow_label,
 };
 use groups::{delete_group, list_groups, put_group};
 use history::{
@@ -119,6 +119,8 @@ fn short_routes() -> Router<Arc<Hub>> {
         .route("/flow-labels", get(flow_labels).post(edit_flow_labels))
         .route("/flow-labels/{id}/switch", post(switch_flow_label))
         .route("/flows/{id}/run", post(run_flow))
+        .route("/flow-files/export", get(export_flows))
+        .route("/flow-files/import", post(import_flows))
         .route("/groups", get(list_groups))
         .route("/groups/{id}", put(put_group).delete(delete_group))
         .route("/network", get(list_network_watches))

@@ -391,6 +391,14 @@ A flow can sit in a room. The room only decides where the Flows page lists the f
 - A flow whose room was deleted keeps that room, and it never blocks a save.
 - Invalid flows keep their real name and room in the list.
 
+## Flows as files
+
+**Export** on the Flows page downloads every valid flow as one JSON file, `nidoo-flows.json`. It holds the definitions only: no run history and no live state, so the file stays small and diffs cleanly. Keep it in git beside your other configuration, and `git diff` shows what changed in a flow.
+
+**Import** reads such a file back. Each flow is checked like a flow you save by hand: an unknown device, room or label refuses that flow, and the others still come in. A flow whose id already exists is left alone, so an import never replaces your flows by accident. A toast says how many came in, how many were skipped and which were refused. A flow keeps the on or off state it had in the file.
+
+To export one flow, or to replace flows that exist, use the [HTTP API](../reference/http-api.md#flows): `GET /api/v1/flow-files/export?ids=living` and `POST /api/v1/flow-files/import?overwrite=true`. The file is the same on both sides, so a flow exported from one hub can be imported on another one that has the same devices.
+
 ## The canvas and editor
 
 ### Viewing a flow
