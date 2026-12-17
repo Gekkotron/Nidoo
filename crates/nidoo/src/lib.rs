@@ -13,6 +13,7 @@ pub mod config;
 pub mod dashboards;
 pub mod flows;
 pub mod groups;
+pub mod health_watch;
 pub mod history;
 pub mod home;
 pub mod homeassistant;

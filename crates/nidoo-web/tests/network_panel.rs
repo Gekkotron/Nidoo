@@ -61,6 +61,7 @@ fn z2m_device(id: &str) -> DeviceView {
         availability: Availability::Online,
         battery: None,
         linkquality: None,
+        last_seen: None,
         update: None,
     }
 }

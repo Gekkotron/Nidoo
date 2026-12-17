@@ -1048,3 +1048,27 @@ async fn manager_forms_survive_a_run_event() {
         "the select shows the choice that Save sends"
     );
 }
+
+#[wasm_bindgen_test]
+async fn header_offers_export_and_import() {
+    let host = host();
+    let _mounted = mount(&host, vec![]);
+    tick().await;
+    let export = host
+        .query_selector("a.flows-export")
+        .unwrap()
+        .expect("export link");
+    assert_eq!(
+        export.get_attribute("href").as_deref(),
+        Some("/api/v1/flow-files/export")
+    );
+    assert_eq!(
+        export.get_attribute("download").as_deref(),
+        Some("nidoo-flows.json")
+    );
+    assert!(export.text_content().unwrap().contains("Export"));
+    let input = host
+        .query_selector("label.flows-import input[type=file]")
+        .unwrap();
+    assert!(input.is_some(), "{}", host.inner_html());
+}

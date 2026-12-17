@@ -11,7 +11,7 @@ mod sun;
 mod wake_up_timer;
 
 pub use schedule::house_zone;
-pub use store::{FlowStore, StoreApplied};
+pub use store::{FlowStore, MAX_FLOWS, MAX_PAYLOAD_BYTES, StoreApplied};
 
 /// What the hub asks of the flow engine.
 #[derive(Clone, Debug, PartialEq, Eq)]

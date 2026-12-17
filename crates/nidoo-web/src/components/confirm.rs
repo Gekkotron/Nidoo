@@ -1,5 +1,6 @@
 //! The inline "are you sure?" that replaces a card's controls before a door opens or a siren
-//! rings.
+//! rings (`ConfirmBar`), and the labelled delete question the sheets and menus ask
+//! (`ConfirmDialog`).
 
 use leptos::prelude::*;
 
@@ -62,9 +63,83 @@ pub fn ConfirmBar(
     }
 }
 
+/// A fresh DOM id for a dialog's prompt, so `aria-labelledby` never points at a twin.
+pub fn next_prompt_id() -> String {
+    super::dom_id("confirm-prompt")
+}
+
+/// The inline destructive question: a `role="alertdialog"` named by its prompt, with a Cancel
+/// and a danger button. It is not modal (it sits in the page, beside what it would remove), so
+/// it carries no `aria-modal`. `class` is the layout hook for the host (a sheet panel, a menu).
+#[component]
+pub fn ConfirmDialog(
+    /// Extra classes on the dialog, for the host's layout.
+    #[prop(into)]
+    class: String,
+    /// Classes on the row holding Cancel and the confirm button.
+    #[prop(into)]
+    actions_class: String,
+    /// The bold question, e.g. `Delete "Porch"?`; it names the dialog.
+    #[prop(into)]
+    prompt: Signal<String>,
+    /// Cancel's label.
+    #[prop(into)]
+    cancel: Signal<String>,
+    /// The confirming button's label.
+    #[prop(into)]
+    confirm: Signal<String>,
+    on_confirm: Callback<()>,
+    on_cancel: Callback<()>,
+    /// Class of the paragraph holding the prompt and the note.
+    #[prop(into, optional)]
+    prompt_class: String,
+    /// Disables the confirm button while its action runs.
+    #[prop(into, optional)]
+    busy: Signal<bool>,
+    /// Takes focus when the host wants it on Cancel (a menu that opens on the question).
+    #[prop(optional)]
+    cancel_ref: Option<NodeRef<leptos::html::Button>>,
+    /// What follows the prompt: the consequence, in a sentence.
+    #[prop(optional)]
+    children: Option<Children>,
+) -> impl IntoView {
+    let prompt_id = next_prompt_id();
+    view! {
+        <div class=class role="alertdialog" aria-labelledby=prompt_id.clone()>
+            <p class=prompt_class>
+                <strong id=prompt_id.clone()>{move || prompt.get()}</strong>
+                {children.map(|c| view! { " " {c()} })}
+            </p>
+            <div class=actions_class>
+                <button
+                    type="button"
+                    class="btn btn--ghost"
+                    node_ref=cancel_ref.unwrap_or_default()
+                    on:click=move |_| on_cancel.run(())
+                >
+                    {move || cancel.get()}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn--danger"
+                    disabled=move || busy.get()
+                    on:click=move |_| on_confirm.run(())
+                >
+                    {move || confirm.get()}
+                </button>
+            </div>
+        </div>
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Confirming;
+    use super::{Confirming, next_prompt_id};
+
+    #[test]
+    fn prompt_ids_are_unique() {
+        assert_ne!(next_prompt_id(), next_prompt_id());
+    }
 
     #[test]
     fn question_outlives_a_card_rebuild() {

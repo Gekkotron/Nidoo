@@ -227,6 +227,132 @@ async fn delete_flow_publishes_empty_retained() {
 }
 
 #[tokio::test]
+async fn a_flow_refused_by_a_full_store_is_cleared_from_the_broker() {
+    let (hub, mut publisher) = hub();
+    for n in 0..nidoo::flows::MAX_FLOWS {
+        hub.ingest(&format!("nidoo/automation/f{n}"), b"{");
+    }
+    assert!(
+        publisher.try_recv().is_err(),
+        "filling the store publishes nothing"
+    );
+
+    // A new id beyond the cap is never stored, so its retained payload is cleared: a restart
+    // then loads the same flows, and nothing stays on the broker that the hub cannot delete.
+    hub.ingest("nidoo/automation/one-too-many", b"{");
+    let publish = publisher.try_recv().expect("a publish");
+    assert_eq!(publish.topic, "nidoo/automation/one-too-many");
+    assert!(publish.payload.is_empty());
+    assert!(publish.retain);
+    assert!(hub.flow("one-too-many").is_none());
+    assert_eq!(hub.flows().len(), nidoo::flows::MAX_FLOWS);
+
+    // The broker's echo of the clear changes nothing, and a known id still updates.
+    hub.ingest("nidoo/automation/one-too-many", b"");
+    hub.ingest("nidoo/automation/f0", b"[]");
+    assert!(publisher.try_recv().is_err());
+    assert_eq!(hub.flows().len(), nidoo::flows::MAX_FLOWS);
+}
+
+/// The topics of every publish waiting on `publisher`, in order.
+fn drain_topics(publisher: &mut mpsc::Receiver<Publish>) -> Vec<(String, bool)> {
+    std::iter::from_fn(|| publisher.try_recv().ok())
+        .map(|p| (p.topic, p.payload.is_empty() && p.retain))
+        .collect()
+}
+
+/// Fills the flow store to `MAX_FLOWS` with invalid flows `f0`, `f1`…
+fn fill_flow_store(hub: &Hub) {
+    for n in 0..nidoo::flows::MAX_FLOWS {
+        hub.ingest(&format!("nidoo/automation/f{n}"), b"{");
+    }
+}
+
+/// Frees a slot, stores `id` again and deletes it: the publishes of the delete name every
+/// catch-up marker the hub still holds for `id`.
+async fn markers_left_for(
+    hub: &Hub,
+    publisher: &mut mpsc::Receiver<Publish>,
+    id: &str,
+) -> Vec<String> {
+    hub.ingest("nidoo/automation/f0", b"");
+    hub.ingest(&format!("nidoo/automation/{id}"), b"{");
+    drain_topics(publisher);
+    hub.delete_flow(id).await.expect("the flow is stored");
+    drain_topics(publisher)
+        .into_iter()
+        .map(|(topic, _)| topic)
+        .filter(|topic| topic.contains("/fired/"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_flow_refused_by_a_full_store_loses_the_markers_seen_before() {
+    let (hub, mut publisher) = hub();
+    // A restart: the marker of an earlier boot arrives before its flow, which is the 501st.
+    hub.ingest(
+        "nidoo/automation/one-too-many/fired/t",
+        br#"{"due":1700000000}"#,
+    );
+    fill_flow_store(&hub);
+    hub.ingest("nidoo/automation/one-too-many", b"{");
+
+    let cleared = drain_topics(&mut publisher);
+    assert!(
+        cleared.contains(&("nidoo/automation/one-too-many/fired/t".to_owned(), true)),
+        "the marker is cleared with the flow: {cleared:?}"
+    );
+    assert!(
+        markers_left_for(&hub, &mut publisher, "one-too-many")
+            .await
+            .is_empty(),
+        "a flow created later under the same id inherits no marker"
+    );
+}
+
+#[tokio::test]
+async fn a_marker_of_a_flow_the_full_store_refused_is_cleared_when_it_arrives() {
+    let (hub, mut publisher) = hub();
+    fill_flow_store(&hub);
+    hub.ingest("nidoo/automation/one-too-many", b"{");
+    drain_topics(&mut publisher);
+
+    // The marker arrives after the refusal: the flow cannot be stored, so neither is it.
+    hub.ingest(
+        "nidoo/automation/one-too-many/fired/t",
+        br#"{"due":1700000000}"#,
+    );
+    assert_eq!(
+        drain_topics(&mut publisher),
+        vec![("nidoo/automation/one-too-many/fired/t".to_owned(), true)]
+    );
+    // The broker's echo of the clear changes nothing.
+    hub.ingest("nidoo/automation/one-too-many/fired/t", b"");
+    assert!(publisher.try_recv().is_err());
+    assert!(
+        markers_left_for(&hub, &mut publisher, "one-too-many")
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_marker_of_a_stored_flow_is_kept_when_the_store_is_full() {
+    let (hub, mut publisher) = hub();
+    fill_flow_store(&hub);
+    hub.ingest("nidoo/automation/f1/fired/t", br#"{"due":1700000000}"#);
+    assert!(
+        publisher.try_recv().is_err(),
+        "a stored flow's marker is kept"
+    );
+    hub.delete_flow("f1").await.expect("f1 is stored");
+    assert!(
+        drain_topics(&mut publisher).contains(&("nidoo/automation/f1/fired/t".to_owned(), true)),
+        "the delete clears the marker it kept"
+    );
+}
+
+#[tokio::test]
 async fn set_flow_enabled_round_trips() {
     let (hub, mut publisher) = hub_with_entities();
     hub.set_flow(reference_flow()).await.expect("set_flow");

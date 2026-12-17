@@ -251,6 +251,8 @@ async fn run() -> anyhow::Result<ExitCode> {
             let homeassistant = hub.start_homeassistant();
             let outage_watch = hub.start_outage_watch();
             let system = hub.start_system();
+            // Not core: a push when devices need attention, off with the system switch.
+            hub.start_health_watch();
             let supervisor = hub.start_supervisor();
             // Not core: one-shot migrations.
             tokio::spawn(nidoo::groups::migrate::spawn(Arc::clone(&hub)));

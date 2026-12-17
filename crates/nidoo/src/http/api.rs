@@ -12,7 +12,7 @@ use axum::routing::{delete, get, patch, post, put};
 use nidoo_api::{ApiError, ConnectionStatus};
 use serde::Serialize;
 
-use super::limits::{BODY_LIMIT, Limits, guard};
+use super::limits::{BODY_LIMIT, FLOW_FILE_LIMIT, Limits, guard};
 use crate::history::HistoryError;
 use crate::hub::{Hub, HubError};
 
@@ -46,13 +46,13 @@ use dashboards::{
 use energy::energy_cost_report;
 use entities::{
     alert_action, alerts, clear_override, command, create_area, delete_area, delete_virtual,
-    entity_picture, ignored, push_status, put_virtual, rename_area, reorder_areas, set_areas,
-    set_override, snapshot,
+    device_health, entity_picture, ignored, push_status, put_virtual, rename_area, reorder_areas,
+    set_areas, set_override, snapshot,
 };
 use flows::{
-    delete_flow, edit_flow_labels, flow_labels, flows, flows_config, get_flow, put_flow, run_flow,
-    schedule_preview, set_flow_area, set_flow_enabled, set_flow_labels, set_wake_up_time,
-    switch_flow_label,
+    delete_flow, edit_flow_labels, export_flows, flow_labels, flows, flows_config, get_flow,
+    import_flows, put_flow, run_flow, schedule_preview, set_flow_area, set_flow_enabled,
+    set_flow_labels, set_wake_up_time, switch_flow_label,
 };
 use groups::{delete_group, list_groups, put_group};
 use history::{
@@ -78,6 +78,12 @@ pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
         .route("/cameras/{id}/stream", get(camera_stream))
         // Spawned and bounded by `RunLock`; sequential device confirmations can pass 30 s.
         .route("/ambiances/{id}/apply", post(apply_ambiance))
+        // A flow file can weigh what a full store exports, and writing hundreds of flows can
+        // pass 30 s: cut halfway, the import would leave its report behind.
+        .route(
+            "/flow-files/import",
+            post(import_flows).layer(DefaultBodyLimit::max(FLOW_FILE_LIMIT)),
+        )
         .merge(super::tts::long_routes())
         .merge(super::backup::long_routes());
     guard(short_routes(), limits)
@@ -88,6 +94,7 @@ pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
 fn short_routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/snapshot", get(snapshot))
+        .route("/devices/health", get(device_health))
         .route("/entities/{id}/command", post(command))
         .route(
             "/entities/{id}/override",
@@ -118,6 +125,7 @@ fn short_routes() -> Router<Arc<Hub>> {
         .route("/flow-labels", get(flow_labels).post(edit_flow_labels))
         .route("/flow-labels/{id}/switch", post(switch_flow_label))
         .route("/flows/{id}/run", post(run_flow))
+        .route("/flow-files/export", get(export_flows))
         .route("/groups", get(list_groups))
         .route("/groups/{id}", put(put_group).delete(delete_group))
         .route("/network", get(list_network_watches))

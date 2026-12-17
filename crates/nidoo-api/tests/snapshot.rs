@@ -101,6 +101,8 @@ fn snapshot_of_recorded_house_serializes() {
         .expect("thermometer");
     assert!(thermometer.battery.is_some());
     assert!(thermometer.linkquality.is_some());
+    // Fed at `AT`: a device that sent a state is last seen then.
+    assert_eq!(thermometer.last_seen, Some(AT));
 }
 
 /// Each area counts its entities and, apart, the primary ones (what the UI shows by

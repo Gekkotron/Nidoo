@@ -151,6 +151,14 @@ fn Row(#[prop(into)] label: Signal<String>, #[prop(into)] value: Signal<String>)
     }
 }
 
+/// The "last seen" cell: how long ago the device's newest message was, or a dash.
+fn device_last_seen(lang: crate::i18n::Lang, seen: Option<u64>, now: u64) -> String {
+    seen.map_or_else(
+        || "—".to_owned(),
+        |at| crate::i18n::format::ago(lang, now.saturating_sub(at)),
+    )
+}
+
 fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
     let device_id = entity.device_id.as_deref()?;
     let device: DeviceView = house
@@ -167,6 +175,18 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
     let lang = use_lang();
     let t = use_device_text();
     let availability = device.availability;
+    // The newest message of any member entity, read live from `house.entities` (kept fresh by
+    // `StateChanged`). The snapshot's `device.last_seen` is only replaced when the device list
+    // itself changes, so on a page left open it would drift into a false "silent" look.
+    let member_ids = device.entity_ids.clone();
+    let device_last_seen_at = move || {
+        house.entities.with(|m| {
+            member_ids
+                .iter()
+                .filter_map(|id| m.get(id).and_then(|e| e.state.last_update))
+                .max()
+        })
+    };
     let dash = || "—".to_owned();
     Some(
         view! {
@@ -187,6 +207,12 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
                     <Row
                         label=text_signal(DeviceText::LinkQuality)
                         value=device.linkquality.map_or_else(dash, |q| q.to_string())
+                    />
+                    <Row
+                        label=text_signal(DeviceText::LastSeen)
+                        value=Signal::derive(move || {
+                            device_last_seen(lang(), device_last_seen_at(), js_sys::Date::now() as u64 / 1000)
+                        })
                     />
                 </dl>
                 {(!siblings.is_empty())

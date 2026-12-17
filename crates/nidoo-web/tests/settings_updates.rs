@@ -32,6 +32,7 @@ fn device(name: &str, update: Option<UpdateView>) -> DeviceView {
         availability: Availability::Online,
         battery: None,
         linkquality: None,
+        last_seen: None,
         update,
     }
 }

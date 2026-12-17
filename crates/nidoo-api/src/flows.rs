@@ -27,6 +27,50 @@ pub struct FlowWriteOutcome {
     pub warning: Option<String>,
 }
 
+/// The `format` a flow bundle file carries.
+pub const FLOW_BUNDLE_FORMAT: &str = "nidoo-flows";
+/// The `version` of the bundle layout this hub writes and reads.
+pub const FLOW_BUNDLE_VERSION: u32 = 1;
+
+/// Flows as a file: what `GET /flows/export` returns and `POST /flows/import` takes. Only the
+/// definitions, never runs or engine state, so the file diffs cleanly in git.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FlowBundle {
+    pub format: String,
+    pub version: u32,
+    pub flows: Vec<Flow>,
+}
+
+impl FlowBundle {
+    /// A bundle of the current format holding `flows`.
+    pub fn new(flows: Vec<Flow>) -> Self {
+        Self {
+            format: FLOW_BUNDLE_FORMAT.to_owned(),
+            version: FLOW_BUNDLE_VERSION,
+            flows,
+        }
+    }
+}
+
+/// One flow an import did not bring in, and why.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FlowImportIssue {
+    /// The flow's id, or its position (`#2`) when the file gave none.
+    pub id: String,
+    pub reason: String,
+}
+
+/// What an import did, flow by flow.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FlowImportReport {
+    /// The ids written.
+    pub imported: Vec<String>,
+    /// Flows left alone because the id already exists and `overwrite` was not set.
+    pub skipped: Vec<FlowImportIssue>,
+    /// Flows the house refused (they do not validate, or name something it lacks).
+    pub failed: Vec<FlowImportIssue>,
+}
+
 /// The `[flows]` settings the UI needs: the house point as configured, the time zone and
 /// whether sun flows run against the Paris fallback.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

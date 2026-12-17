@@ -41,6 +41,7 @@ pub(crate) const EXPECTED_TOOLS: &[&str] = &[
     "list_areas",
     "set_areas",
     "list_devices",
+    "device_health",
     "list_entities",
     "get_entity",
     "set_override",
@@ -701,6 +702,14 @@ async fn send_command_search_areas_and_the_small_tools() {
         &call(&client, "list_devices", json!({"query": "zbmini"})).await,
     );
     assert!(devices["devices"].is_array());
+
+    let health = json_of(
+        "device_health",
+        &call(&client, "device_health", json!({"battery_pct": 50})).await,
+    );
+    assert!(health["devices"].is_array());
+    assert_eq!(health["thresholds"]["battery_pct"], 50);
+    assert_eq!(health["thresholds"]["silent_days"], 3);
 
     let bridge = json_of(
         "bridge_info",
