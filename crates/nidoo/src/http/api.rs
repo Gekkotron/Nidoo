@@ -12,7 +12,7 @@ use axum::routing::{delete, get, patch, post, put};
 use nidoo_api::{ApiError, ConnectionStatus};
 use serde::Serialize;
 
-use super::limits::{BODY_LIMIT, Limits, guard};
+use super::limits::{BODY_LIMIT, FLOW_FILE_LIMIT, Limits, guard};
 use crate::history::HistoryError;
 use crate::hub::{Hub, HubError};
 
@@ -78,6 +78,12 @@ pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
         .route("/cameras/{id}/stream", get(camera_stream))
         // Spawned and bounded by `RunLock`; sequential device confirmations can pass 30 s.
         .route("/ambiances/{id}/apply", post(apply_ambiance))
+        // A flow file can weigh what a full store exports, and writing hundreds of flows can
+        // pass 30 s: cut halfway, the import would leave its report behind.
+        .route(
+            "/flow-files/import",
+            post(import_flows).layer(DefaultBodyLimit::max(FLOW_FILE_LIMIT)),
+        )
         .merge(super::tts::long_routes())
         .merge(super::backup::long_routes());
     guard(short_routes(), limits)
@@ -120,7 +126,6 @@ fn short_routes() -> Router<Arc<Hub>> {
         .route("/flow-labels/{id}/switch", post(switch_flow_label))
         .route("/flows/{id}/run", post(run_flow))
         .route("/flow-files/export", get(export_flows))
-        .route("/flow-files/import", post(import_flows))
         .route("/groups", get(list_groups))
         .route("/groups/{id}", put(put_group).delete(delete_group))
         .route("/network", get(list_network_watches))

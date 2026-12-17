@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use nidoo_api::{CommandResponse, ConnectionStatus, WsEvent, mask_secret};
 use nidoo_core::command::{Publish, echo_confirms, map_command};
 use nidoo_core::model::{Availability, Command, Kind};
 use nidoo_core::types::command::expects_echo;
 use tokio::sync::{broadcast, mpsc};
+use tokio::time::Instant;
 
 use crate::alarm::ALARM_ENTITY_ID;
 
@@ -216,6 +218,19 @@ impl Hub {
                 HubError::Publish("the MQTT task is gone".to_owned())
             }
         })
+    }
+
+    /// Waits (up to 5 s) while the publish queue is over half full, so a burst of writes
+    /// leaves room for commands and gives the MQTT task time to drain it. With the broker away
+    /// it does not wait: the publish that follows fails at once.
+    pub(crate) async fn wait_for_publish_room(&self) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.publisher.capacity() < self.publisher.max_capacity() / 2
+            && Instant::now() < deadline
+            && matches!(*self.connection.borrow(), ConnectionStatus::Online)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     pub(crate) fn broadcast(&self, event: WsEvent) {

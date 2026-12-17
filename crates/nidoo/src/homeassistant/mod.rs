@@ -180,13 +180,7 @@ impl Hub {
     /// of hundreds of retained messages never crowds out a command. With the broker away it
     /// does not wait: the publish fails at once.
     pub(crate) async fn publish_paced(&self, publish: Publish) -> Result<(), HubError> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while self.publisher.capacity() < self.publisher.max_capacity() / 2
-            && Instant::now() < deadline
-            && matches!(*self.connection().borrow(), ConnectionStatus::Online)
-        {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        self.wait_for_publish_room().await;
         self.publish(publish)
     }
 }

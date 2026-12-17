@@ -3630,6 +3630,49 @@ async fn export_flows_bundle_all_or_some() {
 
     let missing = server.get("/api/v1/flow-files/export?ids=porch,nope").await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    // An empty `ids` picks nothing in particular: every valid flow, like no `ids` at all.
+    for query in ["?ids=", "?ids=,"] {
+        let empty = server
+            .get(&format!("/api/v1/flow-files/export{query}"))
+            .await;
+        assert_eq!(empty.status(), StatusCode::OK, "{query}");
+        let disposition = empty.headers()["content-disposition"].to_str().unwrap();
+        assert!(disposition.contains("nidoo-flows.json"), "{disposition}");
+        let empty: Value = empty.json().await.expect("json");
+        assert_eq!(empty["flows"].as_array().map(Vec::len), Some(2), "{query}");
+    }
+}
+
+/// A flow file bigger than the API's 2 MiB body cap still imports: the import route takes
+/// whatever an export can produce.
+#[tokio::test]
+async fn import_flows_takes_a_file_over_two_mib() {
+    let server = Server::start_with_flows().await;
+    let flows: Vec<Value> = (0..9)
+        .map(|n| {
+            let mut flow = reference_flow();
+            flow["id"] = json!(format!("big{n}"));
+            flow["description"] = json!("a".repeat(250 * 1024));
+            flow
+        })
+        .collect();
+    let bundle = json!({"format": "nidoo-flows", "version": 1, "flows": flows});
+    assert!(bundle.to_string().len() > 2 * 1024 * 1024);
+    let res = server
+        .client
+        .post(server.url("/api/v1/flow-files/import"))
+        .json(&bundle)
+        .send()
+        .await
+        .expect("POST");
+    assert_eq!(res.status(), StatusCode::OK);
+    let report: Value = res.json().await.expect("json");
+    assert_eq!(
+        report["imported"].as_array().map(Vec::len),
+        Some(9),
+        "{report}"
+    );
 }
 
 #[tokio::test]

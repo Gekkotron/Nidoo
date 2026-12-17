@@ -221,19 +221,23 @@ pub(super) async fn schedule_preview(
     Ok(Json(preview))
 }
 
-/// The flows as a downloadable bundle file: `?ids=a,b` picks some, none means every valid flow.
+/// The flows as a downloadable bundle file: `?ids=a,b` picks some, none (or an empty list)
+/// means every valid flow.
 /// `404` for an id that is not a valid flow.
 pub(super) async fn export_flows(
     State(hub): HubState,
     RawQuery(q): RawQuery,
 ) -> Result<Response, HttpError> {
     let params = parse_query(q.as_deref());
-    let ids: Option<Vec<String>> = get_one(&params, "ids").map(|list| {
-        list.split(',')
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned)
-            .collect()
-    });
+    // An empty list (`?ids=`) names no flow, so it means every valid flow, like no `ids`.
+    let ids: Option<Vec<String>> = get_one(&params, "ids")
+        .map(|list| {
+            list.split(',')
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .filter(|ids| !ids.is_empty());
     let bundle = hub.export_flows(ids.as_deref())?;
     // Ids are `[a-z0-9_-]`, so they are safe in a header.
     let name = match bundle.flows.as_slice() {
@@ -283,7 +287,8 @@ fn bundle_items(value: serde_json::Value) -> Result<Vec<serde_json::Value>, Http
 /// Writes the flows of a bundle file (or a bare flow, or a list). `?overwrite=true` replaces a
 /// flow whose id exists; without it that flow is skipped. Each flow is checked like a `PUT`, and
 /// one the house refuses is reported without stopping the others. `422` for a body that is not
-/// flows, `503` while the broker link is down.
+/// flows, `503` when the broker link is down before any flow was written; a link lost later
+/// reports the flows not written as failed.
 pub(super) async fn import_flows(
     State(hub): HubState,
     RawQuery(q): RawQuery,
