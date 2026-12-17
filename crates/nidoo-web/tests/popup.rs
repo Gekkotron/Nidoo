@@ -146,3 +146,19 @@ async fn closing_a_nested_overlay_keeps_the_popup_open() {
     assert!(outer.get_untracked(), "the outer popup stays open");
     assert_eq!(host.query_selector_all("dialog").unwrap().length(), 1);
 }
+
+#[wasm_bindgen_test]
+async fn the_popup_is_named_by_its_own_title_id() {
+    let open = RwSignal::new(true);
+    let host = mount(open, PopupSize::Sheet).await;
+    let d = dialog(&host).expect("an open popup");
+    let id = d
+        .get_attribute("aria-labelledby")
+        .expect("a labelled popup");
+    assert!(id.starts_with("popup-title-"), "{id}");
+    let title = host
+        .query_selector(".popup__title")
+        .unwrap()
+        .expect("a title");
+    assert_eq!(title.id(), id);
+}

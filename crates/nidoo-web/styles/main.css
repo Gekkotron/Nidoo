@@ -2801,6 +2801,10 @@ p.override__hint {
   opacity: 0.7;
 }
 
+.devices__more {
+  align-self: center;
+}
+
 .device-list,
 .ignored-list {
   display: flex;

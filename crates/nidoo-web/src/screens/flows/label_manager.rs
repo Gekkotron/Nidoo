@@ -9,6 +9,7 @@ use nidoo_api::LabelEdit;
 use nidoo_core::flow::{FlowChoice, FlowLabel, LabelColor};
 
 use crate::api::flow_labels::edit_flow_labels;
+use crate::components::confirm::ConfirmDialog;
 use crate::components::popup::Popup;
 use crate::components::toast::Toasts;
 use crate::flow_list::{label_color_name, label_flow_counts, label_users};
@@ -262,26 +263,23 @@ fn label_form(ctx: Ctx, lang: Lang, label: &FlowLabel, choices: &[FlowChoice]) -
 /// The inline "Delete …?" with Cancel and Delete; `note` explains what follows.
 fn confirm(ctx: Ctx, lang: Lang, name: &str, note: Option<String>, edit: LabelEdit) -> AnyView {
     let edit = StoredValue::new(edit);
+    let prompt = delete_flow_prompt(lang, name);
+    let busy = ctx.busy;
+    let run = ctx.run;
     view! {
-        <div class="label-manager__confirm" role="alertdialog">
-            <p class="label-manager__prompt">
-                <strong>{delete_flow_prompt(lang, name)}</strong>
-                {note.map(|n| view! { " " {n} })}
-            </p>
-            <div class="label-manager__form-actions">
-                <button type="button" class="btn btn--ghost" on:click=move |_| ctx.form.set(Form::None)>
-                    {flow_text(lang, FlowText::Cancel)}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn--danger"
-                    disabled=move || ctx.busy.get()
-                    on:click=move |_| ctx.run.run(vec![edit.get_value()])
-                >
-                    {text(lang, Key::Delete)}
-                </button>
-            </div>
-        </div>
+        <ConfirmDialog
+            class="label-manager__confirm"
+            prompt_class="label-manager__prompt"
+            actions_class="label-manager__form-actions"
+            prompt=prompt
+            cancel=flow_text(lang, FlowText::Cancel)
+            confirm=text(lang, Key::Delete)
+            busy=busy
+            on_confirm=Callback::new(move |()| run.run(vec![edit.get_value()]))
+            on_cancel=Callback::new(move |()| ctx.form.set(Form::None))
+        >
+            {note}
+        </ConfirmDialog>
     }
     .into_any()
 }

@@ -82,6 +82,7 @@ pub enum DeviceText {
     IeeeAddress,
     Availability,
     LinkQuality,
+    LastSeen,
     OtherEntities,
     Attributes,
     LastUpdate,
@@ -206,6 +207,7 @@ impl DeviceText {
         DeviceText::IeeeAddress,
         DeviceText::Availability,
         DeviceText::LinkQuality,
+        DeviceText::LastSeen,
         DeviceText::OtherEntities,
         DeviceText::Attributes,
         DeviceText::LastUpdate,
@@ -356,6 +358,7 @@ pub fn device_text(lang: Lang, k: DeviceText) -> &'static str {
         T::IeeeAddress => ("IEEE address", "Adresse IEEE"),
         T::Availability => ("Availability", "Disponibilité"),
         T::LinkQuality => ("Link quality", "Qualité du lien"),
+        T::LastSeen => ("Last seen", "Dernier message"),
         T::OtherEntities => ("Other entities", "Autres entités"),
         T::Attributes => ("Attributes", "Attributs"),
         T::LastUpdate => ("Last update:", "Dernière mise à jour :"),
@@ -488,6 +491,14 @@ pub fn availability_text(
     )
 }
 
+/// The button that reveals more of a capped device list: "Show 60 more" / "Afficher 60 de plus".
+pub fn show_more_devices(lang: Lang, n: usize) -> String {
+    match lang {
+        Lang::En => format!("Show {n} more"),
+        Lang::Fr => format!("Afficher {n} de plus"),
+    }
+}
+
 /// "3 of 10 devices" / "3 sur 10 appareils": the plural follows the total.
 pub fn devices_count(lang: Lang, shown: usize, total: usize) -> String {
     match lang {
@@ -611,6 +622,12 @@ mod tests {
     #[test]
     fn every_word_has_both_languages() {
         assert_table(DeviceText::ALL, device_text, SAME);
+    }
+
+    #[test]
+    fn the_show_more_button_names_how_many() {
+        assert_eq!(show_more_devices(Lang::En, 60), "Show 60 more");
+        assert_eq!(show_more_devices(Lang::Fr, 12), "Afficher 12 de plus");
     }
 
     #[test]
