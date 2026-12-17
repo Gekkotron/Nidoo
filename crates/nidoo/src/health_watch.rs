@@ -109,6 +109,23 @@ impl Digest {
         self.seen = seen;
     }
 
+    /// One look of the watch at `devices` (the registry's list) at `now`, with the default
+    /// limits: the push it needs, if any.
+    ///
+    /// An empty list is skipped, not taken as all clear: the registry has no devices at boot
+    /// until Zigbee2MQTT's retained `bridge/devices` arrives, and a look then would cancel an
+    /// alert that still holds and forget every remembered time.
+    pub fn look(&mut self, mut devices: Vec<DeviceView>, now: u64) -> Option<Value> {
+        if devices.is_empty() {
+            return None;
+        }
+        self.remember_seen(&mut devices);
+        let limits = HealthThresholds::default();
+        let strict = device_health(&devices, now, limits);
+        let release = device_health(&devices, now, release_limits(limits));
+        self.next(&strict, &release)
+    }
+
     /// The push for this look: the alert when something was added since the last look, a
     /// cancel when the last flagged device recovered, else `None`.
     ///
@@ -207,12 +224,8 @@ impl Hub {
         if !self.system_notify() {
             return;
         }
-        let mut devices = device_views(&self.read());
-        digest.remember_seen(&mut devices);
-        let limits = HealthThresholds::default();
-        let strict = device_health(&devices, now, limits);
-        let release = device_health(&devices, now, release_limits(limits));
-        if let Some(alert) = digest.next(&strict, &release)
+        let devices = device_views(&self.read());
+        if let Some(alert) = digest.look(devices, now)
             && let Err(rejected) = self.notify("system", &alert)
         {
             tracing::warn!(?rejected, "the device health alert was rejected");
@@ -501,6 +514,20 @@ mod tests {
         let restored = seen_at("door", Some(NOW - 5 * 86_400));
         let alert = look_seen(&mut Digest::load(dir.path()), vec![restored]).expect("alert");
         assert_eq!(alert["body"], "door: silent for 4 days");
+    }
+
+    #[test]
+    fn an_empty_device_list_is_skipped_not_taken_as_all_clear() {
+        // At boot the registry has no devices until Zigbee2MQTT's retained bridge/devices
+        // arrives; a look then must neither cancel the alert nor forget what it remembers.
+        let mut digest = Digest::default();
+        let door = seen_at("door", Some(NOW - 4 * 86_400));
+        assert!(digest.look(vec![door.clone()], NOW).is_some());
+        assert!(digest.look(Vec::new(), NOW).is_none());
+        assert_eq!(digest.flagged.len(), 1);
+        assert_eq!(digest.seen.get("door"), Some(&(NOW - 4 * 86_400)));
+        // When the devices come back, the same list is not pushed again.
+        assert!(digest.look(vec![door], NOW).is_none());
     }
 
     #[test]
