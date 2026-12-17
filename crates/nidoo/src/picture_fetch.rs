@@ -82,9 +82,14 @@ fn is_local(ip: IpAddr) -> bool {
     std::net::UdpSocket::bind(SocketAddr::new(ip, 0)).is_ok()
 }
 
-/// Whether `addr` is the hub's own HTTP server, reached through a local address.
+/// Whether `addr` is the hub's own HTTP server, reached through a local address, or
+/// through an IPv6 form that carries one (a NAT64 gateway turns it back into that address).
 fn refuses_self(addr: SocketAddr, own: u16) -> bool {
-    own != 0 && addr.port() == own && is_local(addr.ip())
+    let carried = |ip: IpAddr| match ip {
+        IpAddr::V6(v6) => embedded_v4(v6).is_some_and(|v4| is_local(v4.into())),
+        IpAddr::V4(_) => false,
+    };
+    own != 0 && addr.port() == own && (is_local(addr.ip()) || carried(addr.ip()))
 }
 
 /// Runs `fut` for at most `limit`.
@@ -291,6 +296,27 @@ mod tests {
             48123
         ));
         assert!(!refuses_self(SocketAddr::new(ip("127.0.0.1"), 48123), 0));
+    }
+
+    #[test]
+    fn refuses_self_judges_an_embedded_ipv4_address() {
+        // A NAT64 gateway turns `64:ff9b::<hub IPv4>` back into the hub's own address;
+        // loopback stands in for the hub's LAN IPv4 address.
+        for s in [
+            "64:ff9b::7f00:1",
+            "2002:7f00:1::1",
+            "2001:0:4136:e378:8000:63bf:80ff:fffe",
+        ] {
+            assert!(
+                refuses_self(SocketAddr::new(ip(s), 48123), 48123),
+                "{s} carries a local address"
+            );
+            assert!(!refuses_self(SocketAddr::new(ip(s), 48124), 48123));
+        }
+        assert!(!refuses_self(
+            SocketAddr::new(ip("64:ff9b::cb00:7109"), 48123),
+            48123
+        ));
     }
 
     #[tokio::test]
