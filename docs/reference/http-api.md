@@ -26,6 +26,7 @@ The routes that connect to an address given in the request share one more limit:
 | --- | --- |
 | `GET /health` | On a running hub, `{status, connection, entities}`: `status` is `"ok"`, `connection` the broker link (`{"type": "connecting" \| "online"}` or `{"type": "offline", "reason": "…"}`), `entities` the entity count. A hub in setup or restore mode answers only `{"status": "setup"}`, and one in [repair mode](../users/system-health.md#repair-mode) only `{"status": "repair"}`. |
 | `GET /api/v1/snapshot` | The whole house: connection, bridge, areas, devices, entities with their state, ignored topics, alerts, flows and `generated_at` (unix seconds). The same document is the MCP resource `nidoo://snapshot`. |
+| `GET /api/v1/devices/health` | The [device health digest](../users/system-health.md#device-health): `{thresholds, checked, devices}`, the devices with a low battery, no message for days, a weak link or offline, worst first, each `{id, friendly_name, last_seen, problems}`. Query `battery_pct` (20), `silent_days` (3) and `weak_link` (30) override the limits. The same as the MCP tool `device_health`. |
 | `GET /api/v1/ignored` | The discovery topics that did not become an entity, each `{topic, reason}`. |
 
 ## Setup and settings

@@ -14,6 +14,7 @@ mod events;
 mod flow_labels;
 mod flows;
 mod groups;
+mod health;
 mod history;
 mod home;
 mod mobile;
@@ -58,6 +59,9 @@ pub use flows::{
     StepView, TriggerInfo,
 };
 pub use groups::{GroupMemberView, GroupSpec, GroupView};
+pub use health::{
+    DeviceHealth, DeviceProblem, HealthQuery, HealthReport, HealthThresholds, device_health,
+};
 pub use history::{
     DailyPer, EnergyKind, FieldTrack, GridDay, GridSlot, GridTotals, HistoryDaily, HistoryExtent,
     HistoryFields, HistoryRange, HistorySeries, HistoryToday, LastChange, LastChangeItem,

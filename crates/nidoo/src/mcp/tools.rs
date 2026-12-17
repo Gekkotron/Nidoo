@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nidoo_api::{
-    CommandResponse, DailyPer, DeviceView, EnergyCost, EntityView, GridDay, GroupView,
-    HomeSettings, NetworkWatchView, SupervisorView, SystemView, WeatherView,
+    CommandResponse, DailyPer, DeviceView, EnergyCost, EntityView, GridDay, GroupView, HealthQuery,
+    HealthReport, HomeSettings, NetworkWatchView, SupervisorView, SystemView, WeatherView,
 };
 use nidoo_core::flow::{notify_channel_error, notify_severity_error};
 use nidoo_core::model::{AreasDocument, SwitchType};
@@ -232,6 +232,17 @@ impl NidooMcp {
             .cloned()
             .collect();
         Json(DeviceList { devices })
+    }
+
+    /// The device health digest: the devices that need a look, worst first, each with its
+    /// problems (`low_battery`, `silent`, `weak_link`, `offline`) and when it was last heard.
+    /// Optional `battery_pct` (20), `silent_days` (3) and `weak_link` (30) change the limits.
+    #[tool(name = "device_health", annotations(read_only_hint = true))]
+    async fn device_health(
+        &self,
+        Parameters(query): Parameters<HealthQuery>,
+    ) -> Json<HealthReport> {
+        Json(self.hub.device_health(query.thresholds()))
     }
 
     /// One page of entities with their current state. By default only what the app shows

@@ -114,6 +114,9 @@ pub struct DeviceView {
     pub availability: Availability,
     pub battery: Option<u8>,
     pub linkquality: Option<u32>,
+    /// Unix seconds of the newest state message of any of the device's entities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<u64>,
     /// Firmware versions, from the device's `update` entity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateView>,
@@ -193,6 +196,7 @@ impl DeviceView {
             // `as` saturates, so the clamp only needs to bound the top.
             battery: number("_battery_zigbee2mqtt").map(|n| n.clamp(0.0, 100.0) as u8),
             linkquality: number("_linkquality_zigbee2mqtt").map(|n| n as u32),
+            last_seen: members.iter().filter_map(|(_, s)| s.last_update).max(),
             update,
         }
     }
