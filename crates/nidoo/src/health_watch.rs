@@ -1,18 +1,28 @@
 //! The device health digest as a push: when a device or a problem joins the set of devices that
-//! need attention, one replaceable "system" alert lists them. A recovery updates the set without
-//! a push. It follows the "notify me" system switch and uses the default [`HealthThresholds`];
-//! the report route and the MCP tool take their own.
+//! need attention, one replaceable "system" alert lists them. A partial recovery updates the set
+//! without a push; the last one cancels the alert. It follows the "notify me" system switch and
+//! uses the default [`HealthThresholds`]; the report route and the MCP tool take their own.
+//!
+//! What the watch remembers is kept in `device-health.json` in the data folder, so a restart
+//! neither pushes the same set again nor makes a device look silent for longer than it is.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use nidoo_api::{DeviceProblem, HealthReport, HealthThresholds, device_health, device_views};
+use nidoo_api::{
+    DeviceProblem, DeviceView, HealthReport, HealthThresholds, device_health, device_views,
+};
+use nidoo_push::normalize::LOC_MAX_VALUE;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::clock;
 use crate::hub::Hub;
+use crate::setup::fs::write_private_atomic;
 
 /// How often the watch looks at the devices.
 const WATCH_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -25,6 +35,12 @@ const MAX_LINES: usize = 8;
 
 /// One id, so the newest digest replaces the one before it.
 const ALERT_ID: &str = "device-health";
+
+/// The phone's localisation key for the alert.
+const LOC_KEY: &str = "devices.need_attention";
+
+/// The file in the data folder that keeps the [`Digest`] across restarts.
+const DIGEST_FILE: &str = "device-health.json";
 
 /// Once flagged, a weak link stays flagged until its quality is this much over the limit:
 /// Zigbee link quality wanders by several points from one message to the next.
@@ -53,20 +69,54 @@ fn flags(report: &HealthReport) -> BTreeSet<Flag> {
         .collect()
 }
 
-/// What the watch remembers between looks.
-#[derive(Debug, Default)]
+/// What the watch remembers between looks, and across restarts.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Digest {
+    #[serde(default)]
     flagged: BTreeSet<Flag>,
+    /// The latest time each device was seen at a look. After a restart the registry holds, for
+    /// a device that has not reported yet, the recorded time of its last value change, which
+    /// can be days older than its last message.
+    #[serde(default)]
+    seen: BTreeMap<String, u64>,
 }
 
 impl Digest {
-    /// The alert for this look, or `None` when nothing was added since the last look.
+    /// The digest kept in `dir`; empty when there is none or it cannot be read.
+    pub fn load(dir: &Path) -> Self {
+        std::fs::read(dir.join(DIGEST_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Keeps the digest in `dir`.
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        let bytes = serde_json::to_vec(self).map_err(io::Error::other)?;
+        write_private_atomic(&dir.join(DIGEST_FILE), &bytes)
+    }
+
+    /// Gives each device the later of its `last_seen` and the time remembered for it, and
+    /// remembers that time. Devices no longer listed are forgotten.
+    pub fn remember_seen(&mut self, devices: &mut [DeviceView]) {
+        let mut seen = BTreeMap::new();
+        for device in devices {
+            device.last_seen = device.last_seen.max(self.seen.get(&device.id).copied());
+            if let Some(at) = device.last_seen {
+                seen.insert(device.id.clone(), at);
+            }
+        }
+        self.seen = seen;
+    }
+
+    /// The push for this look: the alert when something was added since the last look, a
+    /// cancel when the last flagged device recovered, else `None`.
     ///
     /// `strict` is judged at the limits and `release` at [`release_limits`] (a superset of
     /// `strict`). A problem not flagged before needs `strict`; one already flagged stays while
     /// `release` still has it, so a value wandering around a limit does not flap. Only a device
-    /// or a problem joining the set alerts: a recovery updates the set silently, and a problem
-    /// that cleared and comes back later alerts again.
+    /// or a problem joining the set alerts: a partial recovery updates the set silently, and a
+    /// problem that cleared and comes back later alerts again.
     pub fn next(&mut self, strict: &HealthReport, release: &HealthReport) -> Option<Value> {
         let new = flags(strict);
         let mut report = release.clone();
@@ -79,7 +129,11 @@ impl Digest {
         report.devices.retain(|d| !d.problems.is_empty());
         let now = flags(&report);
         let added = now.difference(&self.flagged).next().is_some();
+        let cleared = now.is_empty() && !self.flagged.is_empty();
         self.flagged = now;
+        if cleared {
+            return Some(json!({"v": 1, "id": ALERT_ID, "channel": "system", "cancel": true}));
+        }
         if !added {
             return None;
         }
@@ -93,8 +147,47 @@ impl Digest {
             "body": body,
             "silent": false,
             "ttl": 7 * 86_400,
+            "loc": {"key": LOC_KEY, "args": loc_args(&report)},
         }))
     }
+}
+
+/// The arguments of [`LOC_KEY`], all strings: `n` devices, the `names` of the first ones (as
+/// many of the listed ones as fit a localisation argument), `more` left out, and how many
+/// devices have each problem.
+fn loc_args(report: &HealthReport) -> Value {
+    let n = report.devices.len();
+    let mut names = String::new();
+    let mut listed = 0;
+    for device in report.devices.iter().take(MAX_LINES) {
+        let longer = if names.is_empty() {
+            device.friendly_name.clone()
+        } else {
+            format!("{names}, {}", device.friendly_name)
+        };
+        if longer.chars().count() > LOC_MAX_VALUE {
+            break;
+        }
+        names = longer;
+        listed += 1;
+    }
+    let with = |kind: DeviceProblem| {
+        report
+            .devices
+            .iter()
+            .filter(|d| d.problems.iter().any(|p| p.kind_only() == kind))
+            .count()
+            .to_string()
+    };
+    json!({
+        "n": n.to_string(),
+        "names": names,
+        "more": (n - listed).to_string(),
+        "low_battery": with(DeviceProblem::LowBattery { percent: 0 }),
+        "silent": with(DeviceProblem::Silent { days: 0 }),
+        "weak_link": with(DeviceProblem::WeakLink { quality: 0 }),
+        "offline": with(DeviceProblem::Offline),
+    })
 }
 
 impl Hub {
@@ -108,13 +201,14 @@ impl Hub {
         device_health(&device_views(&self.read()), now, limits)
     }
 
-    /// One look of the watch: pushes the digest when a device or problem was added and the
-    /// switch is on.
+    /// One look of the watch: pushes the digest when a device or problem was added, or the
+    /// cancel when every device recovered, and the switch is on.
     pub fn check_device_health(&self, digest: &mut Digest, now: u64) {
         if !self.system_notify() {
             return;
         }
-        let devices = device_views(&self.read());
+        let mut devices = device_views(&self.read());
+        digest.remember_seen(&mut devices);
         let limits = HealthThresholds::default();
         let strict = device_health(&devices, now, limits);
         let release = device_health(&devices, now, release_limits(limits));
@@ -125,16 +219,23 @@ impl Hub {
         }
     }
 
-    /// Starts the task that looks at the devices every hour.
+    /// Starts the task that looks at the devices every hour. Without a data folder the digest
+    /// lives in memory only.
     pub fn start_health_watch(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let hub = Arc::clone(self);
+        let dir = self.setup.get().map(|ctx| ctx.data_dir.clone());
         tokio::spawn(async move {
             let mut interval = tokio::time::interval_at(Instant::now() + FIRST_LOOK, WATCH_EVERY);
             interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            let mut digest = Digest::default();
+            let mut digest = dir.as_deref().map(Digest::load).unwrap_or_default();
             loop {
                 interval.tick().await;
                 hub.check_device_health(&mut digest, clock::now());
+                if let Some(dir) = &dir
+                    && let Err(error) = digest.save(dir)
+                {
+                    tracing::warn!(%error, "the device health digest was not saved");
+                }
             }
         })
     }
@@ -143,7 +244,6 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nidoo_api::DeviceView;
     use nidoo_core::model::Availability;
 
     const NOW: u64 = 10_000_000;
@@ -231,20 +331,36 @@ mod tests {
         assert!(look(&mut digest, &[both]).is_some());
     }
 
+    fn is_cancel(push: Option<Value>) -> bool {
+        push.is_some_and(|p| p["id"] == "device-health" && p["cancel"] == true)
+    }
+
     #[test]
-    fn a_recovery_is_silent() {
+    fn a_partial_recovery_is_silent() {
         let mut digest = Digest::default();
         look(&mut digest, &[offline("door"), link("lamp", 3)]);
         assert!(look(&mut digest, &[offline("door"), link("lamp", 120)]).is_none());
-        assert!(look(&mut digest, &[device("door"), link("lamp", 120)]).is_none());
+    }
+
+    #[test]
+    fn the_last_recovery_cancels_the_alert() {
+        let mut digest = Digest::default();
+        look(&mut digest, &[offline("door"), link("lamp", 3)]);
+        look(&mut digest, &[offline("door"), link("lamp", 120)]);
+        let cancel = look(&mut digest, &[device("door"), link("lamp", 120)]).expect("cancel");
+        assert_eq!(cancel["channel"], "system");
+        assert!(is_cancel(Some(cancel)));
+        // Once cancelled, all clear stays quiet.
+        assert!(look(&mut digest, &[device("door")]).is_none());
     }
 
     #[test]
     fn recovering_then_failing_again_alerts_again() {
         let mut digest = Digest::default();
         assert!(look(&mut digest, &[offline("door")]).is_some());
-        assert!(look(&mut digest, &[device("door")]).is_none());
-        assert!(look(&mut digest, &[offline("door")]).is_some());
+        assert!(is_cancel(look(&mut digest, &[device("door")])));
+        let again = look(&mut digest, &[offline("door")]).expect("alert");
+        assert_eq!(again["title"], "1 device needs attention");
     }
 
     #[test]
@@ -258,7 +374,7 @@ mod tests {
             );
         }
         // Clear of the release limit, the flag drops; a later fall alerts again.
-        assert!(look(&mut digest, &[link("lamp", 40)]).is_none());
+        assert!(is_cancel(look(&mut digest, &[link("lamp", 40)])));
         assert!(look(&mut digest, &[link("lamp", 34)]).is_none());
         assert!(look(&mut digest, &[link("lamp", 28)]).is_some());
     }
@@ -273,7 +389,7 @@ mod tests {
                 "{percent}"
             );
         }
-        assert!(look(&mut digest, &[battery("door", 26)]).is_none());
+        assert!(is_cancel(look(&mut digest, &[battery("door", 26)])));
         assert!(look(&mut digest, &[battery("door", 20)]).is_some());
     }
 
@@ -291,5 +407,110 @@ mod tests {
         let mut digest = Digest::default();
         let alert = look(&mut digest, &[link("lamp", 34), offline("door")]).expect("alert");
         assert_eq!(alert["body"], "door: offline");
+    }
+
+    #[test]
+    fn the_alert_carries_a_loc_key_and_its_arguments() {
+        let mut both = battery("door", 9);
+        both.availability = Availability::Offline;
+        let alert = look(
+            &mut Digest::default(),
+            &[both, link("lamp", 3), battery("plug", 15)],
+        )
+        .expect("alert");
+        assert_eq!(alert["loc"]["key"], "devices.need_attention");
+        assert_eq!(
+            alert["loc"]["args"],
+            json!({
+                "n": "3",
+                "names": "door, lamp, plug",
+                "more": "0",
+                "low_battery": "2",
+                "silent": "0",
+                "weak_link": "1",
+                "offline": "1",
+            })
+        );
+    }
+
+    #[test]
+    fn the_loc_names_fit_the_argument_limit() {
+        let devices: Vec<DeviceView> = (0..12)
+            .map(|i| offline(&format!("{i:02} {}", "x".repeat(40))))
+            .collect();
+        let alert = look(&mut Digest::default(), &devices).expect("alert");
+        let args = &alert["loc"]["args"];
+        let names = args["names"].as_str().unwrap();
+        assert!(names.chars().count() <= nidoo_push::normalize::LOC_MAX_VALUE);
+        let listed = names.split(", ").count();
+        assert_eq!(listed, 4, "{names}");
+        assert_eq!(args["more"], (12 - listed).to_string());
+        assert_eq!(args["n"], "12");
+    }
+
+    #[test]
+    fn a_saved_digest_does_not_alert_again_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut digest = Digest::default();
+        assert!(look(&mut digest, &[battery("door", 9), link("lamp", 34)]).is_some());
+        digest.save(dir.path()).unwrap();
+        let mut reloaded = Digest::load(dir.path());
+        assert!(look(&mut reloaded, &[battery("door", 8)]).is_none());
+        assert!(is_cancel(look(&mut reloaded, &[device("door")])));
+    }
+
+    #[test]
+    fn a_missing_or_broken_file_loads_an_empty_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Digest::load(dir.path()).flagged.is_empty());
+        std::fs::write(dir.path().join("device-health.json"), b"{not json").unwrap();
+        assert!(Digest::load(dir.path()).flagged.is_empty());
+    }
+
+    fn seen_at(name: &str, at: Option<u64>) -> DeviceView {
+        let mut d = device(name);
+        d.last_seen = at;
+        d
+    }
+
+    /// A look as `check_device_health` takes it, the remembered times included.
+    fn look_seen(digest: &mut Digest, mut devices: Vec<DeviceView>) -> Option<Value> {
+        digest.remember_seen(&mut devices);
+        look(digest, &devices)
+    }
+
+    #[test]
+    fn a_restart_does_not_age_a_device_seen_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut digest = Digest::default();
+        assert!(look_seen(&mut digest, vec![seen_at("door", Some(NOW - 600))]).is_none());
+        digest.save(dir.path()).unwrap();
+        // After the restart the registry holds the recorded time of the last value change,
+        // five days old, until the door reports again.
+        let mut reloaded = Digest::load(dir.path());
+        let restored = seen_at("door", Some(NOW - 5 * 86_400));
+        assert!(look_seen(&mut reloaded, vec![restored]).is_none());
+    }
+
+    #[test]
+    fn a_device_dead_before_a_restart_is_still_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut digest = Digest::default();
+        digest.remember_seen(&mut [seen_at("door", Some(NOW - 4 * 86_400))]);
+        digest.save(dir.path()).unwrap();
+        let restored = seen_at("door", Some(NOW - 5 * 86_400));
+        let alert = look_seen(&mut Digest::load(dir.path()), vec![restored]).expect("alert");
+        assert_eq!(alert["body"], "door: silent for 4 days");
+    }
+
+    #[test]
+    fn the_remembered_times_forget_removed_devices() {
+        let mut digest = Digest::default();
+        let mut devices = vec![seen_at("door", Some(NOW - 60)), seen_at("lamp", None)];
+        digest.remember_seen(&mut devices);
+        assert_eq!(digest.seen.len(), 1);
+        let mut devices = vec![seen_at("plug", Some(NOW))];
+        digest.remember_seen(&mut devices);
+        assert_eq!(digest.seen.keys().collect::<Vec<_>>(), ["plug"]);
     }
 }

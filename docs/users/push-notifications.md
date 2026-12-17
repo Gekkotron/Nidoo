@@ -66,6 +66,22 @@ When the hub restarted because a core part of it failed, the alert is the same (
 
 When the history has lost states, the hub waits until the drops stop and then sends one `system` alert, "History lost states", `warning`, with the text "History lost 1240 states between 14:02 and 14:09." The times are in the house time zone, and carry the date when the drops span two days. Its key is `history.states_dropped`, with the arguments `count`, `from` and `to`, all strings. The switch is **Notify me** on [System health](system-health.md#notify-me).
 
+## Device health pushes
+
+The [device health](system-health.md#device-health) watch sends one `system` alert, "N devices need attention", `warning`, with the id `device-health`, so each one replaces the one before. Its body lists up to eight devices with their problems, for example "door: battery 9%". When the last flagged device recovers, the hub sends a `cancel` on the same id. The switch is **Notify me** on [System health](system-health.md#notify-me).
+
+Its key is `devices.need_attention`, with these arguments, all strings:
+
+| Argument | Meaning |
+| --- | --- |
+| `n` | The number of devices in the alert. |
+| `names` | The first device names, comma-separated (as many of the first eight as fit in 200 characters). |
+| `more` | How many devices `names` leaves out. |
+| `low_battery` | How many devices have a low battery. |
+| `silent` | How many devices are silent. |
+| `weak_link` | How many devices have a weak link. |
+| `offline` | How many devices are offline. |
+
 ## Sensor supervisor pushes
 
 The [sensor supervisor](system-health.md#sensor-supervisor) sends on the `system` channel, from source `system`, with a time to live of 24 hours. An opened problem is `warning` and a recovered one is `info`.
