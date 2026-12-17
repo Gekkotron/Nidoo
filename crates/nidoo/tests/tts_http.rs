@@ -971,6 +971,8 @@ async fn a_slow_upload_outlives_the_time_limit() {
     let limits = Limits {
         time: Duration::from_millis(200),
         concurrent: 64,
+
+        ..Limits::default()
     };
     let r = rig_limited(true, |_| {}, Arc::new(ToneLoader), limits).await;
     let (_, v) = open_upload(&r).await;
