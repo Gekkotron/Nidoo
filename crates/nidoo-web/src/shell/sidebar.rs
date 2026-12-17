@@ -114,7 +114,7 @@ pub fn Sidebar(
     };
 
     // A picked JSON file becomes a new dashboard, which opens like a new one does.
-    let toasts = expect_context::<Toasts>();
+    let toasts = use_context::<Toasts>();
     let import_nav = use_navigate();
     let dash_lang = use_lang();
     let on_import_file = move |ev: leptos::ev::Event| {
@@ -132,12 +132,18 @@ pub fn Sidebar(
             // The same file can be picked again after a fix.
             input.set_value("");
             let Some(text) = read else {
-                toasts.push(crate::i18n::flows::flow_import_unreadable(language));
+                if let Some(toasts) = toasts {
+                    toasts.push(crate::i18n::flows::flow_import_unreadable(language));
+                }
                 return;
             };
             match import_dashboard(house, language, &text).await {
                 Ok(id) => navigate(&format!("/dashboards/{id}?edit=1"), Default::default()),
-                Err(message) => toasts.push(message),
+                Err(message) => {
+                    if let Some(toasts) = toasts {
+                        toasts.push(message);
+                    }
+                }
             }
         });
     };
