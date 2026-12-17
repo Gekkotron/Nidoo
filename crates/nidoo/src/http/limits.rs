@@ -2,16 +2,21 @@
 //!
 //! Over the cap a request is refused at once (no queue); a request that runs past the time
 //! limit is cut. Both answer `503` with the usual `{"error": ...}` body.
+//!
+//! A big upload that skips the guard (a flow file) goes through its own lane instead: one at a
+//! time, and its body must arrive in time; the work after it is not timed.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::OriginalUri;
+use axum::body::{Body, Bytes};
+use axum::extract::{FromRequest, OriginalUri};
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header::RETRY_AFTER};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
+use axum::routing::MethodRouter;
 use tokio::sync::Semaphore;
 
 use super::api::HttpError;
@@ -23,6 +28,8 @@ pub struct Limits {
     pub time: Duration,
     /// How many requests may run at once.
     pub concurrent: usize,
+    /// How long a flow file may take to arrive at `POST /flow-files/import`.
+    pub flow_file_time: Duration,
     /// How many `/ws` streams may be open at once.
     pub ws_clients: usize,
 }
@@ -32,6 +39,7 @@ impl Default for Limits {
         Self {
             time: Duration::from_secs(30),
             concurrent: 64,
+            flow_file_time: Duration::from_secs(300),
             ws_clients: 64,
         }
     }
@@ -78,12 +86,16 @@ fn refused(message: &'static str) -> Response {
     response
 }
 
-async fn run(State(state): State<GuardState>, req: Request, next: Next) -> Response {
-    let path = req
-        .extensions()
+/// The path the client asked for, before any nesting stripped it.
+fn original_path(req: &Request) -> String {
+    req.extensions()
         .get::<OriginalUri>()
         .map_or_else(|| req.uri().path(), |original| original.0.path())
-        .to_owned();
+        .to_owned()
+}
+
+async fn run(State(state): State<GuardState>, req: Request, next: Next) -> Response {
+    let path = original_path(&req);
     let Ok(_permit) = state.permits.try_acquire() else {
         tracing::warn!(%path, limit = "concurrency", "request refused: too many in flight");
         return refused(BUSY);
@@ -97,11 +109,59 @@ async fn run(State(state): State<GuardState>, req: Request, next: Next) -> Respo
     }
 }
 
+#[derive(Clone)]
+struct LaneState {
+    permit: Arc<Semaphore>,
+    read_time: Duration,
+}
+
+/// Run `route` one request at a time, its body read in full within `read_time` before the
+/// handler starts. A second request while one runs is refused at once with `503`; a body that
+/// is still arriving after `read_time` is cut with `503` and frees the lane. The handler's own
+/// work is not timed. The body cap is the route's `DefaultBodyLimit`, layered over this one.
+///
+/// For a big upload that the guard skips: without the lane, a few of them at once, or slow
+/// ones that never finish, would each hold a large body in memory.
+pub(super) fn one_at_a_time<S: Clone + Send + Sync + 'static>(
+    route: MethodRouter<S>,
+    read_time: Duration,
+) -> MethodRouter<S> {
+    let state = LaneState {
+        permit: Arc::new(Semaphore::new(1)),
+        read_time,
+    };
+    route.layer(from_fn_with_state(state, lane))
+}
+
+async fn lane(State(state): State<LaneState>, req: Request, next: Next) -> Response {
+    let path = original_path(&req);
+    let Ok(_permit) = state.permit.try_acquire() else {
+        tracing::warn!(%path, limit = "one at a time", "upload refused: another one is running");
+        return refused(BUSY);
+    };
+    let (parts, body) = req.into_parts();
+    // `Bytes` reads under the route's `DefaultBodyLimit`, which travels in the extensions.
+    let head = Request::from_parts(parts.clone(), body);
+    let bytes = match tokio::time::timeout(state.read_time, Bytes::from_request(head, &())).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(rejection)) => {
+            return HttpError::new(rejection.status(), rejection.body_text()).into_response();
+        }
+        Err(_) => {
+            tracing::warn!(%path, limit = "upload time", "upload cut: its body came too slowly");
+            return refused(TOO_LONG);
+        }
+    };
+    next.run(Request::from_parts(parts, Body::from(bytes)))
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::Body;
-    use axum::routing::get;
+    use axum::extract::DefaultBodyLimit;
+    use axum::routing::{get, post};
     use futures_util::{StreamExt, stream};
     use tokio::sync::Notify;
 
@@ -234,11 +294,119 @@ mod tests {
         assert_eq!(resp.status(), 200);
     }
 
+    /// Serve one `/upload` route in a lane whose bodies must arrive within `read_ms` and weigh
+    /// at most 16 bytes. The handler answers the body's length; a body of `wait` holds it until
+    /// `release`, a body of `slow` keeps it busy for 300 ms. `entered` fires as it starts.
+    async fn serve_lane(read_ms: u64) -> (String, Arc<Notify>, Arc<Notify>) {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let (e, r) = (entered.clone(), release.clone());
+        let upload = post(move |body: String| {
+            let (e, r) = (e.clone(), r.clone());
+            async move {
+                e.notify_one();
+                match body.as_str() {
+                    "wait" => r.notified().await,
+                    "slow" => tokio::time::sleep(Duration::from_millis(300)).await,
+                    _ => {}
+                }
+                body.len().to_string()
+            }
+        });
+        let route =
+            one_at_a_time(upload, Duration::from_millis(read_ms)).layer(DefaultBodyLimit::max(16));
+        let app = Router::new().route("/upload", route);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), entered, release)
+    }
+
+    async fn upload(base: &str, body: &'static str) -> reqwest::Response {
+        reqwest::Client::new()
+            .post(format!("{base}/upload"))
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    /// Send the head of an upload of 10 bytes and only 2 of them, then wait for the answer.
+    async fn half_an_upload(base: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let addr = base.trim_start_matches("http://");
+        let mut sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+        sock.write_all(b"POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nab")
+            .await
+            .unwrap();
+        let mut answer = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !String::from_utf8_lossy(&answer).contains("}") {
+            let n = sock.read(&mut buf).await.unwrap();
+            if n == 0 {
+                break;
+            }
+            answer.extend_from_slice(&buf[..n]);
+        }
+        String::from_utf8_lossy(&answer).into_owned()
+    }
+
+    #[tokio::test]
+    async fn a_second_upload_is_refused_while_one_runs() {
+        let (base, entered, release) = serve_lane(30_000).await;
+        let first = tokio::spawn({
+            let base = base.clone();
+            async move { upload(&base, "wait").await }
+        });
+        entered.notified().await;
+        let resp = tokio::time::timeout(Duration::from_secs(1), upload(&base, "abc"))
+            .await
+            .expect("a refused upload answers at once");
+        assert_503(resp, BUSY).await;
+        release.notify_one();
+        assert_eq!(first.await.unwrap().text().await.unwrap(), "4");
+        let resp = upload(&base, "abc").await;
+        assert_eq!(resp.status(), 200);
+        assert_eq!(resp.text().await.unwrap(), "3");
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_stalls_is_cut_and_frees_the_lane() {
+        let (base, _, _) = serve_lane(200).await;
+        let start = std::time::Instant::now();
+        let answer = tokio::time::timeout(Duration::from_secs(5), half_an_upload(&base))
+            .await
+            .expect("a stalled upload is cut");
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+        assert!(answer.contains(TOO_LONG), "{answer}");
+        let resp = upload(&base, "abc").await;
+        assert_eq!(resp.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn only_the_upload_is_timed_not_the_work_after_it() {
+        let (base, _, _) = serve_lane(100).await;
+        let resp = upload(&base, "slow").await;
+        assert_eq!(resp.status(), 200);
+        assert_eq!(resp.text().await.unwrap(), "4");
+    }
+
+    #[tokio::test]
+    async fn an_upload_over_the_body_limit_is_413_and_frees_the_lane() {
+        let (base, _, _) = serve_lane(30_000).await;
+        let resp = upload(&base, "seventeen bytes!!").await;
+        assert_eq!(resp.status(), 413);
+        let resp = upload(&base, "abc").await;
+        assert_eq!(resp.status(), 200);
+    }
+
     #[test]
     fn the_defaults() {
         let l = Limits::default();
         assert_eq!(l.time, Duration::from_secs(30));
         assert_eq!(l.concurrent, 64);
+        assert_eq!(l.flow_file_time, Duration::from_secs(300));
         assert_eq!(BODY_LIMIT, 2 * 1024 * 1024);
     }
 }

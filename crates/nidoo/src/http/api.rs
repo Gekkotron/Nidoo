@@ -12,7 +12,7 @@ use axum::routing::{delete, get, patch, post, put};
 use nidoo_api::{ApiError, ConnectionStatus};
 use serde::Serialize;
 
-use super::limits::{BODY_LIMIT, FLOW_FILE_LIMIT, Limits, guard};
+use super::limits::{BODY_LIMIT, FLOW_FILE_LIMIT, Limits, guard, one_at_a_time};
 use crate::history::HistoryError;
 use crate::hub::{Hub, HubError};
 
@@ -79,10 +79,13 @@ pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
         // Spawned and bounded by `RunLock`; sequential device confirmations can pass 30 s.
         .route("/ambiances/{id}/apply", post(apply_ambiance))
         // A flow file can weigh what a full store exports, and writing hundreds of flows can
-        // pass 30 s: cut halfway, the import would leave its report behind.
+        // pass 30 s: cut halfway, the import would leave its report behind. So the import has
+        // its own lane: one at a time, so the hub never holds more than one such file, and
+        // the file must arrive within `flow_file_time`, so a stalled upload frees it.
         .route(
             "/flow-files/import",
-            post(import_flows).layer(DefaultBodyLimit::max(FLOW_FILE_LIMIT)),
+            one_at_a_time(post(import_flows), limits.flow_file_time)
+                .layer(DefaultBodyLimit::max(FLOW_FILE_LIMIT)),
         )
         .merge(super::tts::long_routes())
         .merge(super::backup::long_routes());

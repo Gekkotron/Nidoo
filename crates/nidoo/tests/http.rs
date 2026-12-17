@@ -3753,6 +3753,78 @@ async fn import_flows_takes_a_file_over_two_mib() {
     );
 }
 
+/// The import takes one file at a time, and a file still arriving after `flow_file_time` is
+/// cut: a stalled upload frees the lane for the next one.
+#[tokio::test]
+async fn import_flows_one_at_a_time_and_a_stalled_upload_is_cut() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let limits = Limits {
+        flow_file_time: Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let server = Server::start_with_limits(config(), limits).await;
+    server.hub.ingest(LED_TOPIC, &fixture(LED_FIXTURE));
+    server.hub.ingest(MOTION_TOPIC, &fixture(MOTION_FIXTURE));
+    server.online();
+    let bundle = json!({"format": "nidoo-flows", "version": 1, "flows": [reference_flow()]});
+    let import = || {
+        server
+            .client
+            .post(server.url("/api/v1/flow-files/import"))
+            .json(&bundle)
+            .send()
+    };
+
+    // An upload that announces 1000 bytes and sends 2 holds the lane...
+    let mut stalled = TcpStream::connect(server.addr).await.expect("connect");
+    stalled
+        .write_all(
+            b"POST /api/v1/flow-files/import HTTP/1.1\r\nHost: x\r\n\
+              Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n[{",
+        )
+        .await
+        .expect("write");
+    let mut refused = None;
+    for _ in 0..40 {
+        let res = import().await.expect("POST");
+        if res.status() == StatusCode::SERVICE_UNAVAILABLE {
+            refused = Some(res);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // ...so a second import is refused at once, the way the API guard refuses one.
+    let refused = refused.expect("a second import is refused while one is arriving");
+    assert_eq!(refused.headers()["retry-after"], "5");
+    let body: Value = refused.json().await.expect("json");
+    assert_eq!(body["error"], "the hub is busy, try again");
+
+    // The stalled one is cut once its time is up...
+    let mut answer = Vec::new();
+    let mut buf = [0u8; 1024];
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !String::from_utf8_lossy(&answer).contains('}') {
+            let n = stalled.read(&mut buf).await.expect("read");
+            if n == 0 {
+                break;
+            }
+            answer.extend_from_slice(&buf[..n]);
+        }
+    })
+    .await
+    .expect("the stalled upload is cut");
+    let answer = String::from_utf8_lossy(&answer);
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+    assert!(answer.contains("the request took too long"), "{answer}");
+
+    // ...and the next import goes through (imported, or skipped if a probe above got in first).
+    let res = import().await.expect("POST");
+    assert_eq!(res.status(), StatusCode::OK);
+    let report: Value = res.json().await.expect("json");
+    let landed = report["imported"] == json!(["living"]) || report["skipped"][0]["id"] == "living";
+    assert!(landed, "{report}");
+}
+
 #[tokio::test]
 async fn import_flows_round_trip_skip_overwrite_and_partial_failure() {
     let server = Server::start_with_flows().await;
