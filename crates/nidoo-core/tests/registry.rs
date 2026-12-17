@@ -1532,3 +1532,18 @@ fn availability_word_survives_a_rediscovery_of_its_only_reader() {
     let late = registry.state("nidoo_sound_b_connected").expect("state");
     assert_eq!(late.availability, Availability::Online);
 }
+
+#[test]
+fn the_registry_tells_a_device_list_not_received_from_an_empty_one() {
+    let mut registry = Registry::new(config());
+    assert!(!registry.devices_received());
+    // A payload that does not parse is not a list.
+    let _ = registry.apply(Inbound::Z2mDevices(b"null".to_vec()));
+    assert!(!registry.devices_received());
+    // An empty list equals the one the registry starts with, so nothing changes, but it was
+    // received: Zigbee2MQTT really has no devices.
+    let changes = registry.apply(Inbound::Z2mDevices(b"[]".to_vec()));
+    assert!(changes.is_empty(), "{changes:?}");
+    assert!(registry.devices_received());
+    assert_eq!(registry.devices().count(), 0);
+}

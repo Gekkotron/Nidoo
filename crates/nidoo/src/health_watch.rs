@@ -112,13 +112,11 @@ impl Digest {
     /// One look of the watch at `devices` (the registry's list) at `now`, with the default
     /// limits: the push it needs, if any.
     ///
-    /// An empty list is skipped, not taken as all clear: the registry has no devices at boot
-    /// until Zigbee2MQTT's retained `bridge/devices` arrives, and a look then would cancel an
-    /// alert that still holds and forget every remembered time.
-    pub fn look(&mut self, mut devices: Vec<DeviceView>, now: u64) -> Option<Value> {
-        if devices.is_empty() {
-            return None;
-        }
+    /// `None`, the list not received yet, is skipped: the registry has no devices at boot until
+    /// Zigbee2MQTT's retained `bridge/devices` arrives, and a look then would cancel an alert
+    /// that still holds and forget every remembered time. An empty list received is all clear.
+    pub fn look(&mut self, devices: Option<Vec<DeviceView>>, now: u64) -> Option<Value> {
+        let mut devices = devices?;
         self.remember_seen(&mut devices);
         let limits = HealthThresholds::default();
         let strict = device_health(&devices, now, limits);
@@ -224,7 +222,10 @@ impl Hub {
         if !self.system_notify() {
             return;
         }
-        let devices = device_views(&self.read());
+        let devices = {
+            let reg = self.read();
+            reg.devices_received().then(|| device_views(&reg))
+        };
         if let Some(alert) = digest.look(devices, now)
             && let Err(rejected) = self.notify("system", &alert)
         {
@@ -517,17 +518,48 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_device_list_is_skipped_not_taken_as_all_clear() {
+    fn a_device_list_not_received_yet_is_skipped() {
         // At boot the registry has no devices until Zigbee2MQTT's retained bridge/devices
         // arrives; a look then must neither cancel the alert nor forget what it remembers.
         let mut digest = Digest::default();
         let door = seen_at("door", Some(NOW - 4 * 86_400));
-        assert!(digest.look(vec![door.clone()], NOW).is_some());
-        assert!(digest.look(Vec::new(), NOW).is_none());
+        assert!(digest.look(Some(vec![door.clone()]), NOW).is_some());
+        assert!(digest.look(None, NOW).is_none());
         assert_eq!(digest.flagged.len(), 1);
         assert_eq!(digest.seen.get("door"), Some(&(NOW - 4 * 86_400)));
         // When the devices come back, the same list is not pushed again.
-        assert!(digest.look(vec![door], NOW).is_none());
+        assert!(digest.look(Some(vec![door]), NOW).is_none());
+    }
+
+    #[test]
+    fn an_empty_device_list_received_cancels_the_alert() {
+        // Every device unpaired, or Zigbee2MQTT publishing an empty list: nothing needs
+        // attention any more, and the removed devices are forgotten.
+        let mut digest = Digest::default();
+        let door = seen_at("door", Some(NOW - 4 * 86_400));
+        assert!(digest.look(Some(vec![door]), NOW).is_some());
+        assert!(is_cancel(digest.look(Some(Vec::new()), NOW)));
+        assert!(digest.flagged.is_empty());
+        assert!(digest.seen.is_empty());
+        // Once cancelled, it stays quiet.
+        assert!(digest.look(Some(Vec::new()), NOW).is_none());
+    }
+
+    #[tokio::test]
+    async fn the_hub_looks_once_zigbee2mqtt_sent_its_list_even_an_empty_one() {
+        let mut cfg = crate::config::Config::default();
+        cfg.system.notify = true;
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let hub = Hub::new(&cfg, tx);
+        let mut digest = Digest::default();
+        assert!(digest.look(Some(vec![offline("door")]), NOW).is_some());
+        // The list has not arrived yet: the open alert holds.
+        hub.check_device_health(&mut digest, NOW);
+        assert_eq!(digest.flagged.len(), 1);
+        // Zigbee2MQTT has no devices: nothing needs attention any more.
+        hub.ingest(&format!("{}/bridge/devices", cfg.topics.z2m_base), b"[]");
+        hub.check_device_health(&mut digest, NOW);
+        assert!(digest.flagged.is_empty());
     }
 
     #[test]
