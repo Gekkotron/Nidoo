@@ -2,26 +2,65 @@
 
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::response::Response;
+use axum::http::header::{HOST, ORIGIN};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
 use nidoo_api::WsEvent;
+use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::Semaphore;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::hub::Hub;
 
-pub(super) async fn upgrade(State(hub): State<Arc<Hub>>, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| run(socket, hub))
+/// The biggest frame a client may send; they only ever send pings and a close.
+const MAX_FRAME_BYTES: usize = 64 * 1024;
+
+/// Opens the stream for a same-origin page or a client that sends no `Origin` (an app, a
+/// script); a page from another site is refused (`403`), and so is any client past the cap
+/// on open sockets (`503`).
+pub(super) async fn upgrade(
+    State(hub): State<Arc<Hub>>,
+    Extension(slots): Extension<Arc<Semaphore>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !same_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "cross-origin websocket refused").into_response();
+    }
+    let Ok(permit) = slots.try_acquire_owned() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, super::limits::BUSY).into_response();
+    };
+    ws.max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| run(socket, hub, permit))
+}
+
+/// True when there is no `Origin`, or its host (and port) is the one the request was sent to.
+fn same_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(ORIGIN) else {
+        return true;
+    };
+    let host = headers.get(HOST).and_then(|h| h.to_str().ok());
+    let origin = origin.to_str().ok();
+    match (origin, host) {
+        (Some(origin), Some(host)) => origin
+            .split_once("://")
+            .is_some_and(|(_, authority)| authority.eq_ignore_ascii_case(host)),
+        _ => false,
+    }
 }
 
 /// Subscribes before taking the snapshot so no event falls between the two; a client that
 /// lags behind the broadcast gets a fresh snapshot instead of being dropped, with the events
 /// still queued (all older than that snapshot) discarded first. Incoming frames are ignored
 /// (axum answers pings by itself); a close or a transport error ends the stream.
-async fn run(socket: WebSocket, hub: Arc<Hub>) {
+async fn run(socket: WebSocket, hub: Arc<Hub>, _permit: OwnedSemaphorePermit) {
     let mut events = hub.subscribe();
     let (mut sink, mut stream) = socket.split();
     if send(&mut sink, &WsEvent::Snapshot(hub.snapshot()))
