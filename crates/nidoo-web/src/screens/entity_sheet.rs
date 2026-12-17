@@ -175,7 +175,18 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
     let lang = use_lang();
     let t = use_device_text();
     let availability = device.availability;
-    let device_last_seen_at = device.last_seen;
+    // The newest message of any member entity, read live from `house.entities` (kept fresh by
+    // `StateChanged`). The snapshot's `device.last_seen` is only replaced when the device list
+    // itself changes, so on a page left open it would drift into a false "silent" look.
+    let member_ids = device.entity_ids.clone();
+    let device_last_seen_at = move || {
+        house.entities.with(|m| {
+            member_ids
+                .iter()
+                .filter_map(|id| m.get(id).and_then(|e| e.state.last_update))
+                .max()
+        })
+    };
     let dash = || "—".to_owned();
     Some(
         view! {
@@ -200,7 +211,7 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
                     <Row
                         label=text_signal(DeviceText::LastSeen)
                         value=Signal::derive(move || {
-                            device_last_seen(lang(), device_last_seen_at, js_sys::Date::now() as u64 / 1000)
+                            device_last_seen(lang(), device_last_seen_at(), js_sys::Date::now() as u64 / 1000)
                         })
                     />
                 </dl>

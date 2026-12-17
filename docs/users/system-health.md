@@ -88,11 +88,11 @@ The device health digest lists the Zigbee devices that need a look:
 - **Weak link**: a link quality under 30 (the scale is 0 to 255).
 - **Offline**: Zigbee2MQTT reports the device offline.
 
-The worst devices (most problems) come first. The device sheet on the Devices page shows **Last seen**, the time of the device's latest message.
+The worst devices (most problems) come first. The device sheet on the Devices page shows **Last seen**, how long ago the device's latest message arrived. It follows the live state of the device's entities, so on a page left open it updates each time the device reports.
 
 Read it with the MCP tool `device_health` or `GET /api/v1/devices/health` ([MCP tools](../reference/mcp-tools.md), [HTTP API](../reference/http-api.md)); both take `battery_pct`, `silent_days` and `weak_link` to change the limits.
 
-With **Notify me** on, the hub looks every hour (the first time 10 minutes after it starts) and pushes one "devices need attention" alert, listing up to eight devices, when the set of devices with a problem changes. A battery going from 19 % to 18 % is not a change. The next alert replaces the previous one, and nothing is sent when every device is fine. The push uses the default limits above.
+With **Notify me** on, the hub looks every hour (the first time 10 minutes after it starts) and pushes one "devices need attention" alert, listing up to eight devices, when a device or a problem is added to the list. A battery going from 19 % to 18 % is not a change, and a device that recovers leaves the list without a push. The next alert replaces the previous one. The push uses the default limits above. To keep a value that wanders around a limit from alerting again and again, a device already flagged stays flagged until it clears the limit by a margin: a weak link until its quality reaches 40, a low battery until it is above 25 %. A problem that cleared and comes back later alerts again.
 
 ## Broker logins
 

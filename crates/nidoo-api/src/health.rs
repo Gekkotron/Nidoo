@@ -137,7 +137,12 @@ impl HealthReport {
         let mut out: Vec<_> = self
             .devices
             .iter()
-            .map(|d| (d.id.clone(), d.problems.iter().map(kind_only).collect()))
+            .map(|d| {
+                (
+                    d.id.clone(),
+                    d.problems.iter().map(DeviceProblem::kind_only).collect(),
+                )
+            })
             .collect();
         out.sort();
         out
@@ -167,13 +172,15 @@ impl HealthReport {
     }
 }
 
-/// A problem without its number, so a battery sliding from 19 to 18 % is not a change.
-fn kind_only(problem: &DeviceProblem) -> DeviceProblem {
-    match problem {
-        DeviceProblem::LowBattery { .. } => DeviceProblem::LowBattery { percent: 0 },
-        DeviceProblem::Silent { .. } => DeviceProblem::Silent { days: 0 },
-        DeviceProblem::WeakLink { .. } => DeviceProblem::WeakLink { quality: 0 },
-        DeviceProblem::Offline => DeviceProblem::Offline,
+impl DeviceProblem {
+    /// The problem without its number, so a battery sliding from 19 to 18 % is not a change.
+    pub fn kind_only(&self) -> Self {
+        match self {
+            Self::LowBattery { .. } => Self::LowBattery { percent: 0 },
+            Self::Silent { .. } => Self::Silent { days: 0 },
+            Self::WeakLink { .. } => Self::WeakLink { quality: 0 },
+            Self::Offline => Self::Offline,
+        }
     }
 }
 
