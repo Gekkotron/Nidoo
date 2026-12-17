@@ -37,6 +37,13 @@ impl Default for Limits {
 /// The biggest request body the API accepts.
 pub(super) const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
+/// The biggest flow file `POST /flow-files/import` takes: what an export of a full flow store
+/// can weigh, `MAX_FLOWS` flows of `MAX_PAYLOAD_BYTES` each, plus 1 MiB for the bundle around
+/// them. A flow over `MAX_PAYLOAD_BYTES` is refused by the store anyway, so no file an export
+/// produces is turned away at the door.
+pub(super) const FLOW_FILE_LIMIT: usize =
+    crate::flows::MAX_FLOWS * crate::flows::MAX_PAYLOAD_BYTES + 1024 * 1024;
+
 pub(super) const BUSY: &str = "the hub is busy, try again";
 pub(super) const TOO_LONG: &str = "the request took too long";
 

@@ -171,19 +171,25 @@ impl Hub {
 
     /// Writes each flow of `items` like `set_flow` does, one by one: a flow the house refuses is
     /// reported and the others still come in. An id that exists is skipped unless `overwrite`.
-    /// A broker link that is down aborts the whole import.
+    /// Between flows it waits for room in the publish queue, so a big file never overruns it.
+    /// A broker failure before anything was written aborts the whole import; after that, the
+    /// flow it hit and every later one are reported as failed, next to the flows already in.
     pub async fn import_flows(
         &self,
         items: Vec<serde_json::Value>,
         overwrite: bool,
     ) -> Result<FlowImportReport, HubError> {
-        let mut report = FlowImportReport::default();
-        for (index, item) in items.into_iter().enumerate() {
-            let label = item
-                .get("id")
+        let label_of = |index: usize, item: &serde_json::Value| {
+            item.get("id")
                 .and_then(serde_json::Value::as_str)
                 .filter(|id| !id.is_empty())
-                .map_or_else(|| format!("#{}", index + 1), str::to_owned);
+                .map_or_else(|| format!("#{}", index + 1), str::to_owned)
+        };
+        let mut report = FlowImportReport::default();
+        let mut items = items.into_iter().enumerate();
+        while let Some((index, item)) = items.next() {
+            let label = label_of(index, &item);
+            self.wait_for_publish_room().await;
             let flow = match Flow::decode(item.to_string().as_bytes()) {
                 Ok(flow) => flow,
                 Err(reason) => {
@@ -201,7 +207,21 @@ impl Hub {
             let id = flow.id.clone();
             match self.set_flow(flow).await {
                 Ok(_) => report.imported.push(id),
-                Err(err @ HubError::Publish(_)) => return Err(err),
+                Err(err @ HubError::Publish(_)) if report.imported.is_empty() => return Err(err),
+                Err(err @ HubError::Publish(_)) => {
+                    let stopped = format!("not written: the import stopped at `{id}`");
+                    report.failed.push(FlowImportIssue {
+                        id,
+                        reason: err.to_string(),
+                    });
+                    report
+                        .failed
+                        .extend(items.map(|(index, item)| FlowImportIssue {
+                            id: label_of(index, &item),
+                            reason: stopped.clone(),
+                        }));
+                    break;
+                }
                 Err(err) => report.failed.push(FlowImportIssue {
                     id,
                     reason: err.to_string(),
@@ -1155,5 +1175,78 @@ mod tests {
             }
             other => panic!("expected InvalidFlow, got {other:?}"),
         }
+    }
+
+    /// A flow that names no entity, so any hub takes it: a manual trigger and a delay.
+    fn manual_flow(id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id, "name": id, "enabled": false, "mode": "single",
+            "nodes": [
+                { "id": "m", "type": "trigger.manual", "params": {} },
+                { "id": "w", "type": "delay", "params": { "for": "1s" } },
+            ],
+            "edges": [{ "from": "m", "to": "w" }]
+        })
+    }
+
+    fn online_hub(queue: usize) -> (Arc<Hub>, tokio::sync::mpsc::Receiver<Publish>) {
+        let (tx, rx) = tokio::sync::mpsc::channel::<Publish>(queue);
+        let hub = Hub::new(&crate::config::Config::default(), tx);
+        hub.set_connection(ConnectionStatus::Online);
+        (hub, rx)
+    }
+
+    /// An import bigger than the publish queue waits for the MQTT task to drain it between
+    /// flows instead of overrunning it: every flow comes in.
+    #[tokio::test]
+    async fn import_waits_for_room_in_the_publish_queue() {
+        let (hub, mut rx) = online_hub(4);
+        tokio::spawn(async move {
+            while rx.recv().await.is_some() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        });
+        let ids: Vec<String> = (0..12).map(|n| format!("f{n:02}")).collect();
+        let items = ids.iter().map(|id| manual_flow(id)).collect();
+        let report = hub.import_flows(items, false).await.expect("import");
+        assert_eq!(report.imported, ids);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+    }
+
+    /// A broker failure after some flows went in keeps the report: those flows are listed as
+    /// imported, the one that failed and every later one as failed.
+    #[tokio::test]
+    async fn import_reports_what_went_in_before_a_broker_failure() {
+        // One slot that nothing drains: the first flow fills it, the second finds it full.
+        let (hub, _rx) = online_hub(1);
+        let items = ["a", "b", "c"].map(manual_flow).to_vec();
+        let report = hub
+            .import_flows(items, false)
+            .await
+            .expect("a partial report");
+        assert_eq!(report.imported, ["a"]);
+        let failed: Vec<&str> = report.failed.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(failed, ["b", "c"]);
+        assert_eq!(report.failed[0].reason, "publish: publish queue is full");
+        assert_eq!(
+            report.failed[1].reason,
+            "not written: the import stopped at `b`"
+        );
+        assert!(hub.flow("a").is_some());
+        assert!(hub.flow("b").is_none() && hub.flow("c").is_none());
+    }
+
+    /// With the broker down from the start nothing is written, and the import is refused as a
+    /// whole rather than reported flow by flow.
+    #[tokio::test]
+    async fn import_with_the_broker_down_writes_nothing() {
+        let (hub, _rx) = online_hub(4);
+        hub.set_connection(ConnectionStatus::Connecting);
+        let items = ["a", "b"].map(manual_flow).to_vec();
+        match hub.import_flows(items, false).await {
+            Err(HubError::Publish(_)) => {}
+            other => panic!("expected Publish, got {other:?}"),
+        }
+        assert!(hub.flows().is_empty());
     }
 }
