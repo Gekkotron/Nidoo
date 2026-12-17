@@ -23,7 +23,7 @@ use crate::nav::{use_back, use_back_anchor};
 use crate::rooms::{FAVORITES, use_group_refresh, use_loaded};
 use crate::screens::home::{card_for, scroll_to_fragment};
 use crate::screens::room::RoomSection;
-use crate::search::{SearchResults, search_results};
+use crate::search::{PageHit, PageKind, SearchResults, page_hits, search_results};
 
 /// Quiet time after the last keystroke before the address, and so the results, follow the field.
 const DEBOUNCE_MS: u32 = 150;
@@ -101,7 +101,11 @@ where
 
 /// What the words found: counts, the cards by room, then the room tiles.
 #[component]
-fn SearchFound(results: Memo<Option<SearchResults>>, query: Memo<String>) -> impl IntoView {
+fn SearchFound(
+    results: Memo<Option<SearchResults>>,
+    pages: Memo<Vec<PageHit>>,
+    query: Memo<String>,
+) -> impl IntoView {
     let lang = use_lang();
     let mark = use_back_anchor();
     let areas = Memo::new(move |_| {
@@ -117,7 +121,8 @@ fn SearchFound(results: Memo<Option<SearchResults>>, query: Memo<String>) -> imp
     let total = move || results.with(|r| r.as_ref().map_or(0, |r| r.total));
     let shown = move || results.with(|r| r.as_ref().map_or(0, |r| r.shown));
     let capped = move || total() > shown();
-    let nothing = move || total() == 0 && rooms.with(Vec::is_empty);
+    let devices_found = move || total() > 0 || rooms.with(|r| !r.is_empty());
+    let nothing = move || !devices_found() && pages.with(Vec::is_empty);
     view! {
         <Show
             when=move || !nothing()
@@ -129,9 +134,11 @@ fn SearchFound(results: Memo<Option<SearchResults>>, query: Memo<String>) -> imp
                 }
             }
         >
-            <p class="search__line" role="status">
-                {move || search_count(lang(), total(), rooms.with(Vec::len))}
-            </p>
+            <Show when=devices_found>
+                <p class="search__line" role="status">
+                    {move || search_count(lang(), total(), rooms.with(Vec::len))}
+                </p>
+            </Show>
             <Show when=capped>
                 <p class="search__line search__line--cap">
                     {move || search_capped(lang(), shown(), total())}
@@ -157,6 +164,40 @@ fn SearchFound(results: Memo<Option<SearchResults>>, query: Memo<String>) -> imp
                                     <A href=format!("/rooms/{}", encode_id(&room.id)) attr:class="search__room">
                                         <span class="search__room-name">{room.name}</span>
                                         <span class="search__room-count">{room.count}</span>
+                                    </A>
+                                }
+                            }
+                        />
+                    </div>
+                </section>
+            </Show>
+            <Show when=move || pages.with(|p| !p.is_empty())>
+                <section class="search__pages">
+                    <h2 class="search__heading">{move || search_text(lang(), SearchText::Pages)}</h2>
+                    <div class="search__page-list">
+                        <For
+                            each=move || pages.get()
+                            key=|p| p.href.clone()
+                            children=move |hit| {
+                                let kind = match hit.kind {
+                                    PageKind::Dashboard => SearchText::PageDashboard,
+                                    PageKind::Flow => SearchText::PageFlow,
+                                    PageKind::Ambiance => SearchText::PageAmbiance,
+                                    PageKind::Settings => SearchText::PageSettings,
+                                };
+                                view! {
+                                    <A href=hit.href attr:class="search__room search__page">
+                                        <span class="search__page-text">
+                                            <span class="search__room-name">{hit.title}</span>
+                                            {hit
+                                                .hint
+                                                .map(|h| {
+                                                    view! { <span class="search__page-hint">{h}</span> }
+                                                })}
+                                        </span>
+                                        <span class="search__room-count">
+                                            {move || search_text(lang(), kind)}
+                                        </span>
                                     </A>
                                 }
                             }
@@ -285,6 +326,17 @@ pub fn SearchScreen() -> impl IntoView {
             })
         })
     });
+    let pages = Memo::new(move |_| {
+        let q = query.get();
+        let lang = lang();
+        house.flows.with(|flows| {
+            house.ambiances.with(|ambiances| {
+                house
+                    .dashboards
+                    .with(|dashboards| page_hits(&q, lang, flows, ambiances, dashboards))
+            })
+        })
+    });
     let searching = Memo::new(move |_| results.with(Option::is_some));
     let has_favorites = Memo::new(move |_| {
         house.areas.with(|areas| {
@@ -343,7 +395,7 @@ pub fn SearchScreen() -> impl IntoView {
                     }
                 }
             >
-                <SearchFound results query />
+                <SearchFound results pages query />
             </Show>
         </div>
     }

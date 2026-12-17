@@ -2,6 +2,7 @@
 //! The Search page: the hint and Favorites, the live filter from the `?q=` of the address, the
 //! accented query, the no-match and cap lines.
 
+use leptos::prelude::Set;
 use nidoo_core::model::Kind;
 use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
@@ -90,4 +91,46 @@ async fn no_match_and_cap_lines() {
         text_of(&m)
     );
     assert_eq!(card_count(&m), 60);
+}
+
+#[wasm_bindgen_test]
+async fn finds_flows_and_settings_pages_beside_devices() {
+    let (areas, entities) = kitchen_house();
+    let m = mount_with("/search?q=kitchen", areas, entities, |house| {
+        house.flows.set(vec![nidoo_api::FlowView {
+            definition: nidoo_core::flow::Flow {
+                id: "kitchen_fan".into(),
+                name: "Kitchen fan at night".into(),
+                ..Default::default()
+            },
+            invalid: None,
+            active_run: None,
+            runs: Vec::new(),
+        }]);
+    })
+    .await;
+    assert!(text_of(&m).contains("Kitchen lamp"));
+    assert!(text_of(&m).contains("Pages"));
+    let link = m
+        .host
+        .query_selector("a.search__page[href='/flows/kitchen_fan']")
+        .unwrap()
+        .expect("the flow's link");
+    assert!(
+        link.text_content()
+            .unwrap()
+            .contains("Kitchen fan at night")
+    );
+
+    type_in(&input(&m), "broker");
+    debounce().await;
+    settle().await;
+    assert!(
+        m.host
+            .query_selector("a.search__page[href='/settings/broker']")
+            .unwrap()
+            .is_some()
+    );
+    assert!(!text_of(&m).contains("Nothing matches"));
+    assert_eq!(card_count(&m), 0);
 }

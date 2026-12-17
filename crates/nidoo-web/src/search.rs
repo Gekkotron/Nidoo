@@ -4,16 +4,137 @@
 use std::collections::BTreeMap;
 
 use nidoo_api::search::{EntityMatcher, Query};
-use nidoo_api::{AreaView, DeviceView, EntityView, GroupView};
+use nidoo_api::{
+    AmbianceView, AreaView, DashboardView, DeviceView, EntityView, FlowView, GroupView,
+};
 use nidoo_core::model::{Kind, UNASSIGNED_AREA};
 use nidoo_core::types::Placement as TypePlacement;
 
+use crate::api::encode_id;
 use crate::groups::hidden_member_ids;
+use crate::i18n::Lang;
 use crate::rooms::{generic_placement, home_counts};
 use crate::screens::home::without_paired_companions;
+use crate::screens::settings::SettingsPage;
 
 /// The most cards a search draws.
 pub const SEARCH_CAP: usize = 60;
+
+/// The most page links a search lists per kind.
+pub const PAGE_CAP: usize = 10;
+
+/// What a page link opens, in the order the results list them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageKind {
+    Dashboard,
+    Flow,
+    Ambiance,
+    Settings,
+}
+
+/// A page (not a device) that matches the words: shown as a link row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageHit {
+    pub kind: PageKind,
+    pub title: String,
+    /// A second line: the description, subtitle or what the settings page holds.
+    pub hint: Option<String>,
+    pub href: String,
+}
+
+/// The dashboards, flows, ambiances and Settings pages whose words match `query` (every word, in
+/// the name, description or id), capped per kind. Empty when the query has no words.
+pub fn page_hits(
+    query: &str,
+    lang: Lang,
+    flows: &[FlowView],
+    ambiances: &[AmbianceView],
+    dashboards: &[DashboardView],
+) -> Vec<PageHit> {
+    let query = Query::parse(query);
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let found = |fields: &[Option<&str>]| {
+        let text = fields
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>()
+            .join("\n");
+        query.text_matches(&text)
+    };
+    let mut hits = Vec::new();
+    let mut push = |kind, rows: Vec<PageHit>| {
+        debug_assert!(rows.iter().all(|r| r.kind == kind));
+        hits.extend(rows.into_iter().take(PAGE_CAP));
+    };
+    push(
+        PageKind::Dashboard,
+        dashboards
+            .iter()
+            .map(|d| &d.dashboard)
+            .filter(|d| found(&[Some(&d.name), Some(&d.id)]))
+            .map(|d| PageHit {
+                kind: PageKind::Dashboard,
+                title: d.name.clone(),
+                hint: None,
+                href: format!("/dashboards/{}", encode_id(&d.id)),
+            })
+            .collect(),
+    );
+    push(
+        PageKind::Flow,
+        flows
+            .iter()
+            .map(|f| &f.definition)
+            .filter(|f| found(&[Some(&f.name), f.description.as_deref(), Some(&f.id)]))
+            .map(|f| PageHit {
+                kind: PageKind::Flow,
+                title: f.name.clone(),
+                hint: f.description.clone().filter(|d| !d.is_empty()),
+                href: format!("/flows/{}", encode_id(&f.id)),
+            })
+            .collect(),
+    );
+    push(
+        PageKind::Ambiance,
+        ambiances
+            .iter()
+            .filter(|a| {
+                let m = a.ambiance.as_ref();
+                found(&[
+                    m.map(|m| m.name.as_str()),
+                    m.and_then(|m| m.subtitle.as_deref()),
+                    Some(&a.id),
+                ])
+            })
+            .map(|a| {
+                let m = a.ambiance.as_ref();
+                PageHit {
+                    kind: PageKind::Ambiance,
+                    title: m.map_or_else(|| a.id.clone(), |m| m.name.clone()),
+                    hint: m.and_then(|m| m.subtitle.clone()).filter(|s| !s.is_empty()),
+                    href: format!("/ambiances/{}", encode_id(&a.id)),
+                }
+            })
+            .collect(),
+    );
+    push(
+        PageKind::Settings,
+        SettingsPage::ALL
+            .into_iter()
+            .filter(|p| found(&[Some(p.title(lang)), Some(p.hint(lang)), Some(p.slug())]))
+            .map(|p| PageHit {
+                kind: PageKind::Settings,
+                title: p.title(lang).to_owned(),
+                hint: Some(p.hint(lang).to_owned()),
+                href: p.href(),
+            })
+            .collect(),
+    );
+    hits
+}
 
 /// One room's matching cards, in display order.
 #[derive(Clone, Debug, PartialEq, Eq)]

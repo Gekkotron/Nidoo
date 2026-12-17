@@ -118,11 +118,11 @@ impl SettingsPage {
         }
     }
 
-    pub(super) fn title(self, lang: Lang) -> &'static str {
+    pub(crate) fn title(self, lang: Lang) -> &'static str {
         text(lang, self.key())
     }
 
-    pub(super) fn hint(self, lang: Lang) -> &'static str {
+    pub(crate) fn hint(self, lang: Lang) -> &'static str {
         settings_text(
             lang,
             match self {
@@ -153,7 +153,7 @@ impl SettingsPage {
         )
     }
 
-    pub(super) fn href(self) -> String {
+    pub(crate) fn href(self) -> String {
         format!("/settings/{}", self.slug())
     }
 

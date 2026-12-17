@@ -48,6 +48,12 @@ impl Query {
         self.all_in(&device_text(device))
     }
 
+    /// True when every word is in `text`, folded here: for names a page shows that are not
+    /// entities (a flow, an ambiance, a dashboard, a settings page).
+    pub fn text_matches(&self, text: &str) -> bool {
+        self.all_in(&fold(text))
+    }
+
     /// True when every word is in the room's id or name.
     pub fn area_matches(&self, area: &AreaView) -> bool {
         self.all_in(&fold(&format!("{}\n{}", area.id, area.name)))

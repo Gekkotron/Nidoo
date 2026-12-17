@@ -95,6 +95,16 @@ pub fn window() -> web_sys::Window {
 
 /// Opens `url` (path and query), then mounts the app over `entities`.
 pub async fn mount(url: &str, areas: Vec<AreaView>, entities: Vec<EntityView>) -> Mounted {
+    mount_with(url, areas, entities, |_| {}).await
+}
+
+/// Like [`mount`], with `seed` run on the house before the app draws (flows, ambiances…).
+pub async fn mount_with(
+    url: &str,
+    areas: Vec<AreaView>,
+    entities: Vec<EntityView>,
+    seed: impl FnOnce(&House),
+) -> Mounted {
     window()
         .history()
         .unwrap()
@@ -108,6 +118,7 @@ pub async fn mount(url: &str, areas: Vec<AreaView>, entities: Vec<EntityView>) -
     house
         .entities
         .set(entities.into_iter().map(|e| (e.id.clone(), e)).collect());
+    seed(&house);
     let app = leptos::mount::mount_to(host.clone().unchecked_into(), move || {
         provide_context(house);
         provide_context(RwSignal::new(Theme::Auto));
