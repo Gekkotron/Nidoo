@@ -127,6 +127,7 @@ pub async fn serve(cfg: &HttpConfig, router: Router) -> anyhow::Result<JoinHandl
         .await
         .with_context(|| format!("binding {}", cfg.bind))?;
     let addr = listener.local_addr().context("local address")?;
+    crate::picture_fetch::set_own_port(addr.port());
     tracing::info!(%addr, "http listening");
     Ok(tokio::spawn(async move {
         if let Err(err) = axum::serve(listener, router).await {
