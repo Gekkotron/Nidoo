@@ -84,15 +84,17 @@ The restart push still goes out if the database is down at that moment, because 
 The device health digest lists the Zigbee devices that need a look:
 
 - **Low battery**: 20 % or less.
-- **Silent**: no message for 3 days or more. A device never heard since the hub started is not counted.
+- **Silent**: no change for 3 days or more (a new value, attribute or availability). A device with nothing on record is not counted.
 - **Weak link**: a link quality under 30 (the scale is 0 to 255).
 - **Offline**: Zigbee2MQTT reports the device offline.
 
-The worst devices (most problems) come first. The device sheet on the Devices page shows **Last seen**, how long ago the device's latest message arrived. It follows the live state of the device's entities, so on a page left open it updates each time the device reports.
+The worst devices (most problems) come first. The device sheet on the Devices page shows **Last seen**, how long ago the device's latest message arrived. It follows the live state of the device's entities, so on a page left open it updates each time the device reports. Right after a hub restart, a device that has not reported yet shows the time of its last recorded value change, which can be older than its last message, until its next message.
 
 Read it with the MCP tool `device_health` or `GET /api/v1/devices/health` ([MCP tools](../reference/mcp-tools.md), [HTTP API](../reference/http-api.md)); both take `battery_pct`, `silent_days` and `weak_link` to change the limits.
 
-With **Notify me** on, the hub looks every hour (the first time 10 minutes after it starts) and pushes one "devices need attention" alert, listing up to eight devices, when a device or a problem is added to the list. A battery going from 19 % to 18 % is not a change, and a device that recovers leaves the list without a push. The next alert replaces the previous one. The push uses the default limits above. To keep a value that wanders around a limit from alerting again and again, a device already flagged stays flagged until it clears the limit by a margin: a weak link until its quality reaches 40, a low battery until it is above 25 %. A problem that cleared and comes back later alerts again.
+With **Notify me** on, the hub looks every hour (the first time 10 minutes after it starts) and pushes one "devices need attention" alert, listing up to eight devices, when a device or a problem is added to the list. A battery going from 19 % to 18 % is not a change, and a device that recovers leaves the list without a push. The next alert replaces the previous one. The push uses the default limits above. To keep a value that wanders around a limit from alerting again and again, a device already flagged stays flagged until it clears the limit by a margin: a weak link until its quality reaches 40, a low battery until it is above 25 %. A problem that cleared and comes back later alerts again. When the last device recovers, the alert is cancelled, so it no longer shows as open on the phone or in the push history.
+
+The watch remembers what it already pushed, and when it last saw each device, in `device-health.json` in the data folder. A hub restart or update therefore does not push the same list again, and does not make a device look silent for longer than it is: the push counts a device's silence from the later of its recorded change and the last time the watch saw it before the restart. The report and the MCP tool use the recorded change alone. The alert's localisation key is `devices.need_attention` ([Push notifications](push-notifications.md#device-health-pushes)).
 
 ## Broker logins
 
