@@ -1,14 +1,15 @@
 //! The system view and its notifications, the supervisor and the network watches.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use nidoo_api::{
-    NetworkWatchSpec, NetworkWatchView, NotifyInput, ReleaseCheckInput, ReleaseView,
-    SupervisorSettings, SupervisorView, SystemView,
+    LogLevel, LogsView, NetworkWatchSpec, NetworkWatchView, NotifyInput, ReleaseCheckInput,
+    ReleaseView, SupervisorSettings, SupervisorView, SystemView,
 };
 
-use super::{Body, HttpError, HubState};
+use super::{Body, HttpError, HubState, bad_request, get_one, optional_limit, parse_query};
+use crate::logging;
 
 /// The stored network watches (`200`); `503` while `[network] enabled` is false.
 pub(super) async fn list_network_watches(
@@ -81,4 +82,20 @@ pub(super) async fn put_supervisor(
 ) -> Result<Json<SupervisorView>, HttpError> {
     let Json(settings) = body?;
     Ok(Json(hub.set_supervisor(settings).await?))
+}
+
+/// The hub's recent log lines (`200`), oldest first, from memory. `level` (default `info`) is
+/// the least severe level to show, `limit` (default and cap: the buffer size) how many of the
+/// newest lines to keep; `400` for a level that is not one or a limit that is not a number.
+pub(super) async fn logs_view(RawQuery(q): RawQuery) -> Result<Json<LogsView>, HttpError> {
+    let params = parse_query(q.as_deref());
+    let floor = match get_one(&params, "level") {
+        None => LogLevel::Info,
+        Some(text) => LogLevel::parse(text).ok_or_else(bad_request)?,
+    };
+    let limit =
+        optional_limit(&params)?.map_or(logging::BUFFER_LINES, |n| n.min(logging::BUFFER_LINES));
+    Ok(Json(LogsView {
+        entries: logging::recent(floor, limit),
+    }))
 }

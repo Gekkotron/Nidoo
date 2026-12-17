@@ -21,6 +21,7 @@ use crate::i18n::history::range_chip;
 use crate::i18n::{Lang, SystemText, system_text, task_name, use_lang, use_system_text};
 use crate::screens::alarm_settings::SwitchRow;
 use crate::screens::broker_logins::BrokerLogins;
+use crate::screens::system_logs::LogsPanel;
 use crate::screens::system_supervisor::SupervisorCard;
 
 /// How often the view is fetched again while the page is open.
@@ -371,6 +372,7 @@ enum Show {
     Disk,
     Temperature,
     Restarts,
+    Logs,
 }
 
 impl Show {
@@ -381,6 +383,7 @@ impl Show {
             "disk" => Self::Disk,
             "temperature" => Self::Temperature,
             "restarts" => Self::Restarts,
+            "logs" => Self::Logs,
             _ => return None,
         })
     }
@@ -393,6 +396,7 @@ impl Show {
             Self::Disk => SystemText::Disk,
             Self::Temperature => SystemText::Temperature,
             Self::Restarts => SystemText::RestartsHeading,
+            Self::Logs => SystemText::LogsHeading,
         }
     }
 
@@ -403,7 +407,7 @@ impl Show {
             Self::Ram => Some(system_text(lang, SystemText::UnitMb)),
             Self::Disk => Some(system_text(lang, SystemText::UnitGb)),
             Self::Temperature => Some("°C"),
-            Self::Restarts => None,
+            Self::Restarts | Self::Logs => None,
         }
     }
 
@@ -415,7 +419,7 @@ impl Show {
             Self::Ram => Some((ids::RAM_USED, Some(ids::RAM_HUB), Server, HubLine)),
             Self::Disk => Some((ids::DISK_USED, Some(ids::DB_SIZE), Disk, Database)),
             Self::Temperature => Some((ids::TEMPERATURE, None, Server, HubLine)),
-            Self::Restarts => None,
+            Self::Restarts | Self::Logs => None,
         }
     }
 }
@@ -509,6 +513,7 @@ fn Detail(show: Show, data: RwSignal<Option<SystemView>>) -> impl IntoView {
             />
         }
         .into_any(),
+        None if show == Show::Logs => view! { <LogsPanel /> }.into_any(),
         None => view! {
             {move || {
                 data.get()
@@ -668,6 +673,9 @@ pub fn SystemSettingsPage() -> impl IntoView {
                                     .map(|e| view! { <p class="home-settings__error">{e}</p> })
                             }}
                         </div>
+                        <A href=format!("{HREF}?show=logs") attr:class="system__logs-link">
+                            <span class="system__label">{move || t(SystemText::LogsHeading)}</span>
+                        </A>
                         <BrokerLogins />
                         <SupervisorCard />
                     }

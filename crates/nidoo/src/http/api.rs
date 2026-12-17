@@ -62,7 +62,7 @@ use history::{
 use home::{home_settings, put_home_settings, solar, weather};
 use media::{camera_latest, camera_stream, cameras, media};
 use system::{
-    delete_network_watch, list_network_watches, put_network_watch, put_supervisor,
+    delete_network_watch, list_network_watches, logs_view, put_network_watch, put_supervisor,
     put_system_notify, put_update_check, release_view, supervisor_view, system_view,
 };
 
@@ -137,6 +137,7 @@ fn short_routes() -> Router<Arc<Hub>> {
             put(put_network_watch).delete(delete_network_watch),
         )
         .route("/system", get(system_view))
+        .route("/system/logs", get(logs_view))
         .route("/system/notify", put(put_system_notify))
         .route("/system/update", get(release_view).put(put_update_check))
         .route("/supervisor", get(supervisor_view).put(put_supervisor))

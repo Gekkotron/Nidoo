@@ -3166,6 +3166,19 @@ async fn system_view_is_served() {
 }
 
 #[tokio::test]
+async fn system_logs_are_served_and_validate_their_query() {
+    let server = Server::start().await;
+    let res = server.get("/api/v1/system/logs?level=warn&limit=5").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let view: Value = res.json().await.expect("json");
+    assert!(view["entries"].is_array(), "{view}");
+    for bad in ["level=loud", "limit=many"] {
+        let res = server.get(&format!("/api/v1/system/logs?{bad}")).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+#[tokio::test]
 async fn put_system_notify_rejects_unknown_fields() {
     let server = Server::start().await;
     let res = server

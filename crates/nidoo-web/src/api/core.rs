@@ -3,9 +3,9 @@
 use gloo_net::http::{Request, Response};
 use nidoo_api::{
     ApiError, CamerasView, CommandResponse, Dashboard, DashboardReorder, DashboardView, EntityView,
-    FlowView, FlowWriteOutcome, FlowsConfigView, GroupSpec, GroupView, NetworkWatchSpec,
-    NetworkWatchView, NotifyInput, OverridePatch, ReleaseCheckInput, ReleaseView, RunView,
-    SchedulePreview, SupervisorSettings, SupervisorView, SystemView,
+    FlowView, FlowWriteOutcome, FlowsConfigView, GroupSpec, GroupView, LogLevel, LogsView,
+    NetworkWatchSpec, NetworkWatchView, NotifyInput, OverridePatch, ReleaseCheckInput, ReleaseView,
+    RunView, SchedulePreview, SupervisorSettings, SupervisorView, SystemView,
 };
 use nidoo_core::flow::Flow;
 use nidoo_core::model::{AreasDocument, Command};
@@ -268,6 +268,13 @@ pub async fn set_network_watch(
 /// The system health view: uptime, machine figures, counters and service states.
 pub async fn get_system() -> Result<SystemView, ApiError> {
     let response = check(Request::get("/api/v1/system").build(), None).await?;
+    read_json(response).await
+}
+
+/// The hub's recent log lines at `level` or more severe, oldest first.
+pub async fn get_system_logs(level: LogLevel) -> Result<LogsView, ApiError> {
+    let url = format!("/api/v1/system/logs?level={}", level.as_str());
+    let response = check(Request::get(&url).build(), None).await?;
     read_json(response).await
 }
 

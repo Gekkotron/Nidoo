@@ -46,6 +46,10 @@ The same view is at [`GET /api/v1/system`](../reference/http-api.md#system-healt
 
 The uptime percentage is the time the hub was up in the last 30 days, divided by that window. A hub younger than 30 days is measured from its first start, so it is not marked down for time before it existed. With no restart recorded it reads 100 %.
 
+## Logs
+
+The **Logs** link at the bottom of the page opens the hub's own log: the last 1000 lines it wrote since it started, newest at the bottom, errors in red and warnings in amber. The chips pick the least severe level shown (Errors, Warnings, Info or Debug), **Refresh** reads it again, and **Copy** puts the lines on the clipboard, each with its time, to paste into a bug report. The log is kept in memory only, so a restart empties it, and it holds only what the hub's log level lets through (`[log] level`, `info` by default): Debug has lines only when the hub runs at `debug`. Like the rest of the page, it needs no login, so do not expose the hub to the internet.
+
 ## Clean and unexpected stops
 
 The hub writes a small file, `system-heartbeat.json`, in its data directory (`./data/` for the Docker install). While it runs it refreshes the file every minute. When it stops on purpose, it writes a note that the stop was clean, with the time.
