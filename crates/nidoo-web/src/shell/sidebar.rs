@@ -11,9 +11,13 @@ use crate::api::encode_id;
 use crate::app::landing_path;
 use crate::components::new_room::NewRoom;
 use crate::components::status_pill::StatusPill;
-use crate::dashboards::create_dashboard;
+use crate::components::toast::Toasts;
+use crate::dashboards::{create_dashboard, import_dashboard};
 use crate::house::House;
-use crate::i18n::{AssistantText, Key, Lang, assistant_text, unseen_alerts, use_text};
+use crate::i18n::{
+    AssistantText, DashText, Key, Lang, assistant_text, dash_text, unseen_alerts, use_lang,
+    use_text,
+};
 use crate::icons::{
     ALARM_CLOCK, BELL, BOLT, CHART, FLOW_NODES, GEAR, HOUSE, LAYERS, PLUS, SHIELD, SPARKLE, SPEECH,
     THERMOMETER,
@@ -105,6 +109,35 @@ pub fn Sidebar(
             creating.try_set(false);
             if let Some(id) = created {
                 navigate(&format!("/dashboards/{id}?edit=1"), Default::default());
+            }
+        });
+    };
+
+    // A picked JSON file becomes a new dashboard, which opens like a new one does.
+    let toasts = expect_context::<Toasts>();
+    let import_nav = use_navigate();
+    let dash_lang = use_lang();
+    let on_import_file = move |ev: leptos::ev::Event| {
+        let input = event_target::<web_sys::HtmlInputElement>(&ev);
+        let Some(file) = input.files().and_then(|f| f.get(0)) else {
+            return;
+        };
+        let navigate = import_nav.clone();
+        let language = lang.map_or(Lang::En, |l| l.get_untracked());
+        spawn_local(async move {
+            let read = wasm_bindgen_futures::JsFuture::from(file.text())
+                .await
+                .ok()
+                .and_then(|v| v.as_string());
+            // The same file can be picked again after a fix.
+            input.set_value("");
+            let Some(text) = read else {
+                toasts.push(crate::i18n::flows::flow_import_unreadable(language));
+                return;
+            };
+            match import_dashboard(house, language, &text).await {
+                Ok(id) => navigate(&format!("/dashboards/{id}?edit=1"), Default::default()),
+                Err(message) => toasts.push(message),
             }
         });
     };
@@ -216,6 +249,16 @@ pub fn Sidebar(
                             <span class="sidebar__new-glyph" inner_html=PLUS></span>
                             {move || t(Key::NewDashboard)}
                         </button>
+                        <label class="sidebar__sublink sidebar__new">
+                            <span class="sidebar__new-glyph" inner_html=PLUS></span>
+                            {move || dash_text(dash_lang(), DashText::ImportJson)}
+                            <input
+                                type="file"
+                                accept=".json,application/json"
+                                hidden
+                                on:change=on_import_file
+                            />
+                        </label>
                     </li>
                     <li>
                         <a class="sidebar__link" href="/ambiances" aria-current=current(Section::Ambiances)>

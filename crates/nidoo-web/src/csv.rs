@@ -127,13 +127,23 @@ pub fn file_name(what: &str, tag: &str) -> String {
 }
 
 /// Hands `csv` to the browser as a file called `name`.
-#[cfg(target_arch = "wasm32")]
 pub fn download(name: &str, csv: &str) {
+    download_as(name, csv, "text/csv;charset=utf-8");
+}
+
+/// Hands `json` to the browser as a file called `name`.
+pub fn download_json(name: &str, json: &str) {
+    download_as(name, json, "application/json");
+}
+
+/// Hands `body` to the browser as a file called `name`, of content type `mime`.
+#[cfg(target_arch = "wasm32")]
+pub fn download_as(name: &str, body: &str, mime: &str) {
     use wasm_bindgen::JsCast;
     let run = || -> Option<()> {
-        let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(csv));
+        let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(body));
         let opts = web_sys::BlobPropertyBag::new();
-        opts.set_type("text/csv;charset=utf-8");
+        opts.set_type(mime);
         let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts).ok()?;
         let url = web_sys::Url::create_object_url_with_blob(&blob).ok()?;
         let click = || -> Option<()> {
@@ -165,7 +175,7 @@ pub fn download(name: &str, csv: &str) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn download(_name: &str, _csv: &str) {}
+pub fn download_as(_name: &str, _body: &str, _mime: &str) {}
 
 #[cfg(test)]
 mod tests {

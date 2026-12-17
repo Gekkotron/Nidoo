@@ -2,6 +2,8 @@
 
 mod layout;
 mod model;
+mod share;
 
 pub use layout::*;
 pub use model::*;
+pub use share::*;
