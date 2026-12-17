@@ -726,14 +726,23 @@ async fn rename_keeps_group_fields() {
 
 /// Opens `/ws` with an `Origin` header; the handshake error's status when refused.
 async fn ws_with_origin(server: &Server, origin: &str) -> Result<Ws, StatusCode> {
+    ws_with_headers(server, &[("origin", origin)]).await
+}
+
+/// Opens `/ws` with extra headers (set after the client's own, so they replace `Host`).
+async fn ws_with_headers(server: &Server, headers: &[(&str, &str)]) -> Result<Ws, StatusCode> {
     use tokio_tungstenite::tungstenite::Error;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut request = format!("ws://{}/ws", server.addr)
         .into_client_request()
         .expect("request");
-    request
-        .headers_mut()
-        .insert("origin", origin.parse().expect("header"));
+    for (name, value) in headers {
+        let name = tokio_tungstenite::tungstenite::http::HeaderName::from_bytes(name.as_bytes())
+            .expect("header name");
+        request
+            .headers_mut()
+            .insert(name, value.parse().expect("header"));
+    }
     match tokio_tungstenite::connect_async(request).await {
         Ok((stream, _)) => Ok(stream),
         Err(Error::Http(response)) => {
@@ -752,6 +761,53 @@ async fn ws_refuses_a_page_from_another_origin() {
     let same = format!("http://{}", server.addr);
     let mut ws = ws_with_origin(&server, &same).await.expect("same origin");
     assert_eq!(next_json(&mut ws).await["type"], "snapshot");
+}
+
+/// A reverse proxy that rewrites `Host` to the hub's address (nginx's default) keeps the
+/// page's own host in `X-Forwarded-Host`, which a browser page cannot set on a handshake.
+#[tokio::test]
+async fn ws_behind_a_proxy_matches_the_forwarded_host() {
+    let server = Server::start().await;
+    let backend = server.addr.to_string();
+    let page = "https://nidoo.example.com";
+
+    let mut ws = ws_with_headers(
+        &server,
+        &[
+            ("origin", page),
+            ("host", &backend),
+            ("x-forwarded-host", "nidoo.example.com"),
+        ],
+    )
+    .await
+    .expect("the proxied page");
+    assert_eq!(next_json(&mut ws).await["type"], "snapshot");
+
+    // Proxies in a chain append theirs: any host of the list is the page's.
+    let chained = ws_with_headers(
+        &server,
+        &[
+            ("origin", page),
+            ("host", &backend),
+            ("x-forwarded-host", "nidoo.example.com, inner.lan"),
+        ],
+    )
+    .await;
+    assert!(chained.is_ok(), "the first proxy's host");
+
+    let refused = ws_with_headers(
+        &server,
+        &[
+            ("origin", "https://evil.example"),
+            ("host", &backend),
+            ("x-forwarded-host", "nidoo.example.com"),
+        ],
+    )
+    .await;
+    assert_eq!(refused.err(), Some(StatusCode::FORBIDDEN));
+
+    let no_forwarded = ws_with_headers(&server, &[("origin", page), ("host", &backend)]).await;
+    assert_eq!(no_forwarded.err(), Some(StatusCode::FORBIDDEN));
 }
 
 #[tokio::test]

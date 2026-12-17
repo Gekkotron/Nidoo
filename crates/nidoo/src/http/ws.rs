@@ -41,19 +41,30 @@ pub(super) async fn upgrade(
         .on_upgrade(move |socket| run(socket, hub, permit))
 }
 
-/// True when there is no `Origin`, or its host (and port) is the one the request was sent to.
+/// The header a reverse proxy that rewrites `Host` keeps the page's own host in.
+const X_FORWARDED_HOST: &str = "x-forwarded-host";
+
+/// True when there is no `Origin`, or its host (and port) is the one the request was sent to:
+/// the `Host` header, or one of the hosts in `X-Forwarded-Host` for a reverse proxy that
+/// rewrites `Host` to the hub's address. A browser page cannot set `X-Forwarded-Host` on a
+/// WebSocket handshake, so accepting it lets no cross-origin page in.
 fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(ORIGIN) else {
         return true;
     };
+    let Some((_, authority)) = origin.to_str().ok().and_then(|o| o.split_once("://")) else {
+        return false;
+    };
     let host = headers.get(HOST).and_then(|h| h.to_str().ok());
-    let origin = origin.to_str().ok();
-    match (origin, host) {
-        (Some(origin), Some(host)) => origin
-            .split_once("://")
-            .is_some_and(|(_, authority)| authority.eq_ignore_ascii_case(host)),
-        _ => false,
-    }
+    let forwarded = headers
+        .get_all(X_FORWARDED_HOST)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|h| h.split(','))
+        .map(str::trim);
+    host.into_iter()
+        .chain(forwarded)
+        .any(|host| authority.eq_ignore_ascii_case(host))
 }
 
 /// Subscribes before taking the snapshot so no event falls between the two; a client that

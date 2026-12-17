@@ -347,7 +347,7 @@ Energies are kWh (the day figures), powers kW (the period values, the means over
 
 ## WebSocket
 
-`GET /ws` upgrades to a WebSocket. The hub sends a `snapshot` frame first, then every hub event as a JSON text frame tagged by `type`. It subscribes before it takes the snapshot, so no event falls between the two. A client that falls behind gets a fresh `snapshot` instead of being dropped. Incoming frames are ignored.
+`GET /ws` upgrades to a WebSocket. The hub sends a `snapshot` frame first, then every hub event as a JSON text frame tagged by `type`. It subscribes before it takes the snapshot, so no event falls between the two. A client that falls behind gets a fresh `snapshot` instead of being dropped. Incoming frames are ignored. A browser page is let in only when its `Origin` names the address the request came to: the `Host` header, or a host in `X-Forwarded-Host` (see [Security](../users/security.md)); anything else gets `403`. A client that sends no `Origin` is let in.
 
 | Route | What it does |
 | --- | --- |
