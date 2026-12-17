@@ -1,13 +1,13 @@
 //! Entities: the snapshot, commands, overrides, areas, pictures, virtual entities and alerts.
 
 use axum::Json;
-use axum::extract::{Path, RawQuery, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use nidoo_api::{
-    AlertView, AreaView, CommandResponse, EntityView, IgnoredView, OverridePatch, Snapshot,
-    VirtualSpec,
+    AlertView, AreaView, CommandResponse, EntityView, HealthQuery, HealthReport, IgnoredView,
+    OverridePatch, Snapshot, VirtualSpec,
 };
 use nidoo_core::model::{AreasDocument, Command};
 
@@ -64,6 +64,15 @@ fn picture_response(content_type: &str, body: impl Into<axum::body::Body>) -> Re
 
 pub(super) async fn snapshot(State(hub): HubState) -> Json<Snapshot> {
     Json(hub.snapshot())
+}
+
+/// The device health digest (`200`): the devices with a low battery, no message for days, a weak
+/// link or offline. `battery_pct`, `silent_days` and `weak_link` override the limits.
+pub(super) async fn device_health(
+    State(hub): HubState,
+    Query(query): Query<HealthQuery>,
+) -> Json<HealthReport> {
+    Json(hub.device_health(query.thresholds()))
 }
 
 pub(super) async fn command(

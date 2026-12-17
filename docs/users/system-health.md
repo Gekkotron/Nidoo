@@ -73,10 +73,26 @@ At the bottom of the page, **Notify me** is off by default. Turn it on to receiv
 - **Hub restarted after a task failure**: one push after the restart that names the part that failed, such as "The flow engine failed and the hub restarted (down 1 min)." If the same part fails again within an hour (a restart loop), no new push is sent; every restart still appears in the restart list.
 - **History lost states**: one push once the history stops dropping states, with how many were lost and between which times, such as "History lost 1240 states between 14:02 and 14:09." It is sent once per episode, not once per state.
 - **Broker, Zigbee2MQTT or database unreachable** for 5 minutes in a row: one "unreachable" push. When it answers again, one "reachable again" push follows. A shorter outage sends nothing, in either direction.
+- **Devices need attention**: the [device health](#device-health) digest, when the list of devices with a problem changes.
 
 The switch is also `PUT /api/v1/system/notify` in the [HTTP API](../reference/http-api.md#system-health).
 
 The restart push still goes out if the database is down at that moment, because the hub keeps the restart record until the database is back.
+
+## Device health
+
+The device health digest lists the Zigbee devices that need a look:
+
+- **Low battery**: 20 % or less.
+- **Silent**: no message for 3 days or more. A device never heard since the hub started is not counted.
+- **Weak link**: a link quality under 30 (the scale is 0 to 255).
+- **Offline**: Zigbee2MQTT reports the device offline.
+
+The worst devices (most problems) come first. The device sheet on the Devices page shows **Last seen**, the time of the device's latest message.
+
+Read it with the MCP tool `device_health` or `GET /api/v1/devices/health` ([MCP tools](../reference/mcp-tools.md), [HTTP API](../reference/http-api.md)); both take `battery_pct`, `silent_days` and `weak_link` to change the limits.
+
+With **Notify me** on, the hub looks every hour (the first time 10 minutes after it starts) and pushes one "devices need attention" alert, listing up to eight devices, when the set of devices with a problem changes. A battery going from 19 % to 18 % is not a change. The next alert replaces the previous one, and nothing is sent when every device is fine. The push uses the default limits above.
 
 ## Broker logins
 

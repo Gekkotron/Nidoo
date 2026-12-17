@@ -46,8 +46,8 @@ use dashboards::{
 use energy::energy_cost_report;
 use entities::{
     alert_action, alerts, clear_override, command, create_area, delete_area, delete_virtual,
-    entity_picture, ignored, push_status, put_virtual, rename_area, reorder_areas, set_areas,
-    set_override, snapshot,
+    device_health, entity_picture, ignored, push_status, put_virtual, rename_area, reorder_areas,
+    set_areas, set_override, snapshot,
 };
 use flows::{
     delete_flow, edit_flow_labels, flow_labels, flows, flows_config, get_flow, put_flow, run_flow,
@@ -88,6 +88,7 @@ pub(super) fn routes(limits: Limits) -> Router<Arc<Hub>> {
 fn short_routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/snapshot", get(snapshot))
+        .route("/devices/health", get(device_health))
         .route("/entities/{id}/command", post(command))
         .route(
             "/entities/{id}/override",
