@@ -2,16 +2,18 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use nidoo_api::{
-    FlowLabelsView, FlowView, FlowWriteOutcome, FlowsConfigView, LabelEdit, LabelSwitchBody,
-    LabelSwitchResult, RunView, SchedulePreview,
+    FLOW_BUNDLE_FORMAT, FLOW_BUNDLE_VERSION, FlowImportReport, FlowLabelsView, FlowView,
+    FlowWriteOutcome, FlowsConfigView, LabelEdit, LabelSwitchBody, LabelSwitchResult, RunView,
+    SchedulePreview,
 };
 use nidoo_core::flow::Flow;
 
 use crate::hub::HubError;
 
-use super::{Body, HttpError, HubState, id_mismatch, optional_limit, parse_query};
+use super::{Body, HttpError, HubState, get_one, id_mismatch, optional_limit, parse_query};
 
 /// Every flow with its engine state; an optional `?limit=` keeps the first ones.
 pub(super) async fn flows(
@@ -217,4 +219,79 @@ pub(super) async fn schedule_preview(
         error: err.to_string(),
     })?;
     Ok(Json(preview))
+}
+
+/// The flows as a downloadable bundle file: `?ids=a,b` picks some, none means every valid flow.
+/// `404` for an id that is not a valid flow.
+pub(super) async fn export_flows(
+    State(hub): HubState,
+    RawQuery(q): RawQuery,
+) -> Result<Response, HttpError> {
+    let params = parse_query(q.as_deref());
+    let ids: Option<Vec<String>> = get_one(&params, "ids").map(|list| {
+        list.split(',')
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect()
+    });
+    let bundle = hub.export_flows(ids.as_deref())?;
+    // Ids are `[a-z0-9_-]`, so they are safe in a header.
+    let name = match bundle.flows.as_slice() {
+        [one] if ids.is_some() => one.id.clone(),
+        _ => "nidoo-flows".to_owned(),
+    };
+    let disposition = format!("attachment; filename=\"{name}.json\"");
+    Ok(([(header::CONTENT_DISPOSITION, disposition)], Json(bundle)).into_response())
+}
+
+/// Reads a bundle file, one bare flow or an array of flows into the flows to write.
+fn bundle_items(value: serde_json::Value) -> Result<Vec<serde_json::Value>, HttpError> {
+    let refuse = |error: String| HttpError {
+        status: StatusCode::UNPROCESSABLE_ENTITY,
+        error,
+    };
+    match value {
+        serde_json::Value::Array(items) => Ok(items),
+        serde_json::Value::Object(mut object) if object.contains_key("format") => {
+            let format = object.get("format").and_then(|v| v.as_str());
+            if format != Some(FLOW_BUNDLE_FORMAT) {
+                return Err(refuse(format!(
+                    "not a flow file: its format is not `{FLOW_BUNDLE_FORMAT}`"
+                )));
+            }
+            if object.get("version").and_then(|v| v.as_u64())
+                != Some(u64::from(FLOW_BUNDLE_VERSION))
+            {
+                return Err(refuse(format!(
+                    "unsupported flow file version (this hub reads version {FLOW_BUNDLE_VERSION})"
+                )));
+            }
+            match object.remove("flows") {
+                Some(serde_json::Value::Array(items)) => Ok(items),
+                _ => Err(refuse("the flow file has no `flows` list".to_owned())),
+            }
+        }
+        serde_json::Value::Object(object) if object.contains_key("nodes") => {
+            Ok(vec![serde_json::Value::Object(object)])
+        }
+        _ => Err(refuse(
+            "not a flow file: expected a bundle, a flow or a list of flows".to_owned(),
+        )),
+    }
+}
+
+/// Writes the flows of a bundle file (or a bare flow, or a list). `?overwrite=true` replaces a
+/// flow whose id exists; without it that flow is skipped. Each flow is checked like a `PUT`, and
+/// one the house refuses is reported without stopping the others. `422` for a body that is not
+/// flows, `503` while the broker link is down.
+pub(super) async fn import_flows(
+    State(hub): HubState,
+    RawQuery(q): RawQuery,
+    body: Body<serde_json::Value>,
+) -> Result<Json<FlowImportReport>, HttpError> {
+    let Json(value) = body?;
+    let params = parse_query(q.as_deref());
+    let overwrite = get_one(&params, "overwrite") == Some("true");
+    let items = bundle_items(value)?;
+    Ok(Json(hub.import_flows(items, overwrite).await?))
 }

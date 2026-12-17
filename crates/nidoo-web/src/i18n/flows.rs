@@ -157,6 +157,8 @@ pub enum FlowText {
     NoFlowsMatch,
     ClearFilters,
     NoFlowsYet,
+    ExportFlows,
+    ImportFlows,
     NoRunsYet,
     FixFlowFirst,
     FlowActions,
@@ -525,6 +527,8 @@ impl FlowText {
         FlowText::NoFlowsMatch,
         FlowText::ClearFilters,
         FlowText::NoFlowsYet,
+        FlowText::ExportFlows,
+        FlowText::ImportFlows,
         FlowText::NoRunsYet,
         FlowText::FixFlowFirst,
         FlowText::FlowActions,
@@ -969,6 +973,8 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
             "No flows yet. Ask the assistant to create one.",
             "Aucune automatisation pour l'instant. Demandez à l'assistant d'en créer une.",
         ),
+        T::ExportFlows => ("Export", "Exporter"),
+        T::ImportFlows => ("Import", "Importer"),
         T::NoRunsYet => ("No runs yet", "Aucun lancement pour l'instant"),
         T::FixFlowFirst => (
             "Fix this flow first",
@@ -2283,3 +2289,44 @@ pub fn custom_schedule(lang: Lang, cron: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// The toast after an import: « 2 imported, 1 skipped (already there), 1 refused: porch (…). ».
+pub fn flow_import_result(lang: Lang, r: &nidoo_api::FlowImportReport) -> String {
+    let fr = lang == Lang::Fr;
+    let mut parts = Vec::new();
+    let n = r.imported.len();
+    parts.push(if fr {
+        format!("{n} importée{}", if n > 1 { "s" } else { "" })
+    } else {
+        format!("{n} imported")
+    });
+    if !r.skipped.is_empty() {
+        let n = r.skipped.len();
+        parts.push(if fr {
+            format!(
+                "{n} déjà présente{}, ignorée{}",
+                if n > 1 { "s" } else { "" },
+                if n > 1 { "s" } else { "" }
+            )
+        } else {
+            format!("{n} skipped (already there)")
+        });
+    }
+    for issue in &r.failed {
+        parts.push(if fr {
+            format!("refusée : {} ({})", issue.id, issue.reason)
+        } else {
+            format!("refused: {} ({})", issue.id, issue.reason)
+        });
+    }
+    format!("{}.", parts.join(", "))
+}
+
+/// The toast when the picked file cannot be read or is not JSON.
+pub fn flow_import_unreadable(lang: Lang) -> &'static str {
+    if lang == Lang::Fr {
+        "Ce fichier n'est pas lisible."
+    } else {
+        "This file cannot be read."
+    }
+}

@@ -19,7 +19,9 @@ use crate::flow_list::{
     encode_prefs,
 };
 use crate::house::House;
-use crate::i18n::flows::{FlowText, flow_text, label_switch_result};
+use crate::i18n::flows::{
+    FlowText, flow_import_result, flow_import_unreadable, flow_text, label_switch_result,
+};
 use crate::i18n::{Key, Lang, text, use_lang};
 use bar::FlowsBar;
 use card::FlowCard;
@@ -370,6 +372,32 @@ pub fn FlowsScreen() -> impl IntoView {
     let section_keys = Memo::new(move |_| {
         sections.with(|all| all.iter().map(|s| s.key.clone()).collect::<Vec<_>>())
     });
+    let toasts = expect_context::<Toasts>();
+    let on_import_file = move |ev: leptos::ev::Event| {
+        let input = event_target::<web_sys::HtmlInputElement>(&ev);
+        let Some(file) = input.files().and_then(|f| f.get(0)) else {
+            return;
+        };
+        spawn_local(async move {
+            let read = wasm_bindgen_futures::JsFuture::from(file.text())
+                .await
+                .ok()
+                .and_then(|v| v.as_string());
+            // The same file can be picked again after a fix.
+            input.set_value("");
+            let lang = lang();
+            let Some(file) =
+                read.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            else {
+                toasts.push(flow_import_unreadable(lang));
+                return;
+            };
+            match crate::api::import_flows(&file).await {
+                Ok(report) => toasts.push(flow_import_result(lang, &report)),
+                Err(err) => toasts.push(err.error),
+            }
+        });
+    };
     let body = move || {
         let (mode, grouping) = layout.get();
         if empty.get() {
@@ -399,9 +427,28 @@ pub fn FlowsScreen() -> impl IntoView {
                 <div class="sheet__titles">
                     <h1 class="sheet__title">{move || flow_text(lang(), FlowText::PageTitle)}</h1>
                 </div>
-                <A href="/flows/new" attr:class="btn flows-new">
-                    {move || text(lang(), Key::NewFlow)}
-                </A>
+                <div class="flows-actions">
+                    <a
+                        class="btn flows-export"
+                        href="/api/v1/flow-files/export"
+                        download="nidoo-flows.json"
+                    >
+                        {move || flow_text(lang(), FlowText::ExportFlows)}
+                    </a>
+                    <label class="btn flows-import">
+                        {move || flow_text(lang(), FlowText::ImportFlows)}
+                        <input
+                            type="file"
+                            class="flows-import__file"
+                            accept=".json,application/json"
+                            hidden
+                            on:change=on_import_file
+                        />
+                    </label>
+                    <A href="/flows/new" attr:class="btn flows-new">
+                        {move || text(lang(), Key::NewFlow)}
+                    </A>
+                </div>
             </header>
             <Show
                 when=move || house.flows.with(|f| !f.is_empty())

@@ -2279,6 +2279,23 @@ button.switch:disabled {
   justify-content: space-between;
 }
 
+.flows-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.flows-export,
+.flows-import {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
 .flows-new {
   flex: none;
   display: inline-flex;
