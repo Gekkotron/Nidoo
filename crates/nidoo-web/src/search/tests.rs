@@ -195,3 +195,150 @@ fn room_hits_with_sidebar_count_never_unassigned() {
     let r = search_results("unassigned", all.iter(), &areas, &[], &BTreeMap::new()).unwrap();
     assert!(r.rooms.is_empty());
 }
+
+mod pages {
+    use super::super::{PAGE_CAP, PageKind, page_hits};
+    use crate::i18n::Lang;
+    use nidoo_api::{AmbianceView, Dashboard, DashboardView, FlowView};
+    use nidoo_core::flow::Flow;
+
+    fn flow(id: &str, name: &str, description: Option<&str>) -> FlowView {
+        FlowView {
+            definition: Flow {
+                id: id.into(),
+                name: name.into(),
+                description: description.map(Into::into),
+                ..Flow::default()
+            },
+            invalid: None,
+            active_run: None,
+            runs: Vec::new(),
+        }
+    }
+
+    fn ambiance(id: &str, name: &str, subtitle: Option<&str>) -> AmbianceView {
+        AmbianceView {
+            id: id.into(),
+            ambiance: Some(nidoo_api::Ambiance {
+                id: id.into(),
+                name: name.into(),
+                subtitle: subtitle.map(Into::into),
+                icon: None,
+                pinned: false,
+                order: 0,
+                actions: Vec::new(),
+                extra: Default::default(),
+            }),
+            invalid: None,
+        }
+    }
+
+    fn dashboard(id: &str, name: &str) -> DashboardView {
+        DashboardView {
+            dashboard: Dashboard {
+                id: id.into(),
+                name: name.into(),
+                order: 0,
+                widgets: Vec::new(),
+                show_header: false,
+            },
+            synthesized: false,
+        }
+    }
+
+    fn hits(
+        q: &str,
+        f: &[FlowView],
+        a: &[AmbianceView],
+        d: &[DashboardView],
+    ) -> Vec<(PageKind, String)> {
+        page_hits(q, Lang::En, f, a, d)
+            .into_iter()
+            .map(|h| (h.kind, h.href))
+            .collect()
+    }
+
+    #[test]
+    fn no_words_no_hits() {
+        assert!(hits("", &[flow("a", "Alpha", None)], &[], &[]).is_empty());
+        assert!(hits("the", &[flow("a", "Alpha", None)], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn finds_each_kind_with_its_link() {
+        let f = [flow("porch_light", "Porch light at dusk", None)];
+        let a = [ambiance("movie", "Movie night", Some("Dim and warm"))];
+        let d = [dashboard("main", "Main wall")];
+        assert_eq!(
+            hits("porch", &f, &a, &d),
+            [(PageKind::Flow, "/flows/porch_light".to_owned())]
+        );
+        assert_eq!(
+            hits("warm", &f, &a, &d),
+            [(PageKind::Ambiance, "/ambiances/movie".to_owned())]
+        );
+        assert_eq!(
+            hits("wall", &f, &a, &d),
+            [(PageKind::Dashboard, "/dashboards/main".to_owned())]
+        );
+    }
+
+    #[test]
+    fn matches_description_id_and_folds_accents() {
+        let f = [flow("x1", "Arrosage", Some("Éteint le jardin"))];
+        assert_eq!(hits("eteint jardin", &f, &[], &[]).len(), 1);
+        assert_eq!(hits("x1", &f, &[], &[]).len(), 1);
+        assert!(hits("garage", &f, &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn every_word_must_match() {
+        let f = [flow("a", "Porch light", None), flow("b", "Porch fan", None)];
+        assert_eq!(hits("porch fan", &f, &[], &[]).len(), 1);
+    }
+
+    #[test]
+    fn unreadable_ambiance_is_found_by_its_id() {
+        let a = [AmbianceView {
+            id: "broken".into(),
+            ambiance: None,
+            invalid: Some("bad".into()),
+        }];
+        assert_eq!(hits("broken", &[], &a, &[]).len(), 1);
+    }
+
+    #[test]
+    fn settings_pages_are_found_by_title_in_either_language() {
+        let en = page_hits("broker", Lang::En, &[], &[], &[]);
+        assert!(en.iter().any(|h| h.href == "/settings/broker"));
+        assert!(en.iter().all(|h| h.kind == PageKind::Settings));
+        let fr = page_hits("sauvegarde", Lang::Fr, &[], &[], &[]);
+        assert!(fr.iter().any(|h| h.href == "/settings/backup"));
+    }
+
+    #[test]
+    fn ids_are_encoded_in_the_link() {
+        let f = [flow("a b", "Spaced", None)];
+        assert_eq!(hits("spaced", &f, &[], &[])[0].1, "/flows/a%20b");
+    }
+
+    #[test]
+    fn each_kind_is_capped() {
+        let f: Vec<FlowView> = (0..PAGE_CAP + 5)
+            .map(|i| flow(&format!("f{i}"), &format!("Lamp flow {i}"), None))
+            .collect();
+        assert_eq!(hits("lamp", &f, &[], &[]).len(), PAGE_CAP);
+    }
+
+    #[test]
+    fn order_is_dashboards_flows_ambiances_settings() {
+        let f = [flow("f", "Zebra flow", None)];
+        let a = [ambiance("a", "Zebra mood", None)];
+        let d = [dashboard("d", "Zebra board")];
+        let kinds: Vec<PageKind> = hits("zebra", &f, &a, &d).into_iter().map(|h| h.0).collect();
+        assert_eq!(
+            kinds,
+            [PageKind::Dashboard, PageKind::Flow, PageKind::Ambiance]
+        );
+    }
+}

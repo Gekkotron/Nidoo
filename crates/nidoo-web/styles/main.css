@@ -11230,6 +11230,31 @@ dialog.popup::backdrop {
   opacity: 0.6;
 }
 
+.search__page-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.search__page {
+  justify-content: space-between;
+  padding-block: 8px;
+}
+
+.search__page-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search__page-hint {
+  font: var(--type-label);
+  opacity: 0.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .backup__last-outcome--partial {
   color: var(--accent-amber);
 }

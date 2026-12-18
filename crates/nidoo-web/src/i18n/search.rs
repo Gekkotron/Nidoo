@@ -11,6 +11,12 @@ pub enum SearchText {
     Hint,
     Clear,
     Rooms,
+    /// The heading of the flow, ambiance, dashboard and settings links.
+    Pages,
+    PageDashboard,
+    PageFlow,
+    PageAmbiance,
+    PageSettings,
 }
 
 /// A fixed word or sentence of the search page.
@@ -28,6 +34,11 @@ pub fn search_text(lang: Lang, k: SearchText) -> &'static str {
         ),
         Clear => ("Clear", "Effacer"),
         Rooms => ("Rooms", "Pièces"),
+        Pages => ("Pages", "Pages"),
+        PageDashboard => ("Dashboard", "Tableau de bord"),
+        PageFlow => ("Flow", "Flow"),
+        PageAmbiance => ("Ambiance", "Ambiance"),
+        PageSettings => ("Settings", "Réglages"),
     };
     match lang {
         Lang::En => en,
@@ -73,7 +84,22 @@ mod tests {
     #[test]
     fn every_text_has_both_languages() {
         use SearchText::*;
-        assert_table(&[Open, Placeholder, Hint, Clear, Rooms], search_text, &[]);
+        assert_table(
+            &[
+                Open,
+                Placeholder,
+                Hint,
+                Clear,
+                Rooms,
+                Pages,
+                PageDashboard,
+                PageFlow,
+                PageAmbiance,
+                PageSettings,
+            ],
+            search_text,
+            &[Pages, PageFlow, PageAmbiance],
+        );
     }
 
     #[test]

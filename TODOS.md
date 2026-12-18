@@ -169,5 +169,5 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 - [ ] **P3** History chart: drag to zoom and pan; event markers (flow runs, door opens, restarts) over a sensor line.
 - [ ] **P3** Entity management at scale *(unchecked)*: multi-select on devices and entities to move room, hide or rename; a list of stale entities.
 - [x] **P3** In-app log viewer (level filter, copy) on the System page. Done 2026-12-18: Settings → System → Logs shows the last 1000 lines the hub logged (`GET /api/v1/system/logs`), with a level filter, refresh and copy.
-- [ ] **P3** Search beyond devices: flows, ambiances, dashboards and settings pages.
+- [x] **P3** Search beyond devices: flows, ambiances, dashboards and settings pages. Done 2026-12-18: `/search` lists the matching dashboards, flows, ambiances and Settings pages as a "Pages" section of links under the device cards (10 per kind).
 - [ ] **P3** Config export as one plain JSON for git, beside the encrypted backup *(unchecked)*.
