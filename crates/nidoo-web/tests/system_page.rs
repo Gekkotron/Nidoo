@@ -433,3 +433,60 @@ async fn tiles_draw_a_two_line_trend() {
     let disk = tile(&m.host, "Disk");
     assert!(disk.query_selector(".spark__server").unwrap().is_none());
 }
+
+fn logs_json() -> Value {
+    json!({"entries": [
+        {"at": 1_700_000_000_000u64, "level": "warn", "target": "nidoo::mqtt", "message": "link lost"},
+        {"at": 1_700_000_005_000u64, "level": "error", "target": "nidoo::db", "message": "pool closed"},
+    ]})
+}
+
+#[wasm_bindgen_test]
+async fn the_system_page_links_to_the_logs() {
+    let stub = FetchStub::install();
+    stub.reply("GET", "/api/v1/system", 200, &view_json().to_string());
+    let m = mount("/settings/system");
+    wait_for(&m.host, ".system__tile", 10).await;
+    assert_eq!(
+        all(&m.host, ".system__logs-link")
+            .remove(0)
+            .get_attribute("href")
+            .as_deref(),
+        Some("/settings/system?show=logs")
+    );
+}
+
+#[wasm_bindgen_test]
+async fn logs_list_the_lines_and_refetch_on_a_level_change() {
+    let stub = FetchStub::install();
+    stub.reply("GET", "/api/v1/system", 200, &view_json().to_string());
+    stub.reply(
+        "GET",
+        "/api/v1/system/logs?level=info&",
+        200,
+        &logs_json().to_string(),
+    );
+    stub.reply(
+        "GET",
+        "/api/v1/system/logs?level=error&",
+        200,
+        &json!({"entries": [logs_json()["entries"][1].clone()]}).to_string(),
+    );
+    let m = mount("/settings/system?show=logs");
+    wait_for(&m.host, ".logs__line", 2).await;
+    let lines = texts(&m.host, ".logs__text");
+    assert_eq!(lines, ["nidoo::mqtt: link lost", "nidoo::db: pool closed"]);
+    assert_eq!(all(&m.host, ".logs__line--error").len(), 1);
+    let errors = all(&m.host, ".chip")
+        .into_iter()
+        .find(|c| c.text_content().as_deref() == Some("Errors"))
+        .expect("an Errors chip");
+    errors.click();
+    for _ in 0..80 {
+        if all(&m.host, ".logs__line").len() == 1 {
+            break;
+        }
+        gloo_timers::future::TimeoutFuture::new(25).await;
+    }
+    assert_eq!(texts(&m.host, ".logs__text"), ["nidoo::db: pool closed"]);
+}

@@ -304,3 +304,114 @@ mod tests {
         assert_eq!(back, view);
     }
 }
+
+/// One line of the hub's own log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LogEntry {
+    /// When it was logged, in Unix milliseconds.
+    pub at: u64,
+    /// Its severity.
+    pub level: LogLevel,
+    /// The module that logged it.
+    pub target: String,
+    /// The message, followed by its `key=value` fields.
+    pub message: String,
+}
+
+/// A log severity, most severe first.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    /// Whether a line of this severity shows when `floor` is the least severe level asked for.
+    pub fn passes(self, floor: LogLevel) -> bool {
+        self <= floor
+    }
+
+    /// The level named `text` (lower case), if it is one.
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "error" => Self::Error,
+            "warn" => Self::Warn,
+            "info" => Self::Info,
+            "debug" => Self::Debug,
+            "trace" => Self::Trace,
+            _ => return None,
+        })
+    }
+
+    /// The lower-case name, as it is in the API.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+}
+
+/// The recent log lines, oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LogsView {
+    pub entries: Vec<LogEntry>,
+}
+
+/// One log line as plain text, `LEVEL target: message`; the client adds the time.
+pub fn log_line(entry: &LogEntry) -> String {
+    format!(
+        "{:<5} {}: {}",
+        entry.level.as_str().to_uppercase(),
+        entry.target,
+        entry.message
+    )
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn a_level_passes_when_at_least_as_severe_as_the_floor() {
+        assert!(LogLevel::Error.passes(LogLevel::Warn));
+        assert!(LogLevel::Warn.passes(LogLevel::Warn));
+        assert!(!LogLevel::Info.passes(LogLevel::Warn));
+    }
+
+    #[test]
+    fn parse_round_trips_the_names() {
+        for l in [
+            LogLevel::Error,
+            LogLevel::Warn,
+            LogLevel::Info,
+            LogLevel::Debug,
+            LogLevel::Trace,
+        ] {
+            assert_eq!(LogLevel::parse(l.as_str()), Some(l));
+        }
+        assert_eq!(LogLevel::parse("loud"), None);
+    }
+
+    #[test]
+    fn a_line_is_level_target_message() {
+        let e = LogEntry {
+            at: 0,
+            level: LogLevel::Warn,
+            target: "nidoo::mqtt".into(),
+            message: "link lost".into(),
+        };
+        assert_eq!(log_line(&e), "WARN  nidoo::mqtt: link lost");
+    }
+}
