@@ -105,6 +105,17 @@ pub async fn mount_with(
     entities: Vec<EntityView>,
     seed: impl FnOnce(&House),
 ) -> Mounted {
+    mount_live(url, areas, entities, seed).await.0
+}
+
+/// Like [`mount_with`], and hands back the house and the language, so a test can change them while
+/// the page is open (a push from the hub, the language switch).
+pub async fn mount_live(
+    url: &str,
+    areas: Vec<AreaView>,
+    entities: Vec<EntityView>,
+    seed: impl FnOnce(&House),
+) -> (Mounted, House, RwSignal<Lang>) {
     window()
         .history()
         .unwrap()
@@ -119,10 +130,11 @@ pub async fn mount_with(
         .entities
         .set(entities.into_iter().map(|e| (e.id.clone(), e)).collect());
     seed(&house);
+    let lang = RwSignal::new(Lang::En);
     let app = leptos::mount::mount_to(host.clone().unchecked_into(), move || {
         provide_context(house);
         provide_context(RwSignal::new(Theme::Auto));
-        provide_context(RwSignal::new(Lang::En));
+        provide_context(lang);
         provide_context(nidoo_web::components::toast::Toasts::new());
         provide_context(nidoo_web::commands::Pending::new());
         provide_context(nidoo_web::components::confirm::Confirming::new());
@@ -142,10 +154,11 @@ pub async fn mount_with(
         }
     });
     settle().await;
-    Mounted {
+    let mounted = Mounted {
         _app: Box::new(app),
         host,
-    }
+    };
+    (mounted, house, lang)
 }
 
 pub fn input(m: &Mounted) -> web_sys::HtmlInputElement {

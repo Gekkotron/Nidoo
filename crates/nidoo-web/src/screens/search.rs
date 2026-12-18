@@ -158,7 +158,8 @@ fn SearchFound(
                     <div class="search__tiles">
                         <For
                             each=move || rooms.get()
-                            key=|r| r.id.clone()
+                            // Keyed by all it draws: a row is drawn once, so a new count is a new row.
+                            key=|r| (r.id.clone(), r.name.clone(), r.count)
                             children=|room| {
                                 view! {
                                     <A href=format!("/rooms/{}", encode_id(&room.id)) attr:class="search__room">
@@ -177,7 +178,9 @@ fn SearchFound(
                     <div class="search__page-list">
                         <For
                             each=move || pages.get()
-                            key=|p| p.href.clone()
+                            // Keyed by all it draws: a rename, a new hint or another language
+                            // (Settings titles) makes a new row instead of leaving the old words.
+                            key=|p| (p.href.clone(), p.title.clone(), p.hint.clone())
                             children=move |hit| {
                                 let kind = match hit.kind {
                                     PageKind::Dashboard => SearchText::PageDashboard,
