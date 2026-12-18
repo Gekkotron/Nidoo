@@ -459,6 +459,8 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
     let lang = use_lang();
     let navigate = use_navigate();
     let duplicate_nav = navigate.clone();
+    // True while the copy is being saved, so a double click makes one copy, not two.
+    let duplicating = RwSignal::new(false);
     let show_header = move || state.draft.with(|d| d.show_header);
 
     view! {
@@ -513,13 +515,22 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
             <div class="dashboard-settings-sheet__share">
                 <button
                     type="button"
-                    class="btn"
+                    class="btn dashboard-settings-sheet__duplicate"
+                    disabled=move || duplicating.get()
+                    aria-busy=move || duplicating.get().then_some("true")
                     on:click=move |_| {
+                        if duplicating.get_untracked() {
+                            return;
+                        }
+                        duplicating.set(true);
                         let source = state.draft.get_untracked();
                         let lang = lang();
                         let navigate = duplicate_nav.clone();
                         spawn_local(async move {
-                            match duplicate_dashboard(house, lang, source).await {
+                            let copied = duplicate_dashboard(house, lang, source).await;
+                            // The sheet may be gone by now.
+                            duplicating.try_set(false);
+                            match copied {
                                 Ok(id) => navigate(
                                     &format!("/dashboards/{id}?edit=1"),
                                     Default::default(),

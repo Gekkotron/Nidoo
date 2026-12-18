@@ -192,7 +192,7 @@ async fn dashboards_unfold_from_two() {
     assert_eq!((first.as_str(), second.as_str()), ("House", "Wall tablet"));
     assert_eq!(
         m.host
-            .query_selector_all("button.sidebar__new")
+            .query_selector_all("button.sidebar__new:not(.sidebar__import)")
             .unwrap()
             .length(),
         1
@@ -204,6 +204,60 @@ async fn dashboards_unfold_from_two() {
             .unwrap()
             .is_some()
     );
+}
+
+/// Import a dashboard is a button, so the keyboard reaches it like New dashboard, and pressing
+/// it opens the hidden file picker.
+#[wasm_bindgen_test]
+async fn import_a_dashboard_is_a_keyboard_button() {
+    let m = mount(Lang::En, None).await;
+    m.house
+        .dashboards
+        .set(vec![dashboard(nidoo_api::HOUSE_ID, "House", 0)]);
+    tick().await;
+    let button: web_sys::HtmlElement = m
+        .host
+        .query_selector("button.sidebar__import")
+        .unwrap()
+        .expect("Import a dashboard is a button")
+        .unchecked_into();
+    assert!(
+        button
+            .text_content()
+            .unwrap()
+            .contains("Import a dashboard")
+    );
+    button.focus().unwrap();
+    let active = web_sys::window()
+        .unwrap()
+        .document()
+        .unwrap()
+        .active_element()
+        .unwrap();
+    assert_eq!(active, *button.unchecked_ref::<web_sys::Element>());
+
+    let input: web_sys::HtmlInputElement = m
+        .host
+        .query_selector("input.sidebar__import-file")
+        .unwrap()
+        .expect("the hidden file input")
+        .unchecked_into();
+    assert_eq!(input.type_(), "file");
+    assert!(input.hidden());
+    // A pressed button clicks the input; the picker itself is held back here.
+    let opened = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = opened.clone();
+    let listener = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+        move |ev: web_sys::Event| {
+            ev.prevent_default();
+            seen.set(true);
+        },
+    );
+    input
+        .add_event_listener_with_callback("click", listener.as_ref().unchecked_ref())
+        .unwrap();
+    button.click();
+    assert!(opened.get(), "the button opens the file picker");
 }
 
 #[wasm_bindgen_test]

@@ -115,11 +115,13 @@ pub fn vacuum_action_icon(action: &str) -> &'static str {
 pub const PENCIL: &str =
     svg!(r#"<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/><path d="m14.5 5.5 3 3"/>"#);
 
-/// Save confirm (check mark).
+/// Undo: an arrow curling back to the left.
 pub const UNDO: &str =
     svg!(r#"<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>"#);
+/// Redo: an arrow curling forward to the right.
 pub const REDO: &str =
     svg!(r#"<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>"#);
+/// Save confirm (check mark).
 pub const CHECK: &str = svg!(r#"<path d="m5 12 5 5 9-11"/>"#);
 /// Cancel / close (X).
 pub const X_MARK: &str = svg!(r#"<path d="M6 6l12 12"/><path d="M18 6 6 18"/>"#);

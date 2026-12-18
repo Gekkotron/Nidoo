@@ -82,19 +82,12 @@ pub(crate) fn export_text(d: &Dashboard) -> String {
     export_json(d)
 }
 
-/// The file name of an export: `nidoo-dashboard-kitchen.json`.
+/// The file name of an export: `nidoo-dashboard-kitchen.json`, accents folded so "Séjour"
+/// gives `nidoo-dashboard-sejour.json`.
 pub(crate) fn export_file_name(d: &Dashboard) -> String {
-    let slug: String = d
-        .name
+    let slug: String = nidoo_api::search::fold(&d.name)
         .chars()
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .filter(char::is_ascii)
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     let slug = slug
         .split('-')
@@ -134,4 +127,33 @@ fn text_of(lang: Lang, key: Key) -> String {
 /// A short URL-safe id from the clock; avoids a uuid dependency for a single-user client.
 fn gen_id() -> String {
     format!("{:x}", js_sys::Date::now() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(name: &str) -> Dashboard {
+        Dashboard {
+            id: "d".into(),
+            name: name.into(),
+            order: 0,
+            widgets: Vec::new(),
+            show_header: false,
+        }
+    }
+
+    #[test]
+    fn export_file_names_fold_accents_instead_of_dropping_letters() {
+        let file = |name: &str| export_file_name(&named(name));
+        assert_eq!(file("Séjour"), "nidoo-dashboard-sejour.json");
+        assert_eq!(file("Été"), "nidoo-dashboard-ete.json");
+        assert_eq!(
+            file("Chambre d'Amélie  2"),
+            "nidoo-dashboard-chambre-d-amelie-2.json"
+        );
+        assert_eq!(file("Œuvre"), "nidoo-dashboard-oeuvre.json");
+        assert_eq!(file("客厅"), "nidoo-dashboard.json");
+        assert_eq!(file("   "), "nidoo-dashboard.json");
+    }
 }

@@ -117,6 +117,7 @@ pub fn Sidebar(
     let toasts = use_context::<Toasts>();
     let import_nav = use_navigate();
     let dash_lang = use_lang();
+    let import_input = NodeRef::<leptos::html::Input>::new();
     let on_import_file = move |ev: leptos::ev::Event| {
         let input = event_target::<web_sys::HtmlInputElement>(&ev);
         let Some(file) = input.files().and_then(|f| f.get(0)) else {
@@ -255,16 +256,27 @@ pub fn Sidebar(
                             <span class="sidebar__new-glyph" inner_html=PLUS></span>
                             {move || t(Key::NewDashboard)}
                         </button>
-                        <label class="sidebar__sublink sidebar__new">
+                        // A button, not a label, so the keyboard reaches it; it opens the hidden picker.
+                        <button
+                            type="button"
+                            class="sidebar__sublink sidebar__new sidebar__import"
+                            on:click=move |_| {
+                                if let Some(input) = import_input.get() {
+                                    input.click();
+                                }
+                            }
+                        >
                             <span class="sidebar__new-glyph" inner_html=PLUS></span>
                             {move || dash_text(dash_lang(), DashText::ImportJson)}
-                            <input
-                                type="file"
-                                accept=".json,application/json"
-                                hidden
-                                on:change=on_import_file
-                            />
-                        </label>
+                        </button>
+                        <input
+                            node_ref=import_input
+                            type="file"
+                            class="sidebar__import-file"
+                            accept=".json,application/json"
+                            hidden
+                            on:change=on_import_file
+                        />
                     </li>
                     <li>
                         <a class="sidebar__link" href="/ambiances" aria-current=current(Section::Ambiances)>
