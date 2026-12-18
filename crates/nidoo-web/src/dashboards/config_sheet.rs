@@ -459,7 +459,6 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
     let lang = use_lang();
     let navigate = use_navigate();
     let duplicate_nav = navigate.clone();
-    let initial_name = state.draft.with_untracked(|d| d.name.clone());
     let show_header = move || state.draft.with(|d| d.show_header);
 
     view! {
@@ -470,7 +469,8 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
                 <input
                     type="text"
                     class="field"
-                    value=initial_name
+                    // Reactive, so Undo/Redo with the sheet open shows the draft's name.
+                    prop:value=move || state.draft.with(|d| d.name.clone())
                     on:input=move |ev| {
                         let v = event_target_value(&ev);
                         state.edit_typing("name", |d| d.name = v);

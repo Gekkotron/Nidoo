@@ -53,6 +53,9 @@ pub fn parse_import(text: &str) -> Result<Dashboard, ImportError> {
             .get_mut("dashboard")
             .map(Value::take)
             .ok_or_else(|| ImportError::Unreadable("missing `dashboard`".into()))?;
+    } else if value.get("dashboard").is_some_and(Value::is_object) {
+        // The API and MCP view: `{"dashboard": {...}, "synthesized": bool}`.
+        value = value["dashboard"].take();
     }
     if let Some(widgets) = value.get_mut("widgets").and_then(Value::as_array_mut) {
         widgets.retain(|w| {
@@ -121,6 +124,14 @@ mod tests {
         let d = sample();
         let bare = serde_json::to_string(&d).unwrap();
         assert_eq!(parse_import(&bare), Ok(d));
+    }
+
+    #[test]
+    fn an_api_dashboard_view_imports() {
+        // `GET /api/v1/dashboards/{id}` and MCP `get_dashboard` wrap the dashboard.
+        let d = sample();
+        let view = serde_json::json!({ "dashboard": d, "synthesized": false }).to_string();
+        assert_eq!(parse_import(&view), Ok(d));
     }
 
     #[test]
