@@ -85,8 +85,9 @@ pub use sound::{SoundSpeakReply, SoundSpeakRequest};
 pub use stt::{NewSttKey, STT_MODEL_ID, SttKey, SttSettings, SttStatus};
 pub use supervisor::{ProblemView, SupervisorSensitivity, SupervisorSettings, SupervisorView};
 pub use system::{
-    CpuView, DiskView, InternalsView, MemView, NotifyInput, ReleaseCheckInput, ReleaseView,
-    RestartView, ServiceState, ServiceView, StopKind, SystemService, SystemView,
+    CpuView, DiskView, InternalsView, LogEntry, LogLevel, LogsView, MemView, NotifyInput,
+    ReleaseCheckInput, ReleaseView, RestartView, ServiceState, ServiceView, StopKind,
+    SystemService, SystemView, log_line,
 };
 pub use tts::{
     AvailableLanguage, DEFAULT_VOICE, DownloadRequest, DownloadView, EngineState, HouseRequest,

@@ -70,6 +70,13 @@ pub enum SystemText {
     CheckSilent,
     CheckImpossible,
     For,
+    LogsHeading,
+    NoLogs,
+    LevelError,
+    LevelWarn,
+    LevelInfo,
+    LevelDebug,
+    Refresh,
 }
 
 /// A fixed word of the system page.
@@ -156,6 +163,16 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
         CheckSilent => ("silent", "muette"),
         CheckImpossible => ("impossible value", "valeur impossible"),
         For => ("for", "depuis"),
+        LogsHeading => ("Logs", "Journal"),
+        NoLogs => (
+            "No log line at this level yet",
+            "Aucune ligne de journal à ce niveau",
+        ),
+        LevelError => ("Errors", "Erreurs"),
+        LevelWarn => ("Warnings", "Alertes"),
+        LevelInfo => ("Info", "Infos"),
+        LevelDebug => ("Debug", "Debug"),
+        Refresh => ("Refresh", "Actualiser"),
     };
     if lang == Lang::Fr { fr } else { en }
 }
@@ -217,7 +234,8 @@ mod tests {
             | SupervisorHint | Supervise | SupervisorRecovered | Sensitivity | SensitivityLow
             | SensitivityNormal | SensitivityHigh | IgnoredSensors | AddSensor | Unignore
             | OpenProblems | NoProblems | Mute | NeedsDatabase | CheckStuck | CheckSilent
-            | CheckImpossible | For => true,
+            | CheckImpossible | For | LogsHeading | NoLogs | LevelError | LevelWarn | LevelInfo
+            | LevelDebug | Refresh => true,
         }
     }
 
@@ -289,6 +307,13 @@ mod tests {
             CheckSilent,
             CheckImpossible,
             For,
+            LogsHeading,
+            NoLogs,
+            LevelError,
+            LevelWarn,
+            LevelInfo,
+            LevelDebug,
+            Refresh,
         ]
     };
 
@@ -312,6 +337,7 @@ mod tests {
                 SystemText::UnitMinute,
                 SystemText::HubLine,
                 SystemText::UnitSecond,
+                SystemText::LevelDebug,
             ],
         );
     }
