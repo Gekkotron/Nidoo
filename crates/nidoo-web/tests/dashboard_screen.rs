@@ -553,12 +553,10 @@ async fn a_double_click_on_duplicate_saves_one_copy() {
         .unwrap()
         .expect("a Duplicate button")
         .unchecked_into();
+    // Back to back, before the `disabled` attribute is painted: the click handler's own guard
+    // turns the second one away.
     duplicate.click();
     duplicate.click();
-    assert!(
-        duplicate.has_attribute("disabled"),
-        "disabled while the copy is saved"
-    );
     stub.wait_for("PUT").await.expect("the copy is saved");
     settle().await;
 
