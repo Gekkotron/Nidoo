@@ -28,6 +28,9 @@ pub struct EditState {
     /// The widget library drawer is open. Only screens too narrow to hold the library beside a
     /// full-size grid use it; wide screens always show the library and phones keep it docked.
     pub library_open: RwSignal<bool>,
+    /// A copy made with the settings sheet's Duplicate is being saved. It lives here, not in the
+    /// sheet, so closing and reopening the sheet mid-save cannot make a second copy.
+    pub duplicating: RwSignal<bool>,
     /// Earlier drafts, oldest first, for Undo. Cleared by Save and Discard.
     undo: RwSignal<Vec<Dashboard>>,
     /// Drafts Undo stepped back from, for Redo; cleared by the next edit.
@@ -49,6 +52,7 @@ impl EditState {
             settings_open: RwSignal::new(false),
             fresh: RwSignal::new(None),
             library_open: RwSignal::new(false),
+            duplicating: RwSignal::new(false),
             undo: RwSignal::new(Vec::new()),
             redo: RwSignal::new(Vec::new()),
             typing: RwSignal::new(None),

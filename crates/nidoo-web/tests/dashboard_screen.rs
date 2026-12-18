@@ -575,3 +575,52 @@ async fn a_double_click_on_duplicate_saves_one_copy() {
     }
     assert!(!duplicate.has_attribute("disabled"));
 }
+
+/// Closing the settings sheet and opening it again while the copy is still being saved must not
+/// let a second click make a second copy: the in-flight flag outlives the sheet.
+#[wasm_bindgen_test]
+async fn reopening_the_sheet_mid_duplicate_keeps_duplicate_off() {
+    let stub = FetchStub::install();
+    stub.hang_any("PUT");
+    let house = House::new();
+    house.dashboards_loaded.set(true);
+    house.dashboards.set(vec![solar_stat("d_reopen", None)]);
+    let (host, _app) = mount_at("/dashboards/d_reopen?edit=1", house);
+    settle().await;
+    click(&host, ".dashboard-edit-toolbar__gear");
+    settle().await;
+    click(&host, ".dashboard-settings-sheet__duplicate");
+    stub.wait_for("PUT").await.expect("the copy is being saved");
+
+    // Close the sheet with the gear, then open it again: a fresh sheet.
+    click(&host, ".dashboard-edit-toolbar__gear");
+    settle().await;
+    assert!(
+        host.query_selector(".dashboard-settings-sheet")
+            .unwrap()
+            .is_none()
+    );
+    click(&host, ".dashboard-edit-toolbar__gear");
+    settle().await;
+
+    let duplicate: web_sys::HtmlElement = host
+        .query_selector(".dashboard-settings-sheet__duplicate")
+        .unwrap()
+        .expect("a Duplicate button")
+        .unchecked_into();
+    assert!(duplicate.has_attribute("disabled"));
+    // A click the `disabled` attribute would block anyway; dispatch it past that to reach the
+    // handler's own guard.
+    duplicate
+        .dispatch_event(&web_sys::MouseEvent::new("click").unwrap())
+        .unwrap();
+    settle().await;
+    gloo_timers::future::TimeoutFuture::new(100).await;
+
+    let puts = stub
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PUT")
+        .count();
+    assert_eq!(puts, 1, "{:?}", stub.requests());
+}
