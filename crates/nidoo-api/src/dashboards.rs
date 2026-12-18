@@ -79,6 +79,20 @@ mod tests {
     }
 
     #[test]
+    fn a_served_dashboard_view_imports() {
+        // What `GET /api/v1/dashboards/{id}` and MCP `get_dashboard` return, saved to a file.
+        let dashboard =
+            decode_dashboard(json!({"id":"d1","name":"Main","order":2,"widgets":[light_widget()]}))
+                .unwrap();
+        let view = DashboardView {
+            dashboard: dashboard.clone(),
+            synthesized: false,
+        };
+        let text = serde_json::to_string_pretty(&view).unwrap();
+        assert_eq!(nidoo_core::dashboard::parse_import(&text), Ok(dashboard));
+    }
+
+    #[test]
     fn reorder_body_round_trips() {
         let v = json!({"order":["a","b","c"]});
         let r: DashboardReorder = serde_json::from_value(v.clone()).unwrap();

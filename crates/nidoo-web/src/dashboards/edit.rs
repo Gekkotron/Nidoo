@@ -1,5 +1,6 @@
 //! Dashboard edit mode: draft/baseline state plus the pencil / Discard / Save toolbar.
 
+use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_core::dashboard::{
@@ -9,7 +10,7 @@ use nidoo_core::dashboard::{
 use crate::api;
 use crate::house::House;
 use crate::i18n::{DashText, Lang, dash_text, use_lang};
-use crate::icons::{CHECK, GEAR, PENCIL, PLUS, X_MARK};
+use crate::icons::{CHECK, GEAR, PENCIL, PLUS, REDO, UNDO, X_MARK};
 
 /// Reactive state for the edit mode: active flag, the editable draft, and the saved baseline
 /// for Discard. House never gets one of these.
@@ -27,7 +28,16 @@ pub struct EditState {
     /// The widget library drawer is open. Only screens too narrow to hold the library beside a
     /// full-size grid use it; wide screens always show the library and phones keep it docked.
     pub library_open: RwSignal<bool>,
+    /// Earlier drafts, oldest first, for Undo. Cleared by Save and Discard.
+    undo: RwSignal<Vec<Dashboard>>,
+    /// Drafts Undo stepped back from, for Redo; cleared by the next edit.
+    redo: RwSignal<Vec<Dashboard>>,
+    /// The field being typed in, so a run of keystrokes is one undo step.
+    typing: RwSignal<Option<&'static str>>,
 }
+
+/// The most undo steps kept.
+const UNDO_DEPTH: usize = 100;
 
 impl EditState {
     pub fn new(initial: Dashboard, active: bool) -> Self {
@@ -39,7 +49,79 @@ impl EditState {
             settings_open: RwSignal::new(false),
             fresh: RwSignal::new(None),
             library_open: RwSignal::new(false),
+            undo: RwSignal::new(Vec::new()),
+            redo: RwSignal::new(Vec::new()),
+            typing: RwSignal::new(None),
         }
+    }
+
+    /// Pushes the draft as it is now onto the undo stack; what was undone is forgotten.
+    fn record(&self) {
+        let now = self.draft.get_untracked();
+        self.undo.update(|u| {
+            u.push(now);
+            if u.len() > UNDO_DEPTH {
+                u.remove(0);
+            }
+        });
+        self.redo.update(Vec::clear);
+    }
+
+    /// Changes the draft as one undo step.
+    pub fn edit(&self, change: impl FnOnce(&mut Dashboard)) {
+        self.typing.set(None);
+        self.record();
+        self.draft.update(change);
+    }
+
+    /// Changes the draft while typing in the field `field`: a run of calls with the same
+    /// `field`, with no other edit between them, is one undo step.
+    pub fn edit_typing(&self, field: &'static str, change: impl FnOnce(&mut Dashboard)) {
+        if self.typing.get_untracked() != Some(field) {
+            self.record();
+            self.typing.set(Some(field));
+        }
+        self.draft.update(change);
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.undo.with(|u| !u.is_empty())
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.redo.with(|r| !r.is_empty())
+    }
+
+    /// Steps the draft back to before the last edit.
+    pub fn undo(&self) {
+        let Some(prev) = self.undo.try_update(Vec::pop).flatten() else {
+            return;
+        };
+        self.step(prev, &self.redo);
+    }
+
+    /// Redoes what Undo stepped back from.
+    pub fn redo(&self) {
+        let Some(next) = self.redo.try_update(Vec::pop).flatten() else {
+            return;
+        };
+        self.step(next, &self.undo);
+    }
+
+    /// Moves to `to`, leaving the draft as it was on `stack`.
+    fn step(&self, to: Dashboard, stack: &RwSignal<Vec<Dashboard>>) {
+        let now = self.draft.get_untracked();
+        stack.update(|s| s.push(now));
+        self.typing.set(None);
+        // A sheet may be open on a widget the step removes.
+        self.selected_widget.set(None);
+        self.draft.set(to);
+    }
+
+    fn forget_history(&self) {
+        self.undo.update(Vec::clear);
+        self.redo.update(Vec::clear);
+        self.typing.set(None);
     }
 
     pub fn dirty(&self) -> Memo<bool> {
@@ -51,14 +133,12 @@ impl EditState {
     /// Moves widget `index` so its top-left corner is on cell `to`; see [`move_widget`]. The
     /// list order is left alone, so an open config sheet keeps its widget.
     pub fn move_to(&self, index: usize, to: Cell) {
-        self.draft
-            .update(|d| move_widget(&mut d.widgets, index, to));
+        self.edit(|d| move_widget(&mut d.widgets, index, to));
     }
 
     /// Sets widget `index` to `span`; what it now covers moves down (see [`resize_widget`]).
     pub fn resize(&self, index: usize, span: Span) {
-        self.draft
-            .update(|d| resize_widget(&mut d.widgets, index, span));
+        self.edit(|d| resize_widget(&mut d.widgets, index, span));
     }
 
     /// Advances widget `index` to the next span its kind allows, wrapping around, so the
@@ -86,6 +166,7 @@ impl EditState {
 
     pub fn discard(&self) {
         self.selected_widget.set(None);
+        self.forget_history();
         self.draft.set(self.original.get_untracked());
     }
 
@@ -96,6 +177,7 @@ impl EditState {
         self.original.set(saved.clone());
         if self.draft.with_untracked(|d| d == sent) {
             self.draft.set(saved);
+            self.forget_history();
             self.close();
         }
     }
@@ -107,6 +189,7 @@ impl EditState {
         let idle = !self.active.get_untracked() && self.draft.with_untracked(|d| *d == original);
         if idle && original != *fresh {
             self.original.set(fresh.clone());
+            self.forget_history();
             self.draft.set(fresh.clone());
         }
     }
@@ -122,6 +205,25 @@ fn pencil_label(lang: Lang, active: bool, dirty: bool) -> &'static str {
             DashText::ToggleEdit
         },
     )
+}
+
+/// What a key press asks of the undo history.
+#[derive(Debug, PartialEq, Eq)]
+enum UndoKey {
+    Undo,
+    Redo,
+}
+
+/// Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+fn undo_key(key: &str, modifier: bool, shift: bool) -> Option<UndoKey> {
+    if !modifier {
+        return None;
+    }
+    match (key.to_ascii_lowercase().as_str(), shift) {
+        ("z", false) => Some(UndoKey::Undo),
+        ("z", true) | ("y", false) => Some(UndoKey::Redo),
+        _ => None,
+    }
 }
 
 /// How long a widget added from the library glows.
@@ -146,9 +248,7 @@ fn flash(fresh: RwSignal<Option<String>>, id: String) {
 pub fn add_widget_handler(state: EditState) -> Callback<Widget> {
     Callback::new(move |widget: Widget| {
         let id = widget.id.clone();
-        state
-            .draft
-            .update(|d| append_widget(&mut d.widgets, widget));
+        state.edit(|d| append_widget(&mut d.widgets, widget));
         #[cfg(target_arch = "wasm32")]
         flash(state.fresh, id);
         #[cfg(not(target_arch = "wasm32"))]
@@ -166,6 +266,27 @@ pub fn EditToolbar(state: EditState) -> impl IntoView {
     let dirty = state.dirty();
     // True while a Save request is in flight; blocks a second PUT and a Discard mid-save.
     let saving = RwSignal::new(false);
+    // Ctrl/Cmd+Z undoes, plus Shift (or Ctrl+Y) redoes, while editing and not typing in a
+    // field, where the browser's own undo belongs to the text.
+    let keys = window_event_listener(ev::keydown, move |event| {
+        if event.default_prevented()
+            || !state.active.try_get_untracked().unwrap_or(false)
+            || crate::shell::typing(&event)
+        {
+            return;
+        }
+        match undo_key(
+            &event.key(),
+            event.ctrl_key() || event.meta_key(),
+            event.shift_key(),
+        ) {
+            Some(UndoKey::Undo) => state.undo(),
+            Some(UndoKey::Redo) => state.redo(),
+            None => return,
+        }
+        event.prevent_default();
+    });
+    on_cleanup(move || keys.remove());
     view! {
         <div class="dashboard-edit-toolbar">
             <button
@@ -206,6 +327,26 @@ pub fn EditToolbar(state: EditState) -> impl IntoView {
                 >
                     <span class="btn__glyph" inner_html=PLUS></span>
                     {move || dash_text(lang(), DashText::Widget)}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn--round dashboard-edit-toolbar__undo"
+                    aria-label=move || dash_text(lang(), DashText::Undo)
+                    title=move || dash_text(lang(), DashText::Undo)
+                    on:click=move |_| state.undo()
+                    disabled=move || !state.can_undo() || saving.get()
+                >
+                    <span class="btn__glyph" inner_html=UNDO></span>
+                </button>
+                <button
+                    type="button"
+                    class="btn btn--round dashboard-edit-toolbar__redo"
+                    aria-label=move || dash_text(lang(), DashText::Redo)
+                    title=move || dash_text(lang(), DashText::Redo)
+                    on:click=move |_| state.redo()
+                    disabled=move || !state.can_redo() || saving.get()
+                >
+                    <span class="btn__glyph" inner_html=REDO></span>
                 </button>
                 <button
                     type="button"
@@ -371,5 +512,98 @@ mod tests {
         assert_eq!(s.draft.get().widgets[0].span, Span::X2x1);
         s.cycle_span(0);
         assert_eq!(s.draft.get().widgets[0].span, Span::X1x1);
+    }
+
+    #[test]
+    fn undo_steps_back_through_edits_and_redo_forward() {
+        let s = state(vec![widget("a", WidgetKind::Light, Span::X1x1)]);
+        assert!(!s.can_undo() && !s.can_redo());
+        s.cycle_span(0);
+        s.edit(|d| d.name = "Two".into());
+        assert!(s.can_undo());
+        s.undo();
+        assert_eq!(s.draft.get().name, "D");
+        assert_eq!(s.draft.get().widgets[0].span, Span::X2x1);
+        s.undo();
+        assert_eq!(s.draft.get().widgets[0].span, Span::X1x1);
+        assert!(!s.can_undo());
+        s.redo();
+        s.redo();
+        assert_eq!(s.draft.get().name, "Two");
+        assert!(!s.can_redo());
+    }
+
+    #[test]
+    fn a_new_edit_forgets_what_was_undone() {
+        let s = state(vec![widget("a", WidgetKind::Light, Span::X1x1)]);
+        s.edit(|d| d.name = "One".into());
+        s.undo();
+        assert!(s.can_redo());
+        s.edit(|d| d.name = "Other".into());
+        assert!(!s.can_redo());
+    }
+
+    #[test]
+    fn typing_in_one_field_is_one_undo_step() {
+        let s = state(vec![]);
+        for name in ["N", "Ne", "New"] {
+            s.edit_typing("name", |d| d.name = name.into());
+        }
+        s.undo();
+        assert_eq!(s.draft.get().name, "D");
+        assert!(!s.can_undo());
+        // Another edit in between starts a new step.
+        s.redo();
+        s.edit(|d| d.show_header = true);
+        s.edit_typing("name", |d| d.name = "X".into());
+        s.undo();
+        assert_eq!(s.draft.get().name, "New");
+    }
+
+    #[test]
+    fn undo_can_remove_a_widget_the_sheet_is_open_on() {
+        let s = state(vec![]);
+        s.edit(|d| d.widgets.push(widget("a", WidgetKind::Light, Span::X1x1)));
+        s.selected_widget.set(Some(0));
+        s.undo();
+        assert!(s.draft.get().widgets.is_empty());
+        assert_eq!(s.selected_widget.get(), None);
+    }
+
+    #[test]
+    fn the_history_is_bounded() {
+        let s = state(vec![]);
+        for i in 0..(UNDO_DEPTH + 20) {
+            s.edit(|d| d.name = i.to_string());
+        }
+        let mut steps = 0;
+        while s.can_undo() {
+            s.undo();
+            steps += 1;
+        }
+        assert_eq!(steps, UNDO_DEPTH);
+    }
+
+    #[test]
+    fn discard_and_save_clear_the_history() {
+        let s = state(vec![]);
+        s.edit(|d| d.name = "One".into());
+        s.discard();
+        assert!(!s.can_undo() && !s.can_redo());
+        assert_eq!(s.draft.get().name, "D");
+
+        s.edit(|d| d.name = "Two".into());
+        let sent = s.draft.get();
+        s.saved(&sent, sent.clone());
+        assert!(!s.can_undo());
+    }
+
+    #[test]
+    fn undo_keys() {
+        assert_eq!(undo_key("z", true, false), Some(UndoKey::Undo));
+        assert_eq!(undo_key("Z", true, true), Some(UndoKey::Redo));
+        assert_eq!(undo_key("y", true, false), Some(UndoKey::Redo));
+        assert_eq!(undo_key("z", false, false), None);
+        assert_eq!(undo_key("a", true, false), None);
     }
 }

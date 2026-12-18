@@ -17,6 +17,7 @@ use crate::dashboards::camera_widget::camera_name;
 use crate::dashboards::edit::EditState;
 use crate::dashboards::history_widget::chart_range;
 use crate::dashboards::library::{flow_names, retarget, target_id, targets};
+use crate::dashboards::{duplicate_dashboard, export_file_name, export_text};
 use crate::house::House;
 use crate::i18n::history::range_name;
 use crate::i18n::{DashText, Key, dash_text, delete_question, text, use_lang, widget_sheet_title};
@@ -70,7 +71,7 @@ pub fn WidgetConfigSheet(state: EditState, index: usize, on_close: Callback<()>)
                     value=initial_title
                     on:input=move |ev| {
                         let v = event_target_value(&ev);
-                        state.draft.update(|d| {
+                        state.edit_typing("title", |d| {
                             if let Some(w) = d.widgets.get_mut(index) {
                                 set_title(w, if v.is_empty() { None } else { Some(v) });
                             }
@@ -108,7 +109,7 @@ pub fn WidgetConfigSheet(state: EditState, index: usize, on_close: Callback<()>)
                         class="select"
                         on:change=move |ev| {
                             let v = event_target_value(&ev);
-                            state.draft.update(|d| {
+                            state.edit(|d| {
                                 if let (Some(w), Some(r)) = (d.widgets.get_mut(index), parse_range(&v)) {
                                     set_range(w, r);
                                 }
@@ -139,7 +140,7 @@ pub fn WidgetConfigSheet(state: EditState, index: usize, on_close: Callback<()>)
                 type="button"
                 class="btn btn--danger"
                 on:click=move |_| {
-                    state.draft.update(|d| remove_widget(d, index));
+                    state.edit(|d| remove_widget(d, index));
                     on_close.run(());
                 }
             >
@@ -191,7 +192,7 @@ fn TargetField(state: EditState, index: usize, kind: Memo<Option<WidgetKind>>) -
                     class="select"
                     on:change=move |ev| {
                         let id = event_target_value(&ev);
-                        state.draft.update(|d| {
+                        state.edit(|d| {
                             if let Some(w) = d.widgets.get_mut(index) {
                                 retarget(&mut w.config, id);
                             }
@@ -226,7 +227,7 @@ fn CameraListField(
     let lang = use_lang();
     let list = use_context::<CameraList>().unwrap_or_default();
     let edit = move |change: &dyn Fn(&mut Vec<String>)| {
-        state.draft.update(|d| {
+        state.edit(|d| {
             if let Some(Widget {
                 config: WidgetConfig::Cameras { cameras, .. },
                 ..
@@ -457,7 +458,7 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
     let confirming = expect_context::<Confirming>();
     let lang = use_lang();
     let navigate = use_navigate();
-    let initial_name = state.draft.with_untracked(|d| d.name.clone());
+    let duplicate_nav = navigate.clone();
     let show_header = move || state.draft.with(|d| d.show_header);
 
     view! {
@@ -468,10 +469,11 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
                 <input
                     type="text"
                     class="field"
-                    value=initial_name
+                    // Reactive, so Undo/Redo with the sheet open shows the draft's name.
+                    prop:value=move || state.draft.with(|d| d.name.clone())
                     on:input=move |ev| {
                         let v = event_target_value(&ev);
-                        state.draft.update(|d| d.name = v);
+                        state.edit_typing("name", |d| d.name = v);
                     }
                 />
             </label>
@@ -483,7 +485,7 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
                     class="switch"
                     class:switch--on=show_header
                     aria-checked=move || show_header().to_string()
-                    on:click=move |_| state.draft.update(|d| d.show_header = !d.show_header)
+                    on:click=move |_| state.edit(|d| d.show_header = !d.show_header)
                 >
                     <span class="switch__knob"></span>
                 </button>
@@ -506,6 +508,38 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
                     }
                 >
                     {move || text(lang(), Key::MoveDown)}
+                </button>
+            </div>
+            <div class="dashboard-settings-sheet__share">
+                <button
+                    type="button"
+                    class="btn"
+                    on:click=move |_| {
+                        let source = state.draft.get_untracked();
+                        let lang = lang();
+                        let navigate = duplicate_nav.clone();
+                        spawn_local(async move {
+                            match duplicate_dashboard(house, lang, source).await {
+                                Ok(id) => navigate(
+                                    &format!("/dashboards/{id}?edit=1"),
+                                    Default::default(),
+                                ),
+                                Err(e) => toasts.push(e.error),
+                            }
+                        });
+                    }
+                >
+                    {move || dash_text(lang(), DashText::Duplicate)}
+                </button>
+                <button
+                    type="button"
+                    class="btn"
+                    on:click=move |_| {
+                        let d = state.draft.get_untracked();
+                        crate::csv::download_json(&export_file_name(&d), &export_text(&d));
+                    }
+                >
+                    {move || dash_text(lang(), DashText::ExportJson)}
                 </button>
             </div>
             <Show

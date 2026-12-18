@@ -165,7 +165,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 - [ ] **P3** Calendar trigger *(unchecked)*: ICS import (school holidays, bin collection), a `trigger.calendar` and an "is a holiday" condition for wake-up and heating.
 - [ ] **P3** More widgets: alarm panel, ambiance button, weather, solar, media player, vacuum, note, clock, gauge.
 - [ ] **P3** Flow canvas *(unchecked)*: multi-select (shift-click or marquee), copy and paste of a group of nodes into another flow, find a node, filter runs (failed only, by node).
-- [ ] **P3** Dashboards: duplicate, export and import as JSON, undo while editing.
+- [x] **P3** Dashboards: duplicate, export and import as JSON, undo while editing. Done 2026-12-17 (T-070): the settings sheet has **Duplicate** and **Export as JSON**, the sidebar **Import a dashboard**, and the edit toolbar undo and redo (`nidoo_core::dashboard::share`, `dashboards/edit.rs`).
 - [ ] **P3** History chart: drag to zoom and pan; event markers (flow runs, door opens, restarts) over a sensor line.
 - [ ] **P3** Entity management at scale *(unchecked)*: multi-select on devices and entities to move room, hide or rename; a list of stale entities.
 - [x] **P3** In-app log viewer (level filter, copy) on the System page. Done 2026-12-18: Settings → System → Logs shows the last 1000 lines the hub logged (`GET /api/v1/system/logs`), with a level filter, refresh and copy.

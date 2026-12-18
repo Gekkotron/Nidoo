@@ -73,6 +73,8 @@ pub enum DashText {
     DashboardSettings,
     Discard,
     Save,
+    Undo,
+    Redo,
     // Tile tools.
     Move,
     Resize,
@@ -88,6 +90,10 @@ pub enum DashText {
     Name,
     ShowHeader,
     DeleteDashboard,
+    Duplicate,
+    ExportJson,
+    /// The sidebar's button that makes a dashboard from a file.
+    ImportJson,
     // Library.
     WidgetLibrary,
     AddWidget,
@@ -133,6 +139,8 @@ pub fn dash_text(lang: Lang, k: DashText) -> &'static str {
         T::DashboardSettings => ("Dashboard settings", "Réglages du tableau de bord"),
         T::Discard => ("Discard", "Annuler"),
         T::Save => ("Save", "Enregistrer"),
+        T::Undo => ("Undo", "Annuler la modification"),
+        T::Redo => ("Redo", "Rétablir"),
         T::Move => (
             "Move: drag, or use the arrow keys",
             "Déplacer : glisser, ou utiliser les flèches",
@@ -147,6 +155,9 @@ pub fn dash_text(lang: Lang, k: DashText) -> &'static str {
         T::Name => ("Name", "Nom"),
         T::ShowHeader => ("Show header", "Afficher l'en-tête"),
         T::DeleteDashboard => ("Delete dashboard", "Supprimer le tableau de bord"),
+        T::Duplicate => ("Duplicate", "Dupliquer"),
+        T::ExportJson => ("Export as JSON", "Exporter en JSON"),
+        T::ImportJson => ("Import a dashboard", "Importer un tableau"),
         T::WidgetLibrary => ("Widget library", "Bibliothèque de widgets"),
         T::AddWidget => ("Add a widget", "Ajouter un widget"),
         T::Widget => ("Widget", "Widget"),
@@ -183,6 +194,32 @@ pub fn dash_text(lang: Lang, k: DashText) -> &'static str {
     match lang {
         Lang::En => en,
         Lang::Fr => fr,
+    }
+}
+
+/// The name of a duplicate: "Kitchen (copy)" / "Cuisine (copie)".
+pub fn dashboard_copy_name(lang: Lang, name: &str) -> String {
+    match lang {
+        Lang::En => format!("{name} (copy)"),
+        Lang::Fr => format!("{name} (copie)"),
+    }
+}
+
+/// The toast when a picked file is not a dashboard; `detail` says what is wrong with it.
+pub fn dashboard_import_failed(lang: Lang, detail: &str) -> String {
+    match lang {
+        Lang::En => format!("This file is not a dashboard: {detail}"),
+        Lang::Fr => format!("Ce fichier n'est pas un tableau de bord : {detail}"),
+    }
+}
+
+/// The toast when a picked file was written by a newer Nidoo.
+pub fn dashboard_import_newer(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "This dashboard comes from a newer Nidoo: update this one first.",
+        Lang::Fr => {
+            "Ce tableau vient d'une version plus récente de Nidoo : mettez celle-ci à jour d'abord."
+        }
     }
 }
 
@@ -314,6 +351,8 @@ mod tests {
             T::DashboardSettings,
             T::Discard,
             T::Save,
+            T::Undo,
+            T::Redo,
             T::Move,
             T::Resize,
             T::Title,
@@ -325,6 +364,9 @@ mod tests {
             T::Name,
             T::ShowHeader,
             T::DeleteDashboard,
+            T::Duplicate,
+            T::ExportJson,
+            T::ImportJson,
             T::WidgetLibrary,
             T::AddWidget,
             T::Widget,
