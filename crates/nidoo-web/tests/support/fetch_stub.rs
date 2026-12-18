@@ -28,7 +28,8 @@ pub struct Recorded {
 /// The installed stub; see the module docs.
 pub struct FetchStub {
     original: JsValue,
-    /// `{ log: [...], routes: { "METHOD url": { status, body, hang } } }`, read by the stub.
+    /// `{ log: [...], routes: { "METHOD url": { status, body, hang } }, hangAny: { METHOD: true } }`,
+    /// read by the stub.
     state: JsValue,
 }
 
@@ -41,6 +42,9 @@ const STUB_SOURCE: &str = r#"
         const headers = [...req.headers].map(([k, v]) => k + ": " + v).join("\n");
         state.log.push({ method: req.method, url, body, headers });
         const route = state.routes[req.method + " " + url];
+        if (!route && state.hangAny[req.method]) {
+            return new Promise(() => {});
+        }
         if (!route) {
             return new Response(JSON.stringify({ error: "no stub for " + req.method + " " + url }), {
                 status: 404,
@@ -76,6 +80,7 @@ impl FetchStub {
         let state = js_sys::Object::new();
         set(&state, "log", &js_sys::Array::new());
         set(&state, "routes", &js_sys::Object::new());
+        set(&state, "hangAny", &js_sys::Object::new());
         let make = Function::new_with_args("state", STUB_SOURCE);
         let stub = make.call1(&JsValue::NULL, &state).unwrap();
         let original = get(&global, "fetch");
@@ -124,6 +129,12 @@ impl FetchStub {
     /// Makes `method url` never answer.
     pub fn hang(&self, method: &str, url: &str) {
         self.route(method, url, 0, "", true);
+    }
+
+    /// Makes every `method` request with no `reply` of its own never answer, for a write to a
+    /// URL the test cannot know (a freshly drawn id).
+    pub fn hang_any(&self, method: &str) {
+        set(&get(&self.state, "hangAny"), method, &JsValue::TRUE);
     }
 
     /// Every request seen so far, oldest first.

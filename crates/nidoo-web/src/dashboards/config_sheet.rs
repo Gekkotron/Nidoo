@@ -459,8 +459,9 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
     let lang = use_lang();
     let navigate = use_navigate();
     let duplicate_nav = navigate.clone();
-    // True while the copy is being saved, so a double click makes one copy, not two.
-    let duplicating = RwSignal::new(false);
+    // True while the copy is being saved, so a double click makes one copy, not two. Kept on
+    // the edit state, which outlives this sheet, so closing and reopening it keeps the guard.
+    let duplicating = state.duplicating;
     let show_header = move || state.draft.with(|d| d.show_header);
 
     view! {
@@ -528,7 +529,7 @@ pub fn DashboardSettingsSheet(state: EditState, on_close: Callback<()>) -> impl 
                         let navigate = duplicate_nav.clone();
                         spawn_local(async move {
                             let copied = duplicate_dashboard(house, lang, source).await;
-                            // The sheet may be gone by now.
+                            // The dashboard screen may be gone by now.
                             duplicating.try_set(false);
                             match copied {
                                 Ok(id) => navigate(
