@@ -223,6 +223,21 @@ pub fn date_time(lang: Lang, t: NaiveDateTime) -> String {
     )
 }
 
+/// A log line's stamp from the hub's milliseconds, on the browser's clock: "24 oct. 2026,
+/// 14:05:07.042" / "Oct 24 2026, 14:05:07.042". Seconds and milliseconds keep lines written in
+/// the same minute apart.
+pub fn log_stamp(lang: Lang, at_ms: u64) -> String {
+    let t = local_date_time(at_ms / 1000);
+    format!(
+        "{} {}, {}:{:02}.{:03}",
+        date_short(lang, t.date()),
+        t.year(),
+        time(t.time()),
+        t.second(),
+        at_ms % 1000
+    )
+}
+
 /// How long ago, from `secs` seconds: "à l'instant", "il y a 5 min", "il y a 3 h", "hier",
 /// "il y a 4 j" / "just now", "5 min ago", "3 h ago", "yesterday", "4 d ago". Callers compute
 /// `secs` as `now.saturating_sub(then)`, so a timestamp in the future reads "just now" instead of
@@ -286,6 +301,25 @@ pub fn local_date_time(unix: u64) -> NaiveDateTime {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn log_stamps_keep_seconds_and_milliseconds() {
+        use super::*;
+        // 2023-11-14 22:13:27.042 UTC: off the browser the clock is UTC.
+        assert_eq!(
+            log_stamp(Lang::En, 1_700_000_007_042),
+            "Nov 14 2023, 22:13:27.042"
+        );
+        assert_eq!(
+            log_stamp(Lang::Fr, 1_700_000_007_042),
+            "14 nov. 2023, 22:13:27.042"
+        );
+        // Two lines in the same minute no longer read the same.
+        assert_ne!(
+            log_stamp(Lang::En, 1_700_000_000_000),
+            log_stamp(Lang::En, 1_700_000_005_000)
+        );
+    }
+
     #[test]
     fn grouped_decimals_group_thousands_in_both_languages() {
         use super::*;

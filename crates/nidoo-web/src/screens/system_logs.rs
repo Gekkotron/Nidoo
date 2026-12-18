@@ -6,7 +6,7 @@ use leptos::task::spawn_local;
 use nidoo_api::{LogEntry, LogLevel, log_line};
 
 use crate::api;
-use crate::i18n::format::{date_time, local_date_time};
+use crate::i18n::format::log_stamp;
 use crate::i18n::{SystemText, use_lang, use_system_text};
 use crate::screens::settings::CopyButton;
 
@@ -18,11 +18,12 @@ const LEVELS: [(LogLevel, SystemText); 4] = [
     (LogLevel::Debug, SystemText::LevelDebug),
 ];
 
-/// The lines as plain text for the clipboard: each one stamped with `stamp(at)`, newest last.
+/// The lines as plain text for the clipboard: each one stamped with `stamp(at)` (the hub's
+/// milliseconds), newest last.
 fn copy_text(entries: &[LogEntry], stamp: impl Fn(u64) -> String) -> String {
     entries
         .iter()
-        .map(|e| format!("{} {}", stamp(e.at / 1000), log_line(e)))
+        .map(|e| format!("{} {}", stamp(e.at), log_line(e)))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -59,11 +60,15 @@ pub fn LogsPanel() -> impl IntoView {
             }
         });
     });
+    // A new level starts from nothing: lines filtered at the old one must not stay under the new
+    // chip, even when its fetch fails.
     Effect::new(move |_| {
         level.track();
+        entries.try_set(None);
+        failed.try_set(None);
         load.run(());
     });
-    let stamp = move |secs: u64| date_time(lang(), local_date_time(secs));
+    let stamp = move |at_ms: u64| log_stamp(lang(), at_ms);
     view! {
         <div class="logs">
             <div class="chips system__chips">
@@ -123,7 +128,7 @@ pub fn LogsPanel() -> impl IntoView {
                                             );
                                             view! {
                                                 <li class=class>
-                                                    <span class="logs__when">{stamp(e.at / 1000)}</span>
+                                                    <span class="logs__when">{stamp(e.at)}</span>
                                                     <span class="logs__text">
                                                         {format!("{}: {}", e.target, e.message)}
                                                     </span>
@@ -160,10 +165,10 @@ mod tests {
             entry(1_000, LogLevel::Warn, "link lost"),
             entry(2_500, LogLevel::Error, "gave up"),
         ];
-        let text = copy_text(&list, |s| format!("t{s}"));
+        let text = copy_text(&list, |ms| format!("t{ms}"));
         assert_eq!(
             text,
-            "t1 WARN  nidoo::mqtt: link lost\nt2 ERROR nidoo::mqtt: gave up"
+            "t1000 WARN  nidoo::mqtt: link lost\nt2500 ERROR nidoo::mqtt: gave up"
         );
     }
 
