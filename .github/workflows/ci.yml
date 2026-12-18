@@ -130,6 +130,20 @@ jobs:
       - if: always()
         run: sccache --show-stats
 
+  # satellite/mac is its own workspace (macOS-only audio and tray crates), so the jobs above
+  # never build it: a change to crates/nidoo-satellite could break it unnoticed.
+  satellite-mac:
+    name: satellite/mac cargo check
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: satellite/mac
+      - run: cargo check --locked --all-targets --manifest-path satellite/mac/Cargo.toml
+
   stack:
     name: bundled stack
     runs-on: ubuntu-latest

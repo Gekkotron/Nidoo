@@ -1,6 +1,6 @@
 # The macOS menu-bar shell around crates/nidoo-satellite: microphone, speaker,
 # wake word, tray icon and the .app bundle (build-app.sh). macOS only; not part of
-# the repository workspace and never built by CI.
+# the repository workspace. CI runs `cargo check` on it on a macOS runner (ci.yml, satellite-mac).
 [package]
 name = "nidoo-satellite-mac"
 description = "Nidoo Satellite: a Mac in the menu bar as one of the house satellites"
