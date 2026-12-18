@@ -4,7 +4,7 @@ use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_core::dashboard::{
-    Cell, Dashboard, Span, Widget, allowed_spans, append_widget, move_widget, resize_widget,
+    Cell, Dashboard, Span, Widget, allowed_spans, append_widget, layout, move_widget, resize_widget,
 };
 
 use crate::api;
@@ -55,11 +55,23 @@ impl EditState {
         }
     }
 
-    /// Pushes the draft as it is now onto the undo stack; what was undone is forgotten.
-    fn record(&self) {
-        let now = self.draft.get_untracked();
+    /// Applies `change` to the draft and returns what the draft was before, or `None`, leaving
+    /// the draft as it was, when the change left it the same.
+    fn apply(&self, change: impl FnOnce(&mut Dashboard)) -> Option<Dashboard> {
+        let before = self.draft.get_untracked();
+        let mut after = before.clone();
+        change(&mut after);
+        if after == before {
+            return None;
+        }
+        self.draft.set(after);
+        Some(before)
+    }
+
+    /// Pushes `before` onto the undo stack; what was undone is forgotten.
+    fn record(&self, before: Dashboard) {
         self.undo.update(|u| {
-            u.push(now);
+            u.push(before);
             if u.len() > UNDO_DEPTH {
                 u.remove(0);
             }
@@ -67,21 +79,38 @@ impl EditState {
         self.redo.update(Vec::clear);
     }
 
-    /// Changes the draft as one undo step.
+    /// Changes the draft as one undo step. A change that leaves the draft the same (a widget
+    /// dropped back on its own cell, a select set to its value) is no step and keeps Redo.
     pub fn edit(&self, change: impl FnOnce(&mut Dashboard)) {
-        self.typing.set(None);
-        self.record();
-        self.draft.update(change);
+        if let Some(before) = self.apply(change) {
+            self.typing.set(None);
+            self.record(before);
+        }
     }
 
     /// Changes the draft while typing in the field `field`: a run of calls with the same
-    /// `field`, with no other edit between them, is one undo step.
+    /// `field`, with no other edit and no sheet opened or closed between them, is one undo step.
     pub fn edit_typing(&self, field: &'static str, change: impl FnOnce(&mut Dashboard)) {
+        let Some(before) = self.apply(change) else {
+            return;
+        };
         if self.typing.get_untracked() != Some(field) {
-            self.record();
+            self.record(before);
             self.typing.set(Some(field));
         }
-        self.draft.update(change);
+    }
+
+    /// Opens the config sheet of widget `index`, or closes it with `None`. A typing run ends
+    /// here, so titles typed in two widgets' sheets are two undo steps.
+    pub fn select_widget(&self, index: Option<usize>) {
+        self.typing.set(None);
+        self.selected_widget.set(index);
+    }
+
+    /// Opens or closes the dashboard settings sheet, ending a typing run.
+    pub fn set_settings_open(&self, open: bool) {
+        self.typing.set(None);
+        self.settings_open.set(open);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -132,8 +161,16 @@ impl EditState {
 
     /// Moves widget `index` so its top-left corner is on cell `to`; see [`move_widget`]. The
     /// list order is left alone, so an open config sheet keeps its widget.
+    /// A drop that leaves every widget on its cell is no edit, even on a layout not pinned yet.
     pub fn move_to(&self, index: usize, to: Cell) {
-        self.edit(|d| move_widget(&mut d.widgets, index, to));
+        let moves = self.draft.with_untracked(|d| {
+            let mut moved = d.widgets.clone();
+            move_widget(&mut moved, index, to);
+            layout(&moved) != layout(&d.widgets)
+        });
+        if moves {
+            self.edit(|d| move_widget(&mut d.widgets, index, to));
+        }
     }
 
     /// Sets widget `index` to `span`; what it now covers moves down (see [`resize_widget`]).
@@ -160,8 +197,8 @@ impl EditState {
     pub fn close(&self) {
         self.active.set(false);
         self.library_open.set(false);
-        self.selected_widget.set(None);
-        self.settings_open.set(false);
+        self.select_widget(None);
+        self.set_settings_open(false);
     }
 
     pub fn discard(&self) {
@@ -313,7 +350,7 @@ pub fn EditToolbar(state: EditState) -> impl IntoView {
                     type="button"
                     class="btn btn--round dashboard-edit-toolbar__gear"
                     aria-label=move || dash_text(lang(), DashText::DashboardSettings)
-                    on:click=move |_| state.settings_open.update(|o| *o = !*o)
+                    on:click=move |_| state.set_settings_open(!state.settings_open.get_untracked())
                 >
                     <span class="btn__glyph" inner_html=GEAR></span>
                 </button>
@@ -605,5 +642,49 @@ mod tests {
         assert_eq!(undo_key("y", true, false), Some(UndoKey::Redo));
         assert_eq!(undo_key("z", false, false), None);
         assert_eq!(undo_key("a", true, false), None);
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_is_no_undo_step() {
+        let s = state(vec![widget("a", WidgetKind::Light, Span::X1x1)]);
+        s.edit(|d| d.name = "D".into());
+        s.move_to(0, Cell { row: 0, col: 0 });
+        assert!(!s.can_undo());
+        // Nor does it forget what was undone.
+        s.edit(|d| d.name = "One".into());
+        s.undo();
+        s.edit(|d| d.show_header = false);
+        assert!(s.can_redo());
+        s.edit_typing("name", |d| d.name = "D".into());
+        assert!(s.can_redo());
+    }
+
+    #[test]
+    fn typing_in_another_widget_sheet_is_a_new_undo_step() {
+        let s = state(vec![
+            widget("a", WidgetKind::Light, Span::X1x1),
+            widget("b", WidgetKind::Light, Span::X1x1),
+        ]);
+        s.select_widget(Some(0));
+        s.edit_typing("title", |d| d.name = "A".into());
+        s.select_widget(None);
+        s.select_widget(Some(1));
+        s.edit_typing("title", |d| d.show_header = true);
+        s.undo();
+        let d = s.draft.get();
+        assert_eq!(d.name, "A");
+        assert!(!d.show_header);
+    }
+
+    #[test]
+    fn closing_and_reopening_the_settings_sheet_ends_the_typing_run() {
+        let s = state(vec![]);
+        s.set_settings_open(true);
+        s.edit_typing("name", |d| d.name = "One".into());
+        s.set_settings_open(false);
+        s.set_settings_open(true);
+        s.edit_typing("name", |d| d.name = "Two".into());
+        s.undo();
+        assert_eq!(s.draft.get().name, "One");
     }
 }

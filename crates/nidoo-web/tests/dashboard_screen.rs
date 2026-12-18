@@ -536,3 +536,44 @@ async fn a_dashboard_with_the_header_waits_for_the_house() {
             .is_some()
     );
 }
+
+#[wasm_bindgen_test]
+async fn a_double_click_on_duplicate_saves_one_copy() {
+    let stub = FetchStub::install();
+    let house = House::new();
+    house.dashboards_loaded.set(true);
+    house.dashboards.set(vec![solar_stat("d_dup", None)]);
+    let (host, _app) = mount_at("/dashboards/d_dup?edit=1", house);
+    settle().await;
+    click(&host, ".dashboard-edit-toolbar__gear");
+    settle().await;
+
+    let duplicate: web_sys::HtmlElement = host
+        .query_selector(".dashboard-settings-sheet__duplicate")
+        .unwrap()
+        .expect("a Duplicate button")
+        .unchecked_into();
+    duplicate.click();
+    duplicate.click();
+    assert!(
+        duplicate.has_attribute("disabled"),
+        "disabled while the copy is saved"
+    );
+    stub.wait_for("PUT").await.expect("the copy is saved");
+    settle().await;
+
+    let puts = stub
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PUT")
+        .count();
+    assert_eq!(puts, 1, "{:?}", stub.requests());
+    // The hub refused this one (no stub): the button is back for another try.
+    for _ in 0..100 {
+        if !duplicate.has_attribute("disabled") {
+            break;
+        }
+        gloo_timers::future::TimeoutFuture::new(10).await;
+    }
+    assert!(!duplicate.has_attribute("disabled"));
+}

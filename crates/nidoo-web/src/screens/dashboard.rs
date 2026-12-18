@@ -108,14 +108,14 @@ pub fn DashboardScreen() -> impl IntoView {
                                 <WidgetConfigSheet
                                     state=edit
                                     index=index
-                                    on_close=Callback::new(move |_| edit.selected_widget.set(None))
+                                    on_close=Callback::new(move |_| edit.select_widget(None))
                                 />
                             })
                         }}
                         <Show when=move || edit.settings_open.get()>
                             <DashboardSettingsSheet
                                 state=edit
-                                on_close=Callback::new(move |_| edit.settings_open.set(false))
+                                on_close=Callback::new(move |_| edit.set_settings_open(false))
                             />
                         </Show>
                     </Show>

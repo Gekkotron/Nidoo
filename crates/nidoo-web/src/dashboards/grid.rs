@@ -516,7 +516,7 @@ pub fn Grid(
                                                 return;
                                             }
                                             if let Some(i) = position.run(()) {
-                                                state.selected_widget.set(Some(i));
+                                                state.select_widget(Some(i));
                                             }
                                         }
                                     />
