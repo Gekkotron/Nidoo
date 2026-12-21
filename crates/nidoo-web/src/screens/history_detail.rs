@@ -260,6 +260,10 @@ pub fn HistoryDetailScreen() -> impl IntoView {
     });
 
     let known = Memo::new(move |_| house.entities.with(|m| m.contains_key(&id.get())));
+    // The other entities of the same device. `house.entities` changes on every reported value;
+    // the memo keeps the list (and its links) in place until the set of siblings itself changes.
+    let sibling_ids: Memo<Vec<String>> =
+        Memo::new(move |_| house.entities.with(|m| siblings(m, &id.get())));
     let loaded = Memo::new(move |_| {
         house.entities.with(|m| !m.is_empty())
             || matches!(house.connection.get(), nidoo_api::ConnectionStatus::Online)
@@ -290,7 +294,7 @@ pub fn HistoryDetailScreen() -> impl IntoView {
                                 </li>
                             </ul>
                             {move || {
-                                let ids = house.entities.with(|m| siblings(m, &id.get()));
+                                let ids = sibling_ids.get();
                                 (!ids.is_empty())
                                     .then(|| {
                                         view! {
@@ -300,30 +304,45 @@ pub fn HistoryDetailScreen() -> impl IntoView {
                                             <ul class="sheet__links history-detail__siblings">
                                                 {ids
                                                     .into_iter()
-                                                    .filter_map(|sid| {
-                                                        let e = house.entities.with(|m| m.get(&sid).cloned())?;
-                                                        let s = state.get();
-                                                        let open = state_path(
-                                                            &sid,
-                                                            &PeriodState { vs: None, show: None, ..s.clone() },
-                                                        );
-                                                        let add = overlay_path(
-                                                            &[id.get(), sid],
-                                                            &PeriodState { vs: None, show: None, ..s },
-                                                        );
-                                                        Some(
-                                                            view! {
-                                                                <li>
-                                                                    <a class="history-detail__sibling" href=open>
-                                                                        {move || wrap_id(&list_label(lang(), &e))}
-                                                                    </a>
-                                                                    " · "
-                                                                    <a class="history-detail__sibling-add" href=add>
-                                                                        {move || history_text(lang(), HistoryText::AddToCompare)}
-                                                                    </a>
-                                                                </li>
-                                                            },
-                                                        )
+                                                    .map(|sid| {
+                                                        // Each row reads the house map through its own
+                                                        // memo, so a value change elsewhere leaves the
+                                                        // links in place.
+                                                        let label = {
+                                                            let sid = sid.clone();
+                                                            Memo::new(move |_| {
+                                                                house
+                                                                    .entities
+                                                                    .with(|m| m.get(&sid).map(|e| list_label(lang(), e)))
+                                                                    .unwrap_or_else(|| sid.clone())
+                                                            })
+                                                        };
+                                                        let open = {
+                                                            let sid = sid.clone();
+                                                            move || {
+                                                                state_path(
+                                                                    &sid,
+                                                                    &PeriodState { vs: None, show: None, ..state.get() },
+                                                                )
+                                                            }
+                                                        };
+                                                        let add = move || {
+                                                            overlay_path(
+                                                                &[id.get(), sid.clone()],
+                                                                &PeriodState { vs: None, show: None, ..state.get() },
+                                                            )
+                                                        };
+                                                        view! {
+                                                            <li>
+                                                                <a class="history-detail__sibling" href=open>
+                                                                    {move || wrap_id(&label.get())}
+                                                                </a>
+                                                                " · "
+                                                                <a class="history-detail__sibling-add" href=add>
+                                                                    {move || history_text(lang(), HistoryText::AddToCompare)}
+                                                                </a>
+                                                            </li>
+                                                        }
                                                     })
                                                     .collect_view()}
                                             </ul>
