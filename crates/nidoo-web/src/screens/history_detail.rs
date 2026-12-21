@@ -17,8 +17,8 @@ use crate::components::history_chart::window::local_today;
 use crate::components::history_chart::{ChartWindow, Flavor, HistoryChart};
 use crate::components::period_bar::PeriodBar;
 use crate::energy::{energy_entities, energy_entity};
-use crate::format::{area_name, shown_name, title_suffix, type_word, wrap_id};
-use crate::history_overlay::overlay_path;
+use crate::format::{area_name, list_label, shown_name, title_suffix, type_word, wrap_id};
+use crate::history_overlay::{overlay_path, siblings};
 use crate::history_period::{
     PeriodState, Span, Unit, compare_span, parse_date, parse_state, per_for, shown_span, span_of,
     state_path, switch_unit, zoom,
@@ -260,6 +260,10 @@ pub fn HistoryDetailScreen() -> impl IntoView {
     });
 
     let known = Memo::new(move |_| house.entities.with(|m| m.contains_key(&id.get())));
+    // The other entities of the same device. `house.entities` changes on every reported value;
+    // the memo keeps the list (and its links) in place until the set of siblings itself changes.
+    let sibling_ids: Memo<Vec<String>> =
+        Memo::new(move |_| house.entities.with(|m| siblings(m, &id.get())));
     let loaded = Memo::new(move |_| {
         house.entities.with(|m| !m.is_empty())
             || matches!(house.connection.get(), nidoo_api::ConnectionStatus::Online)
@@ -289,6 +293,62 @@ pub fn HistoryDetailScreen() -> impl IntoView {
                                     </a>
                                 </li>
                             </ul>
+                            {move || {
+                                let ids = sibling_ids.get();
+                                (!ids.is_empty())
+                                    .then(|| {
+                                        view! {
+                                            <h2 class="sheet__subheading">
+                                                {move || history_text(lang(), HistoryText::SameDevice)}
+                                            </h2>
+                                            <ul class="sheet__links history-detail__siblings">
+                                                {ids
+                                                    .into_iter()
+                                                    .map(|sid| {
+                                                        // Each row reads the house map through its own
+                                                        // memo, so a value change elsewhere leaves the
+                                                        // links in place.
+                                                        let label = {
+                                                            let sid = sid.clone();
+                                                            Memo::new(move |_| {
+                                                                house
+                                                                    .entities
+                                                                    .with(|m| m.get(&sid).map(|e| list_label(lang(), e)))
+                                                                    .unwrap_or_else(|| sid.clone())
+                                                            })
+                                                        };
+                                                        let open = {
+                                                            let sid = sid.clone();
+                                                            move || {
+                                                                state_path(
+                                                                    &sid,
+                                                                    &PeriodState { vs: None, show: None, ..state.get() },
+                                                                )
+                                                            }
+                                                        };
+                                                        let add = move || {
+                                                            overlay_path(
+                                                                &[id.get(), sid.clone()],
+                                                                &PeriodState { vs: None, show: None, ..state.get() },
+                                                            )
+                                                        };
+                                                        view! {
+                                                            <li>
+                                                                <a class="history-detail__sibling" href=open>
+                                                                    {move || wrap_id(&label.get())}
+                                                                </a>
+                                                                " · "
+                                                                <a class="history-detail__sibling-add" href=add>
+                                                                    {move || history_text(lang(), HistoryText::AddToCompare)}
+                                                                </a>
+                                                            </li>
+                                                        }
+                                                    })
+                                                    .collect_view()}
+                                            </ul>
+                                        }
+                                    })
+                            }}
                             <PeriodBar
                                 state=state
                                 today=today

@@ -47,6 +47,7 @@ pub fn EntityPickField(
     #[prop(into)] value: Signal<Option<String>>,
     on_change: Callback<Option<String>>,
     #[prop(optional_no_strip)] pool: Option<Keep>,
+    #[prop(optional_no_strip)] diagnostic_ok: Option<Keep>,
     #[prop(optional_no_strip)] suggest: Option<Suggest>,
     /// "None" / "Automatic · …": shown when `value` is None, and offered as the pinned row.
     /// Without it the field is required (no pinned row, closed text = `PickerText::Choose`).
@@ -120,6 +121,7 @@ pub fn EntityPickField(
                 mode=Mode::Single
                 current=current
                 pool=pool
+                diagnostic_ok=diagnostic_ok
                 suggest=suggest
                 pinned=pinned.map(|text| Pinned { text })
                 results=results
@@ -184,6 +186,7 @@ pub fn EntityPickListField(
     #[prop(into)] value: Signal<Vec<String>>,
     on_change: Callback<Vec<String>>,
     #[prop(optional_no_strip)] pool: Option<Keep>,
+    #[prop(optional_no_strip)] diagnostic_ok: Option<Keep>,
     #[prop(optional_no_strip)] suggest: Option<Suggest>,
     #[prop(optional_no_strip)] class: Option<String>,
 ) -> impl IntoView {
@@ -204,6 +207,7 @@ pub fn EntityPickListField(
                     taken=value
                     on_toggle=toggle
                     pool=pool
+                diagnostic_ok=diagnostic_ok
                     suggest=suggest
                 />
             </div>
@@ -218,6 +222,7 @@ pub fn EntityAddButton(
     #[prop(into)] taken: Signal<Vec<String>>,
     on_toggle: Callback<String>,
     #[prop(optional_no_strip)] pool: Option<Keep>,
+    #[prop(optional_no_strip)] diagnostic_ok: Option<Keep>,
     #[prop(optional_no_strip)] suggest: Option<Suggest>,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
@@ -236,6 +241,7 @@ pub fn EntityAddButton(
             mode=Mode::Multi
             current=taken
             pool=pool
+                diagnostic_ok=diagnostic_ok
             suggest=suggest
             on_pick=Callback::new(move |id: Option<String>| {
                 if let Some(id) = id {

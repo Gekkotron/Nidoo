@@ -142,11 +142,24 @@ fn ColourPanel(id: String, entity: Memo<Option<EntityView>>) -> impl IntoView {
 }
 
 #[component]
-fn Row(#[prop(into)] label: Signal<String>, #[prop(into)] value: Signal<String>) -> impl IntoView {
+fn Row(
+    #[prop(into)] label: Signal<String>,
+    #[prop(into)] value: Signal<String>,
+    /// Makes the value a link (to a history page).
+    #[prop(optional_no_strip)]
+    href: Option<String>,
+) -> impl IntoView {
     view! {
         <div class="sheet__row">
             <dt>{move || label.get()}</dt>
-            <dd>{move || wrap_id(&value.get())}</dd>
+            <dd>
+                {match href {
+                    Some(href) => {
+                        view! { <A href=href>{move || wrap_id(&value.get())}</A> }.into_any()
+                    }
+                    None => view! { {move || wrap_id(&value.get())} }.into_any(),
+                }}
+            </dd>
         </div>
     }
 }
@@ -171,6 +184,18 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
             .filter(|id| **id != entity.id)
             .filter_map(|id| m.get(id).cloned())
             .collect()
+    });
+    // The device's battery entity, when it has a history: the value links to it.
+    let battery_href = house.entities.with(|m| {
+        device
+            .entity_ids
+            .iter()
+            .filter_map(|id| m.get(id))
+            .find(|e| {
+                e.device_class.as_deref() == Some(crate::history_overlay::BATTERY)
+                    && crate::history_overlay::chartable(e)
+            })
+            .map(|e| format!("/history/{}", crate::api::encode_id(&e.id)))
     });
     let lang = use_lang();
     let t = use_device_text();
@@ -203,6 +228,7 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
                     <Row
                         label=key_signal(Key::Battery)
                         value=device.battery.map_or_else(dash, |b| format!("{b}\u{a0}%"))
+                        href=battery_href
                     />
                     <Row
                         label=text_signal(DeviceText::LinkQuality)

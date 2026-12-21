@@ -80,6 +80,10 @@ pub enum HistoryText {
     CompareOthers,
     /// Button that downloads the drawn data as a CSV file.
     ExportCsv,
+    /// Heading of the device's other readings on its history page.
+    SameDevice,
+    /// Link that adds a reading of the same device to the overlay page.
+    AddToCompare,
 }
 
 pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
@@ -156,6 +160,8 @@ pub fn history_text(lang: Lang, k: HistoryText) -> &'static str {
             "Comparer avec d'autres capteurs",
         ),
         T::ExportCsv => ("Export CSV", "Exporter en CSV"),
+        T::SameDevice => ("Same device", "Même appareil"),
+        T::AddToCompare => ("Add to comparison", "Ajouter à la comparaison"),
     };
     match lang {
         Lang::En => en,
@@ -441,6 +447,8 @@ mod tests {
             HistoryText::OverlayMax,
             HistoryText::CompareOthers,
             HistoryText::ExportCsv,
+            HistoryText::SameDevice,
+            HistoryText::AddToCompare,
         ];
         crate::i18n::assert_table(
             ALL,

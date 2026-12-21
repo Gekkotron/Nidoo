@@ -201,6 +201,9 @@ pub fn PickerBody(
     mode: Mode,
     #[prop(into)] current: Signal<Vec<String>>,
     #[prop(optional_no_strip)] pool: Option<Keep>,
+    /// Entities listed even though they are diagnostic (still bound by `pool`).
+    #[prop(optional_no_strip)]
+    diagnostic_ok: Option<Keep>,
     #[prop(optional_no_strip)] suggest: Option<Suggest>,
     #[prop(optional_no_strip)] pinned: Option<Pinned>,
     /// Names listed first, after the pinned row (a flow's math results); a pick reports
@@ -256,6 +259,7 @@ pub fn PickerBody(
                     areas,
                     &Filter {
                         pool: pool.as_ref(),
+                        diagnostic_ok: diagnostic_ok.as_ref(),
                         suggest: suggest_keep.as_ref(),
                         chip: c,
                         diagnostic: d,
@@ -595,6 +599,9 @@ pub fn EntityPicker(
     mode: Mode,
     #[prop(into)] current: Signal<Vec<String>>,
     #[prop(optional_no_strip)] pool: Option<Keep>,
+    /// Entities listed even though they are diagnostic (still bound by `pool`).
+    #[prop(optional_no_strip)]
+    diagnostic_ok: Option<Keep>,
     #[prop(optional_no_strip)] suggest: Option<Suggest>,
     #[prop(optional_no_strip)] pinned: Option<Pinned>,
     #[prop(optional_no_strip)] results: Option<Signal<Vec<String>>>,
@@ -688,6 +695,7 @@ pub fn EntityPicker(
                                     mode=mode
                                     current=current
                                     pool=pool.clone()
+                                    diagnostic_ok=diagnostic_ok.clone()
                                     suggest=suggest.clone()
                                     pinned=pinned.clone()
                                     results=results

@@ -466,3 +466,44 @@ fn a_series_label_names_the_room_first() {
     assert_eq!(series_label("thermometer", None), "thermometer");
     assert_eq!(series_label("thermometer", Some("  ")), "thermometer");
 }
+
+fn member(id: &str, device: &str, kind: Kind, class: Option<&str>, num: f64) -> EntityView {
+    let mut e = entity(kind, Some("%"), StateValue::Number(num));
+    e.id = id.into();
+    e.device_id = Some(device.into());
+    e.device_class = class.map(Into::into);
+    e
+}
+
+#[test]
+fn a_diagnostic_battery_is_listed_without_the_chip() {
+    let mut battery = member("b", "d", Kind::Sensor, Some("battery"), 90.0);
+    battery.category = EntityCategory::Diagnostic;
+    let mut link = member("l", "d", Kind::Sensor, Some("signal_strength"), 80.0);
+    link.category = EntityCategory::Diagnostic;
+    assert!(diagnostic_ok(&battery));
+    assert!(!diagnostic_ok(&link));
+    let mut text = battery;
+    text.state.value = StateValue::Text("n/a".into());
+    assert!(!diagnostic_ok(&text), "needs a number to be chartable");
+}
+
+#[test]
+fn siblings_are_the_same_devices_other_chartable_entities_battery_first() {
+    let entities: std::collections::BTreeMap<String, EntityView> = [
+        member("smoke", "d", Kind::BinarySensor, Some("smoke"), 0.0),
+        member("a_link", "d", Kind::Sensor, Some("signal_strength"), 80.0),
+        member("z_batt", "d", Kind::Sensor, Some("battery"), 90.0),
+        member("other", "x", Kind::Sensor, Some("battery"), 50.0),
+        member("btn", "d", Kind::Button, None, 0.0),
+    ]
+    .into_iter()
+    .map(|e| (e.id.clone(), e))
+    .collect();
+    assert_eq!(
+        siblings(&entities, "smoke"),
+        ["z_batt", "a_link"],
+        "battery first, own id, other devices and unchartable ones left out"
+    );
+    assert!(siblings(&entities, "gone").is_empty());
+}

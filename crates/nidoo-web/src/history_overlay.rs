@@ -85,6 +85,28 @@ pub fn chartable(e: &EntityView) -> bool {
     }
 }
 
+/// Whether the picker lists this entity without the Diagnostic chip: a battery, the diagnostic
+/// reading people actually chart.
+pub fn diagnostic_ok(e: &EntityView) -> bool {
+    e.device_class.as_deref() == Some(BATTERY) && chartable(e)
+}
+
+/// The ids of the other chartable entities of `id`'s device, its battery first, then by id.
+pub fn siblings(
+    entities: &std::collections::BTreeMap<String, EntityView>,
+    id: &str,
+) -> Vec<String> {
+    let Some(device) = entities.get(id).and_then(|e| e.device_id.as_deref()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<&EntityView> = entities
+        .values()
+        .filter(|e| e.id != id && e.device_id.as_deref() == Some(device) && chartable(e))
+        .collect();
+    out.sort_by_key(|e| (e.device_class.as_deref() != Some(BATTERY), e.id.clone()));
+    out.into_iter().map(|e| e.id.clone()).collect()
+}
+
 /// Which panel a series is drawn in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelKey {

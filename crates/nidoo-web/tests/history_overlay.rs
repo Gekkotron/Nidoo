@@ -46,6 +46,23 @@ fn entity(id: &str, name: &str, kind: Kind, unit: Option<&str>) -> EntityView {
     }
 }
 
+/// A smoke detector with a diagnostic battery and link quality, as Zigbee2MQTT reports them.
+fn smoke_device() -> Vec<EntityView> {
+    let mut smoke = entity("smoke", "Smoke", Kind::BinarySensor, None);
+    let mut battery = entity("smoke_battery", "Smoke battery", Kind::Sensor, Some("%"));
+    let mut link = entity("smoke_link", "Smoke link", Kind::Sensor, Some("lqi"));
+    battery.device_class = Some("battery".into());
+    link.device_class = Some("signal_strength".into());
+    for (e, v) in [(&mut battery, 90.0), (&mut link, 120.0)] {
+        e.category = EntityCategory::Diagnostic;
+        e.state.value = nidoo_core::model::StateValue::Number(v);
+    }
+    for e in [&mut smoke, &mut battery, &mut link] {
+        e.device_id = Some("smoke_dev".into());
+    }
+    vec![smoke, battery, link]
+}
+
 const TEMP: &str = "sensor.t";
 const AC: &str = "climate.ac";
 const POWER: &str = "sensor.p";
@@ -73,6 +90,7 @@ fn mount(url: &str) -> Mounted {
             entity(POWER, "Solar power", Kind::Sensor, Some("W")),
         ]
         .into_iter()
+        .chain(smoke_device())
         .map(|e| (e.id.clone(), e))
         .collect(),
     );
@@ -249,5 +267,54 @@ async fn the_single_page_links_to_the_overlay() {
     assert_eq!(
         link.get_attribute("href").as_deref(),
         Some("/history?period=6h&id=sensor.t")
+    );
+}
+
+#[wasm_bindgen_test]
+async fn the_picker_lists_a_diagnostic_battery_but_not_other_diagnostics() {
+    let stub = FetchStub::install();
+    stub_page(&stub);
+    let m = mount("/history?period=6h");
+    settle().await;
+    let add: web_sys::HtmlElement = m
+        .host
+        .query_selector("button.chip--add")
+        .unwrap()
+        .expect("add button")
+        .unchecked_into();
+    add.click();
+    settle().await;
+    let has = |id: &str| {
+        m.host
+            .query_selector(&format!("[id$='-opt-{id}']"))
+            .unwrap()
+            .is_some()
+    };
+    assert!(has("smoke_battery"), "{}", m.host.inner_html());
+    assert!(!has("smoke_link"), "link quality stays behind the chip");
+    assert!(has("smoke"));
+}
+
+#[wasm_bindgen_test]
+async fn a_device_page_offers_its_other_readings_battery_first() {
+    let stub = FetchStub::install();
+    stub_page(&stub);
+    let m = mount("/history/smoke?period=6h");
+    wait_until("the sibling list", &m.host, &stub, || {
+        !all(&m.host, ".history-detail__siblings li").is_empty()
+    })
+    .await;
+    let rows = all(&m.host, ".history-detail__siblings li");
+    assert_eq!(rows.len(), 2, "battery and link quality, not itself");
+    let open = all(&m.host, "a.history-detail__sibling");
+    assert!(open[0].text_content().unwrap().contains("battery"));
+    assert_eq!(
+        open[0].get_attribute("href").as_deref(),
+        Some("/history/smoke_battery?period=6h")
+    );
+    let add = all(&m.host, "a.history-detail__sibling-add");
+    assert_eq!(
+        add[0].get_attribute("href").as_deref(),
+        Some("/history?period=6h&id=smoke&id=smoke_battery")
     );
 }

@@ -58,6 +58,7 @@ fn house(list: Vec<EntityView>) -> BTreeMap<String, EntityView> {
 fn filter<'a>(query: &'a str) -> Filter<'a> {
     Filter {
         pool: None,
+        diagnostic_ok: None,
         suggest: None,
         chip: Chip::All,
         diagnostic: false,
@@ -230,6 +231,50 @@ fn diagnostic_hidden_unless_flag_or_current() {
     assert_eq!(ids(&listing(Lang::En, &h, &areas, &g)), ["d", "p"]);
     g.query = "plug";
     assert_eq!(ids(&listing(Lang::En, &h, &areas, &g)), ["p"]);
+}
+
+#[test]
+fn diagnostic_ok_lists_a_member_without_the_chip() {
+    let mut d = ent(
+        "d",
+        "Link quality",
+        "",
+        "a",
+        Kind::Sensor,
+        Some("signal_strength"),
+    );
+    d.category = EntityCategory::Diagnostic;
+    let mut b = ent("b", "Battery", "", "a", Kind::Sensor, Some("battery"));
+    b.category = EntityCategory::Diagnostic;
+    let h = house(vec![d, b]);
+    let areas = [area("a", "Room A")];
+    let keep: Keep =
+        std::sync::Arc::new(|e: &EntityView| e.device_class.as_deref() == Some("battery"));
+    let mut f = filter("");
+    f.diagnostic_ok = Some(&keep);
+    assert_eq!(ids(&listing(Lang::En, &h, &areas, &f)), ["b"]);
+}
+
+#[test]
+fn diagnostic_ok_keeps_hidden_disabled_and_folded_out() {
+    let battery = |id: &str| {
+        let mut b = ent(id, "Battery", "", "a", Kind::Sensor, Some("battery"));
+        b.category = EntityCategory::Diagnostic;
+        b
+    };
+    let mut hidden = battery("hidden");
+    hidden.ui.hidden = true;
+    let mut disabled = battery("disabled");
+    disabled.enabled_by_default = false;
+    let mut folded = battery("folded");
+    folded.part_of = Some("other".into());
+    let h = house(vec![battery("b"), hidden, disabled, folded]);
+    let areas = [area("a", "Room A")];
+    let keep: Keep =
+        std::sync::Arc::new(|e: &EntityView| e.device_class.as_deref() == Some("battery"));
+    let mut f = filter("");
+    f.diagnostic_ok = Some(&keep);
+    assert_eq!(ids(&listing(Lang::En, &h, &areas, &f)), ["b"]);
 }
 
 #[test]
