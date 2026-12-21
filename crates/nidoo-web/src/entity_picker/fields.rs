@@ -207,7 +207,7 @@ pub fn EntityPickListField(
                     taken=value
                     on_toggle=toggle
                     pool=pool
-                diagnostic_ok=diagnostic_ok
+                    diagnostic_ok=diagnostic_ok
                     suggest=suggest
                 />
             </div>
@@ -241,7 +241,7 @@ pub fn EntityAddButton(
             mode=Mode::Multi
             current=taken
             pool=pool
-                diagnostic_ok=diagnostic_ok
+            diagnostic_ok=diagnostic_ok
             suggest=suggest
             on_pick=Callback::new(move |id: Option<String>| {
                 if let Some(id) = id {
