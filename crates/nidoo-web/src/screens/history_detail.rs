@@ -17,8 +17,8 @@ use crate::components::history_chart::window::local_today;
 use crate::components::history_chart::{ChartWindow, Flavor, HistoryChart};
 use crate::components::period_bar::PeriodBar;
 use crate::energy::{energy_entities, energy_entity};
-use crate::format::{area_name, shown_name, title_suffix, type_word, wrap_id};
-use crate::history_overlay::overlay_path;
+use crate::format::{area_name, list_label, shown_name, title_suffix, type_word, wrap_id};
+use crate::history_overlay::{overlay_path, siblings};
 use crate::history_period::{
     PeriodState, Span, Unit, compare_span, parse_date, parse_state, per_for, shown_span, span_of,
     state_path, switch_unit, zoom,
@@ -289,6 +289,47 @@ pub fn HistoryDetailScreen() -> impl IntoView {
                                     </a>
                                 </li>
                             </ul>
+                            {move || {
+                                let ids = house.entities.with(|m| siblings(m, &id.get()));
+                                (!ids.is_empty())
+                                    .then(|| {
+                                        view! {
+                                            <h2 class="sheet__subheading">
+                                                {move || history_text(lang(), HistoryText::SameDevice)}
+                                            </h2>
+                                            <ul class="sheet__links history-detail__siblings">
+                                                {ids
+                                                    .into_iter()
+                                                    .filter_map(|sid| {
+                                                        let e = house.entities.with(|m| m.get(&sid).cloned())?;
+                                                        let s = state.get();
+                                                        let open = state_path(
+                                                            &sid,
+                                                            &PeriodState { vs: None, show: None, ..s.clone() },
+                                                        );
+                                                        let add = overlay_path(
+                                                            &[id.get(), sid],
+                                                            &PeriodState { vs: None, show: None, ..s },
+                                                        );
+                                                        Some(
+                                                            view! {
+                                                                <li>
+                                                                    <a class="history-detail__sibling" href=open>
+                                                                        {move || wrap_id(&list_label(lang(), &e))}
+                                                                    </a>
+                                                                    " · "
+                                                                    <a class="history-detail__sibling-add" href=add>
+                                                                        {move || history_text(lang(), HistoryText::AddToCompare)}
+                                                                    </a>
+                                                                </li>
+                                                            },
+                                                        )
+                                                    })
+                                                    .collect_view()}
+                                            </ul>
+                                        }
+                                    })
+                            }}
                             <PeriodBar
                                 state=state
                                 today=today

@@ -14,7 +14,7 @@ use crate::components::history_chart::window::local_today;
 use crate::components::overlay_chart::OverlayChart;
 use crate::components::period_bar::PeriodBar;
 use crate::entity_picker::{EntityPickListField, Keep};
-use crate::history_overlay::{MAX_IDS, chartable, overlay_path, parse_ids};
+use crate::history_overlay::{MAX_IDS, chartable, diagnostic_ok, overlay_path, parse_ids};
 use crate::history_period::{PeriodState, parse_date, parse_state};
 use crate::i18n::history::{HistoryText, history_text};
 use crate::i18n::{Key, text, use_lang};
@@ -93,6 +93,7 @@ pub fn HistoryOverlayScreen() -> impl IntoView {
         go(overlay_path(&parse_ids(&picked), &state.get_untracked()));
     });
     let pool: Keep = std::sync::Arc::new(chartable);
+    let diag: Keep = std::sync::Arc::new(diagnostic_ok);
 
     view! {
         <div class="sheet history-overlay">
@@ -105,6 +106,7 @@ pub fn HistoryOverlayScreen() -> impl IntoView {
                     value=Signal::derive(move || ids.get())
                     on_change=on_pick
                     pool=Some(pool)
+                    diagnostic_ok=Some(diag)
                     class=Some("history-overlay__picker".to_owned())
                 />
                 <Show when=move || ids.with(|v| v.len() >= MAX_IDS)>

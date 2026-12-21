@@ -30,6 +30,8 @@ pub enum Chip {
 pub struct Filter<'a> {
     /// Hard: what the field accepts; `None` is every entity.
     pub pool: Option<&'a Keep>,
+    /// Hard-pool members listed even when diagnostic, without the Diagnostic chip.
+    pub diagnostic_ok: Option<&'a Keep>,
     /// Soft: the Suggested chip.
     pub suggest: Option<&'a Keep>,
     /// Ignored when `suggest` is `None`.
@@ -155,7 +157,7 @@ pub fn listing(
         let chosen = current.contains(e.id.as_str());
         let candidate = f.pool.is_none_or(|p| p(e))
             && (!suggested || f.suggest.is_some_and(|s| s(e)))
-            && (f.diagnostic || e.is_primary());
+            && (f.diagnostic || e.is_primary() || f.diagnostic_ok.is_some_and(|k| k(e)));
         let room = room_name(areas, &e.area).filter(|r| !r.is_empty());
         if !(candidate || chosen) || !matches(lang, e, room.as_deref(), &needle) {
             continue;
