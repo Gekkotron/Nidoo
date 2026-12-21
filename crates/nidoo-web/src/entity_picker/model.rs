@@ -30,7 +30,8 @@ pub enum Chip {
 pub struct Filter<'a> {
     /// Hard: what the field accepts; `None` is every entity.
     pub pool: Option<&'a Keep>,
-    /// Hard-pool members listed even when diagnostic, without the Diagnostic chip.
+    /// Hard-pool members listed even when diagnostic, without the Diagnostic chip; still not
+    /// when disabled by default, folded or hidden.
     pub diagnostic_ok: Option<&'a Keep>,
     /// Soft: the Suggested chip.
     pub suggest: Option<&'a Keep>,
@@ -133,6 +134,15 @@ pub fn row_of(lang: Lang, e: &EntityView, room: Option<String>) -> Row {
     }
 }
 
+/// Whether `f.diagnostic_ok` lists `e` without the Diagnostic chip. It lifts only the category:
+/// a member that is disabled by default, folded into another entity or hidden stays out.
+fn lifted(f: &Filter, e: &EntityView) -> bool {
+    f.diagnostic_ok.is_some_and(|k| k(e))
+        && e.enabled_by_default
+        && e.part_of.is_none()
+        && !e.ui.hidden
+}
+
 /// The picker's list for `f`: sections in the hub's room order, each sorted by title, unknown
 /// rooms next and "No room" last.
 pub fn listing(
@@ -157,7 +167,7 @@ pub fn listing(
         let chosen = current.contains(e.id.as_str());
         let candidate = f.pool.is_none_or(|p| p(e))
             && (!suggested || f.suggest.is_some_and(|s| s(e)))
-            && (f.diagnostic || e.is_primary() || f.diagnostic_ok.is_some_and(|k| k(e)));
+            && (f.diagnostic || e.is_primary() || lifted(f, e));
         let room = room_name(areas, &e.area).filter(|r| !r.is_empty());
         if !(candidate || chosen) || !matches(lang, e, room.as_deref(), &needle) {
             continue;

@@ -256,6 +256,28 @@ fn diagnostic_ok_lists_a_member_without_the_chip() {
 }
 
 #[test]
+fn diagnostic_ok_keeps_hidden_disabled_and_folded_out() {
+    let battery = |id: &str| {
+        let mut b = ent(id, "Battery", "", "a", Kind::Sensor, Some("battery"));
+        b.category = EntityCategory::Diagnostic;
+        b
+    };
+    let mut hidden = battery("hidden");
+    hidden.ui.hidden = true;
+    let mut disabled = battery("disabled");
+    disabled.enabled_by_default = false;
+    let mut folded = battery("folded");
+    folded.part_of = Some("other".into());
+    let h = house(vec![battery("b"), hidden, disabled, folded]);
+    let areas = [area("a", "Room A")];
+    let keep: Keep =
+        std::sync::Arc::new(|e: &EntityView| e.device_class.as_deref() == Some("battery"));
+    let mut f = filter("");
+    f.diagnostic_ok = Some(&keep);
+    assert_eq!(ids(&listing(Lang::En, &h, &areas, &f)), ["b"]);
+}
+
+#[test]
 fn current_ignores_pool_and_chip() {
     let h = house(vec![
         ent("t", "Temp", "", "a", Kind::Sensor, Some("temperature")),
