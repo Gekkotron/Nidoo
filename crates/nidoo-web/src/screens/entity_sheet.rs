@@ -172,6 +172,24 @@ fn device_last_seen(lang: crate::i18n::Lang, seen: Option<u64>, now: u64) -> Str
     )
 }
 
+/// Where the Battery row links: the device's battery entity, when it has a history and the
+/// device reports a percentage. A bare dash is not a link.
+fn battery_href(
+    battery: Option<u8>,
+    entity_ids: &[String],
+    entities: &BTreeMap<String, EntityView>,
+) -> Option<String> {
+    battery?;
+    entity_ids
+        .iter()
+        .filter_map(|id| entities.get(id))
+        .find(|e| {
+            e.device_class.as_deref() == Some(crate::history_overlay::BATTERY)
+                && crate::history_overlay::chartable(e)
+        })
+        .map(|e| format!("/history/{}", crate::api::encode_id(&e.id)))
+}
+
 fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
     let device_id = entity.device_id.as_deref()?;
     let device: DeviceView = house
@@ -185,18 +203,9 @@ fn device_panel(house: House, entity: &EntityView) -> Option<AnyView> {
             .filter_map(|id| m.get(id).cloned())
             .collect()
     });
-    // The device's battery entity, when it has a history: the value links to it.
-    let battery_href = house.entities.with(|m| {
-        device
-            .entity_ids
-            .iter()
-            .filter_map(|id| m.get(id))
-            .find(|e| {
-                e.device_class.as_deref() == Some(crate::history_overlay::BATTERY)
-                    && crate::history_overlay::chartable(e)
-            })
-            .map(|e| format!("/history/{}", crate::api::encode_id(&e.id)))
-    });
+    let battery_href = house
+        .entities
+        .with(|m| battery_href(device.battery, &device.entity_ids, m));
     let lang = use_lang();
     let t = use_device_text();
     let availability = device.availability;
@@ -425,7 +434,7 @@ pub fn EntitySheetScreen() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{WHITE, groups_containing, is_white};
+    use super::{WHITE, battery_href, groups_containing, is_white};
     use nidoo_api::{EntityView, GroupMemberView, GroupView};
     use nidoo_core::model::{Capabilities, EntityCategory, EntityState, Hs, Kind, UiOverride};
     use std::collections::BTreeMap;
@@ -483,6 +492,31 @@ mod tests {
         let names: Vec<_> = got.iter().map(|(_, n)| n.as_str()).collect();
         assert_eq!(names, ["Hallway lights", "Living lights"]);
         assert!(groups_containing(&m, "zzz").is_empty());
+    }
+
+    fn battery_entity(id: &str, value: f64) -> EntityView {
+        let mut e = group("x", "x", &[]).entity;
+        e.id = id.into();
+        e.kind = Kind::Sensor;
+        e.device_class = Some(crate::history_overlay::BATTERY.into());
+        e.unit = Some("%".into());
+        e.state.value = nidoo_core::model::StateValue::Number(value);
+        e
+    }
+
+    #[test]
+    fn battery_links_to_its_history_when_the_device_reports_a_percentage() {
+        let m = BTreeMap::from([("bat".to_owned(), battery_entity("bat", 80.0))]);
+        assert_eq!(
+            battery_href(Some(80), &["bat".to_owned()], &m).as_deref(),
+            Some("/history/bat")
+        );
+    }
+
+    #[test]
+    fn a_bare_dash_is_not_a_link() {
+        let m = BTreeMap::from([("bat".to_owned(), battery_entity("bat", 80.0))]);
+        assert_eq!(battery_href(None, &["bat".to_owned()], &m), None);
     }
 
     #[test]
