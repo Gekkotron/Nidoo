@@ -774,6 +774,7 @@ mod tests {
                 SetupText::ServicesTitle,
                 SetupText::SvcPush,
                 SetupText::FrigateCameras,
+                SetupText::NtfyTitle,
             ],
         );
     }
