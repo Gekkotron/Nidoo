@@ -568,6 +568,7 @@ fn climate_fields() {
             target: Some(21.0),
             mode: Some("heat".into()),
             fan_mode: Some("auto".into()),
+            preset: None,
             action: None,
         })
     );
@@ -1517,4 +1518,26 @@ fn media_player_color_is_lowercased() {
         r##"{"state":"playing","color":"#3D2466"}"##,
     );
     assert_eq!(media(&state).color.as_deref(), Some("#3d2466"));
+}
+
+#[test]
+fn climate_preset_from_its_topic_and_template() {
+    let trv = common::entity(
+        "climate",
+        json!({
+            "preset_mode_state_topic": "trv/state",
+            "preset_mode_value_template": "{{ value_json.preset }}",
+            "preset_mode_command_topic": "trv/preset/set",
+            "preset_modes": ["eco", "boost"]
+        }),
+    );
+    let mut state = EntityState::default();
+    assert_eq!(
+        apply(&trv, &mut state, "trv/state", r#"{"preset":"eco"}"#),
+        Applied::Changed
+    );
+    let StateValue::Climate(climate) = &state.value else {
+        panic!("not a climate state: {:?}", state.value);
+    };
+    assert_eq!(climate.preset.as_deref(), Some("eco"));
 }

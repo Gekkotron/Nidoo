@@ -33,6 +33,7 @@ pub fn translate(_spec: &GroupSpec, cmd: &Command, member: &EntityView) -> Optio
         Command::SetPosition { .. } => caps.position,
         Command::SetHvacMode { mode } => caps.hvac_modes.contains(mode),
         Command::SetFanMode { mode } => caps.fan_modes.contains(mode),
+        Command::SetPreset { preset } => caps.preset_modes.contains(preset),
         Command::SetFanSpeed { speed } => caps.fan_speeds.contains(speed),
         Command::SelectOption { option } => caps.options.contains(option),
         Command::VacuumAction { action } => caps.vacuum_actions.contains(action),

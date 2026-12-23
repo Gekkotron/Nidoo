@@ -75,6 +75,10 @@ pub fn command(
             data.insert("temperature".into(), json!(t));
             "set_temperature"
         }
+        ("climate", Some("preset")) => {
+            data.insert("preset_mode".into(), json!(non_empty(word)?));
+            "set_preset_mode"
+        }
         ("lock", None) => match word {
             "LOCK" => "lock",
             "UNLOCK" => "unlock",

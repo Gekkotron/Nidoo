@@ -1510,6 +1510,7 @@ pub fn field_label(lang: Lang, name: &str) -> String {
         "current" => ["Current temperature", "Température actuelle"],
         "target" => ["Target temperature", "Consigne"],
         "fan_mode" => ["Fan mode", "Mode de ventilation"],
+        "preset" => ["Preset", "Préréglage"],
         "action" => ["Activity", "Activité"],
         other => {
             let spaced = other.replace('_', " ");
@@ -1869,6 +1870,40 @@ pub fn fan_mode_action(lang: Lang, mode: &str) -> String {
         lang,
         format!("Fan: {mode}"),
         format!("Ventilation{NBSP}: {mode}"),
+    )
+}
+
+/// A climate preset: Home Assistant's common names are translated, any other keeps its words.
+pub fn preset_label(lang: Lang, preset: &str) -> String {
+    let [en, fr] = match preset {
+        "none" => ["None", "Aucun"],
+        "eco" => ["Eco", "Éco"],
+        "away" => ["Away", "Absent"],
+        "boost" => ["Boost", "Boost"],
+        "comfort" => ["Comfort", "Confort"],
+        "home" => ["Home", "Présent"],
+        "sleep" => ["Sleep", "Nuit"],
+        "activity" => ["Activity", "Activité"],
+        other => return crate::format::word(other),
+    };
+    pick(lang, en.to_owned(), fr.to_owned())
+}
+
+/// "Preset: Eco" / "Préréglage : Éco": a climate preset in an action list.
+pub fn preset_action(lang: Lang, preset: &str) -> String {
+    pick(
+        lang,
+        format!("Preset: {preset}"),
+        format!("Préréglage{NBSP}: {preset}"),
+    )
+}
+
+/// "Set Living preset to Eco" / "Régler Living sur le préréglage Éco".
+pub fn set_preset(lang: Lang, e: &str, preset: &str) -> String {
+    pick(
+        lang,
+        format!("Set {e} preset to {preset}"),
+        format!("Régler {e} sur le préréglage {preset}"),
     )
 }
 

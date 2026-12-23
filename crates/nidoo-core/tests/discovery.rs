@@ -634,3 +634,18 @@ fn unknown_device_class_is_kept() {
     );
     assert_eq!(entity.device_class.as_deref(), Some("volume"));
 }
+
+#[test]
+fn climate_presets_need_a_command_topic() {
+    let with = common::entity(
+        "climate",
+        json!({
+            "pr_mode_cmd_t": "trv/preset/set",
+            "pr_mode_stat_t": "trv/preset",
+            "pr_modes": ["eco", "boost"]
+        }),
+    );
+    assert_eq!(with.capabilities.preset_modes, ["eco", "boost"]);
+    let without = common::entity("climate", json!({"preset_modes": ["eco"]}));
+    assert!(without.capabilities.preset_modes.is_empty());
+}

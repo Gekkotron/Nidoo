@@ -84,6 +84,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::SetTemperature { .. } => "set_temperature",
         Command::SetHvacMode { .. } => "set_hvac_mode",
         Command::SetFanMode { .. } => "set_fan_mode",
+        Command::SetPreset { .. } => "set_preset",
         Command::SetNumber { .. } => "set_number",
         Command::SelectOption { .. } => "select_option",
         Command::Press => "press",

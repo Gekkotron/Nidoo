@@ -54,6 +54,10 @@ pub enum Command {
     SetFanMode {
         mode: String,
     },
+    /// One of a climate's `preset_modes`.
+    SetPreset {
+        preset: String,
+    },
     SetNumber {
         value: f64,
     },
@@ -121,6 +125,7 @@ impl Command {
             | Self::SetTemperature { .. }
             | Self::SetHvacMode { .. }
             | Self::SetFanMode { .. }
+            | Self::SetPreset { .. }
             | Self::SetNumber { .. }
             | Self::SelectOption { .. }
             | Self::SetFanSpeed { .. } => true,

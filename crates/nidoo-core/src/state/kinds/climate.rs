@@ -48,6 +48,12 @@ pub(super) fn apply(
         &mut climate.fan_mode,
     )?;
     message.text_field(
+        "preset_mode_state_topic",
+        "preset_mode_value_template",
+        &mut applied,
+        &mut climate.preset,
+    )?;
+    message.text_field(
         "action_topic",
         "action_template",
         &mut applied,

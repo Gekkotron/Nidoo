@@ -298,6 +298,14 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
             put("temperature_state_topic", state_t("temperature"));
             put("temperature_command_topic", command_t(Some("temperature")));
             put("current_temperature_topic", state_t("current_temperature"));
+            if features(state) & 16 != 0
+                && let Some(presets) = attr(state, "preset_modes")
+                    .filter(|p| p.as_array().is_some_and(|a| !a.is_empty()))
+            {
+                put("preset_mode_state_topic", state_t("preset"));
+                put("preset_mode_command_topic", command_t(Some("preset")));
+                put("preset_modes", presets.clone());
+            }
             if attr(state, "hvac_action").is_some() {
                 put("action_topic", state_t("action"));
             }
@@ -430,6 +438,9 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                 if let Some(v) = attr(state, key).and_then(number_text) {
                     out.push((suffix, v));
                 }
+            }
+            if let Some(preset) = attr_str(state, "preset_mode") {
+                out.push(("preset", preset.to_owned()));
             }
             if let Some(action) = attr_str(state, "hvac_action") {
                 out.push(("action", action.to_owned()));

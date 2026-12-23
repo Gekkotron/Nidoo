@@ -27,6 +27,10 @@ Every discovered component becomes an entity of a `Kind`. Thirteen kinds are han
 
 Only `device` (device-based discovery) is folded by routing: it expands into one entity per entry. Any other component that the hand-written kinds and the table do not describe is not read at all: its topic is not treated as discovery, so it shows neither as an entity nor under `GET /api/v1/ignored`.
 
+### Climate presets
+
+A `climate` offers presets when it publishes both `preset_mode_command_topic` and `preset_modes`. The state comes from `preset_mode_state_topic` (through `preset_mode_value_template`, or `value_template`), and the `set_preset` command `{preset}` publishes on the command topic through `preset_mode_command_template`; a preset not in `preset_modes` is refused. The app translates `none`, `eco`, `away`, `boost`, `comfort`, `home`, `sleep` and `activity` and shows any other name as published. The Home Assistant bridge publishes the same keys for a climate that supports presets.
+
 ## The type table
 
 [`crates/nidoo-core/src/types/table.json`](https://github.com/Gekkotron/Nidoo/blob/main/crates/nidoo-core/src/types/table.json) is shaped `{"version": 1, "types": {"<component>": {…}}}`. Each entry says where the entity shows, which field is its primary state, which controls it offers, what puts it in alert style and how its history is charted.

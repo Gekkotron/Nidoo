@@ -16,6 +16,7 @@ use crate::i18n::Lang;
 use crate::i18n::devices::{DeviceText, device_text};
 use crate::i18n::flows::{
     FlowText, arm_action, control_action, fan_mode_action, fan_speed_action, flow_text,
+    preset_action, preset_label,
 };
 use crate::i18n::format::parse_decimal;
 use crate::i18n::settings::{SettingsText, select_option, set_mode, settings_text};
@@ -41,6 +42,7 @@ pub fn command_key(c: &Command) -> String {
         Command::SelectOption { option } => format!("select:{option}"),
         Command::SetHvacMode { mode } => format!("mode:{mode}"),
         Command::SetFanMode { mode } => format!("fan:{mode}"),
+        Command::SetPreset { preset } => format!("preset:{preset}"),
         Command::SetFanSpeed { speed } => format!("speed:{speed}"),
         Command::VacuumAction { action } => format!("vacuum:{action}"),
         Command::MediaAction { action } => format!("media:{action}"),
@@ -84,6 +86,7 @@ pub fn command_label(lang: Lang, c: &Command) -> String {
             &lower_first(lang, &state_word(lang, StateCtx::Hvac, mode)),
         ),
         Command::SetFanMode { mode } => fan_mode_action(lang, &word(mode)),
+        Command::SetPreset { preset } => preset_action(lang, &preset_label(lang, preset)),
         Command::SetFanSpeed { speed } => fan_speed_action(lang, &word(speed)),
         Command::VacuumAction { action } => vacuum_action_label(lang, action),
         Command::MediaAction { action } => {

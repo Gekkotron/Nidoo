@@ -85,6 +85,12 @@ fn by_kind(kind: Kind, cfg: &Value) -> Capabilities {
             } else {
                 Vec::new()
             },
+            // As in Home Assistant, presets are offered only when they can be set.
+            preset_modes: if has_str(cfg, "preset_mode_command_topic") {
+                str_list(cfg, "preset_modes").unwrap_or_default()
+            } else {
+                Vec::new()
+            },
             min_temp: number(cfg, "min_temp"),
             max_temp: number(cfg, "max_temp"),
             temp_step: number(cfg, "temp_step"),
