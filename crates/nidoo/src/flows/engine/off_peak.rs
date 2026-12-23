@@ -126,6 +126,7 @@ impl Engine {
                     field: None,
                     value: Value::String(edge.wire_name().to_owned()),
                     previous: Value::String(other.to_owned()),
+                    data: Default::default(),
                 };
                 self.fire(flow, node, Some(trigger));
             } else {

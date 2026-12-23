@@ -608,3 +608,23 @@ fn catch_up_absent_is_zero() {
     assert_eq!(node.kind.catch_up_minutes(), 0);
     assert_eq!(serde_json::to_string(&node).unwrap(), json);
 }
+
+#[test]
+fn trigger_device_health_defaults_to_every_reason() {
+    let node: Node =
+        serde_json::from_str(r#"{"id":"h","type":"trigger.device_health","params":{}}"#).unwrap();
+    assert!(node.kind.is_trigger());
+    assert_eq!(node.kind.type_name(), "trigger.device_health");
+    let NodeKind::TriggerDeviceHealth(p) = &node.kind else {
+        panic!("{:?}", node.kind)
+    };
+    assert_eq!(p.reasons, HealthReason::ALL.to_vec());
+    assert_eq!((&p.device, &p.area), (&None, &None));
+
+    let raw = r#"{"id":"h","type":"trigger.device_health","params":{"reasons":["low_battery","weak_link"],"device":"d1","area":"salon"}}"#;
+    let node: Node = serde_json::from_str(raw).unwrap();
+    assert_eq!(
+        serde_json::to_value(&node).unwrap(),
+        serde_json::from_str::<Value>(raw).unwrap()
+    );
+}

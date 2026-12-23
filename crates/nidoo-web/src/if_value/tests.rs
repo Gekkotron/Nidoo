@@ -517,3 +517,22 @@ fn manual_value_input_follows_the_value_kind() {
         (json!(true), json!(false))
     );
 }
+
+#[test]
+fn device_health_trigger_offers_its_reasons() {
+    use nidoo_core::flow::TriggerDeviceHealthParams;
+    let health = flow(
+        vec![
+            node(
+                "t",
+                NodeKind::TriggerDeviceHealth(TriggerDeviceHealthParams::default()),
+            ),
+            plain("i"),
+        ],
+        vec![edge("t", "i")],
+    );
+    let l = list(upstream_value_input(Lang::Fr, &health, "i").unwrap());
+    assert_eq!(l.len(), 4);
+    assert_eq!(l[0].value, json!("low_battery"));
+    assert_eq!(l[0].label, "Batterie faible");
+}
