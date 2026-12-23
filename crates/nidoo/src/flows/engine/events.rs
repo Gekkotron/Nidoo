@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::{CATCH_UP_SETTLE, Engine, Hold, OFF_PEAK_SETTLE, Watched, watched_value};
 use crate::flows::schedule::now_in;
 use crate::flows::sun::latest_sun_fire_in;
+use crate::health_watch::HealthEntry;
 use crate::hub::StateTouched;
 use nidoo_api::ConnectionStatus;
 
@@ -77,6 +78,7 @@ impl Engine {
             field: None,
             value: Value::String("PRESS".to_owned()),
             previous: Value::Null,
+            data: Default::default(),
         };
         for (flow, node) in fires {
             self.fire(flow, node, Some(trigger.clone()));
@@ -104,6 +106,49 @@ impl Engine {
             field: None,
             value: Value::String(signal.to_owned()),
             previous: Value::Null,
+            data: Default::default(),
+        };
+        for (flow, node) in fires {
+            self.fire(flow, node, Some(trigger.clone()));
+        }
+    }
+
+    /// Fires every `trigger.device_health` that wants this entry. An entry is an event of the
+    /// health watch, which already compares with what it saw before, so nothing is replayed.
+    /// The trigger value is the reason; the device travels in the trigger's `data`.
+    pub(super) fn health_entered(&mut self, entry: &HealthEntry) {
+        let rooms: BTreeSet<String> = self
+            .hub
+            .read()
+            .entities()
+            .filter(|e| e.device_id.as_deref() == Some(entry.device_id.as_str()))
+            .map(|e| e.area.clone())
+            .collect();
+        let mut fires = Vec::new();
+        for flow in &self.flows {
+            let wanted = flow.triggers().into_iter().find(|node| {
+                matches!(&node.kind, NodeKind::TriggerDeviceHealth(p)
+                    if p.reasons.contains(&entry.reason)
+                        && p.device.as_ref().is_none_or(|id| *id == entry.device_id)
+                        && p.area.as_ref().is_none_or(|area| rooms.contains(area)))
+            });
+            if let Some(node) = wanted {
+                fires.push((flow.clone(), node.id.clone()));
+            }
+        }
+        let reason = entry.reason.as_str();
+        let trigger = TriggerInfo {
+            entity: None,
+            field: None,
+            value: Value::String(reason.to_owned()),
+            previous: Value::Null,
+            data: [
+                ("device_id", entry.device_id.as_str()),
+                ("name", entry.name.as_str()),
+                ("reason", reason),
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .into(),
         };
         for (flow, node) in fires {
             self.fire(flow, node, Some(trigger.clone()));
@@ -203,6 +248,7 @@ impl Engine {
                 field: key.1.clone(),
                 value: next.to_json(),
                 previous: previous.as_ref().map_or(Value::Null, Scalar::to_json),
+                data: Default::default(),
             };
             for flow in &self.flows {
                 for node in flow.triggers() {

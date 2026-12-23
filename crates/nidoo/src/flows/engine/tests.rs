@@ -552,6 +552,7 @@ async fn if_average_counts_every_reading_including_the_newest() {
         field: None,
         value: serde_json::json!(17),
         previous: serde_json::json!(20),
+        data: Default::default(),
     };
     let (outcome, detail, port) = run_node(
         &engine.hub,
@@ -597,6 +598,7 @@ async fn switch_average_counts_every_reading_including_the_newest() {
         field: None,
         value: serde_json::json!(17),
         previous: serde_json::json!(20),
+        data: Default::default(),
     };
     let (outcome, detail, ports) = run_node(
         &engine.hub,
@@ -988,6 +990,7 @@ async fn if_without_entity_reads_the_trigger_field() {
         field: Some("battery".to_owned()),
         value: serde_json::json!(55),
         previous: serde_json::json!(62),
+        data: Default::default(),
     };
     let (outcome, detail, port) = run_node(
         &engine.hub,
@@ -1932,4 +1935,169 @@ async fn reload_keeps_an_unchanged_hold_and_drops_an_edited_one() {
     );
     engine.reload();
     assert!(engine.holds.is_empty());
+}
+
+/// An online engine with a battery sensor on each of the devices `door` (in the room `hall`)
+/// and `lamp`, and a digest that has looked once while both were full.
+fn health_engine() -> (
+    Engine,
+    crate::health_watch::Digest,
+    broadcast::Receiver<crate::health_watch::HealthEntry>,
+) {
+    let engine = engine_at(48.8566, 2.3522, "Europe/Paris");
+    let z2m = crate::config::Config::default().topics.z2m_base;
+    let devices = [("door", "0x01", "hall"), ("lamp", "0x02", "salon")];
+    let list: Vec<_> = devices
+        .iter()
+        .map(|(name, ieee, _)| {
+            serde_json::json!({
+                "ieee_address": ieee, "friendly_name": name, "type": "EndDevice",
+                "supported": true, "interview_state": "SUCCESSFUL"
+            })
+        })
+        .collect();
+    engine.hub.ingest(
+        &format!("{z2m}/bridge/devices"),
+        serde_json::Value::from(list).to_string().as_bytes(),
+    );
+    for (name, ieee, room) in devices {
+        let config = serde_json::json!({
+            "unique_id": format!("{ieee}_battery_zigbee2mqtt"), "state_topic": format!("{z2m}/{name}"),
+            "value_template": "{{ value_json.battery }}",
+            "device_class": "battery", "unit_of_measurement": "%",
+            "device": { "identifiers": [format!("zigbee2mqtt_{ieee}")], "name": name,
+                        "suggested_area": room }
+        });
+        engine.hub.ingest(
+            &format!("nidoo/sensor/{name}/battery/config"),
+            config.to_string().as_bytes(),
+        );
+    }
+    engine.hub.set_connection(ConnectionStatus::Online);
+    let entries = engine.hub.subscribe_health_entries();
+    let mut digest = crate::health_watch::Digest::default();
+    let mut engine = engine;
+    let mut entries = entries;
+    for name in ["door", "lamp"] {
+        battery_look(&mut engine, &mut digest, &mut entries, name, 90);
+    }
+    (engine, digest, entries)
+}
+
+/// `name`'s battery reports `percent`, the watch looks, and the engine gets what entered.
+fn battery_look(
+    engine: &mut Engine,
+    digest: &mut crate::health_watch::Digest,
+    entries: &mut broadcast::Receiver<crate::health_watch::HealthEntry>,
+    name: &str,
+    percent: u8,
+) {
+    let z2m = crate::config::Config::default().topics.z2m_base;
+    let report = serde_json::json!({ "battery": percent });
+    engine
+        .hub
+        .ingest(&format!("{z2m}/{name}"), report.to_string().as_bytes());
+    engine.hub.check_device_health(digest, crate::clock::now());
+    while let Ok(entry) = entries.try_recv() {
+        engine.health_entered(&entry);
+    }
+}
+
+fn health_flow(engine: &mut Engine, id: &str, params: serde_json::Value) {
+    let flow = serde_json::json!({
+        "id": id, "name": id, "enabled": true, "mode": "restart",
+        "nodes": [{ "id": "t", "type": "trigger.device_health", "params": params }],
+        "edges": []
+    });
+    engine.hub.ingest(
+        &format!("nidoo/automation/{id}"),
+        flow.to_string().as_bytes(),
+    );
+    engine.reload();
+}
+
+#[tokio::test]
+async fn a_device_health_trigger_fires_on_entry_and_again_after_a_recovery() {
+    let (mut engine, mut digest, mut entries) = health_engine();
+    health_flow(&mut engine, "h", serde_json::json!({}));
+    let runs = |engine: &Engine| run_count(engine, "h");
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 9);
+    assert_eq!(runs(&engine), 1);
+    let trigger = engine.hub.flow("h").unwrap().runs[0]
+        .trigger
+        .clone()
+        .expect("trigger");
+    assert_eq!(trigger.value, json!("low_battery"));
+    assert_eq!(trigger.data["name"], "door");
+    assert_eq!(trigger.data["reason"], "low_battery");
+    assert!(!trigger.data["device_id"].is_empty());
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 8);
+    assert_eq!(runs(&engine), 1);
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 90);
+    assert_eq!(runs(&engine), 1);
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 9);
+    assert_eq!(runs(&engine), 2);
+}
+
+#[tokio::test]
+async fn device_health_triggers_filter_by_reason_device_and_room() {
+    let (mut engine, mut digest, mut entries) = health_engine();
+    let door = engine
+        .hub
+        .snapshot()
+        .devices
+        .iter()
+        .find(|d| d.friendly_name == "door")
+        .expect("door")
+        .id
+        .clone();
+    health_flow(
+        &mut engine,
+        "offline",
+        serde_json::json!({ "reasons": ["offline"] }),
+    );
+    health_flow(
+        &mut engine,
+        "battery",
+        serde_json::json!({ "reasons": ["low_battery"] }),
+    );
+    health_flow(&mut engine, "door", serde_json::json!({ "device": door }));
+    health_flow(&mut engine, "hall", serde_json::json!({ "area": "hall" }));
+    let counts = |engine: &Engine| {
+        ["offline", "battery", "door", "hall"].map(|flow| run_count(engine, flow))
+    };
+    battery_look(&mut engine, &mut digest, &mut entries, "lamp", 9);
+    assert_eq!(counts(&engine), [0, 1, 0, 0]);
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 9);
+    assert_eq!(counts(&engine), [0, 2, 1, 1]);
+}
+
+#[tokio::test]
+async fn a_device_health_run_fills_its_placeholders_in_a_notify() {
+    let (mut engine, mut digest, mut entries) = health_engine();
+    let flow = serde_json::json!({
+        "id": "n", "name": "n", "enabled": true, "mode": "single",
+        "nodes": [
+            { "id": "t", "type": "trigger.device_health", "params": {} },
+            { "id": "p", "type": "notify",
+              "params": { "title": "{trigger.name}: {trigger.reason} / {trigger}" } },
+        ],
+        "edges": [{ "from": "t", "to": "p" }]
+    });
+    engine
+        .hub
+        .ingest("nidoo/automation/n", flow.to_string().as_bytes());
+    engine.reload();
+    assert_eq!(engine.hub.flow("n").expect("flow").invalid, None);
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 9);
+    let finished = engine.tasks.join_next_with_id().await.expect("run");
+    engine.run_finished(finished);
+    let run = engine.hub.flow("n").unwrap().runs[0].clone();
+    assert!(
+        run.steps[1]
+            .detail
+            .ends_with("door: Low battery / Low battery"),
+        "{}",
+        run.steps[1].detail
+    );
 }

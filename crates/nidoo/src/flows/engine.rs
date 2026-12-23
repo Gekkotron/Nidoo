@@ -29,6 +29,7 @@ use super::schedule::{Armed, Now, now_in, rearm, timer_clock};
 use super::sun::ArmedSun;
 use super::wake_up_timer::ArmedWakeUp;
 use crate::clock;
+use crate::health_watch::HealthEntry;
 use crate::hub::{Hub, StateTouched};
 use nidoo_api::ConnectionStatus;
 
@@ -71,7 +72,8 @@ struct Active {
 pub async fn run(hub: Arc<Hub>, requests: mpsc::UnboundedReceiver<EngineRequest>) {
     let events = hub.subscribe();
     let seen = hub.subscribe_state_touched();
-    run_with(hub, events, seen, requests).await;
+    let health = hub.subscribe_health_entries();
+    run_with(hub, events, seen, health, requests).await;
 }
 
 /// [`run`] with the event subscription already taken.
@@ -79,6 +81,7 @@ pub(super) async fn run_with(
     hub: Arc<Hub>,
     mut events: broadcast::Receiver<WsEvent>,
     mut seen: broadcast::Receiver<StateTouched>,
+    mut health: broadcast::Receiver<HealthEntry>,
     mut requests: mpsc::UnboundedReceiver<EngineRequest>,
 ) {
     let mut engine = Engine {
@@ -160,6 +163,13 @@ pub(super) async fn run_with(
                 Ok(seen) => engine.state_touched(&seen),
                 // Reports may have been missed: no entity can be called silent from here.
                 Err(broadcast::error::RecvError::Lagged(_)) => engine.seen_lagged(),
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+            entry = health.recv() => match entry {
+                Ok(entry) => engine.health_entered(&entry),
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "device health entries were lost");
+                }
                 Err(broadcast::error::RecvError::Closed) => return,
             },
         }
@@ -589,6 +599,7 @@ pub(crate) fn manual_trigger(flow: &Flow, node: &str) -> Option<TriggerInfo> {
         field: None,
         value: params.value.as_ref()?.to_json(),
         previous: Value::Null,
+        data: Default::default(),
     })
 }
 

@@ -212,6 +212,13 @@ pub enum FlowText {
     NodeDelay,
     NodeSilent,
     SilentSub,
+    NodeDeviceHealth,
+    DeviceHealthSub,
+    HealthReasons,
+    HealthDevice,
+    HealthAnyDevice,
+    HealthRoom,
+    HealthAnyRoom,
     DeviceSub,
     AnyChange,
     AnyValue,
@@ -581,6 +588,13 @@ impl FlowText {
         FlowText::NodeDelay,
         FlowText::NodeSilent,
         FlowText::SilentSub,
+        FlowText::NodeDeviceHealth,
+        FlowText::DeviceHealthSub,
+        FlowText::HealthReasons,
+        FlowText::HealthDevice,
+        FlowText::HealthAnyDevice,
+        FlowText::HealthRoom,
+        FlowText::HealthAnyRoom,
         FlowText::DeviceSub,
         FlowText::AnyChange,
         FlowText::AnyValue,
@@ -1027,6 +1041,16 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
         ),
         T::AnyChange => ("Any change", "N'importe quel changement"),
         T::AnyValue => ("Any value", "N'importe quelle valeur"),
+        T::NodeDeviceHealth => ("Device health", "Santé des appareils"),
+        T::DeviceHealthSub => (
+            "When a device needs attention",
+            "Quand un appareil demande de l'attention",
+        ),
+        T::HealthReasons => ("Reasons", "Raisons"),
+        T::HealthDevice => ("Device", "Appareil"),
+        T::HealthAnyDevice => ("Any device", "N'importe quel appareil"),
+        T::HealthRoom => ("Room", "Pièce"),
+        T::HealthAnyRoom => ("Any room", "N'importe quelle pièce"),
         T::SilentSub => (
             "When an entity stops reporting",
             "Quand une entité n'envoie plus rien",
@@ -1720,6 +1744,20 @@ pub fn silent_for(lang: Lang, e: &str, for_: &str) -> String {
         format!("{e} silent for {for_}"),
         format!("{e} silencieux depuis {for_}"),
     )
+}
+
+/// "When a device needs attention: Low battery, Offline · Salon". `reasons` is `None` when
+/// every reason counts; `scope` names the device and room filters.
+pub fn device_health(lang: Lang, reasons: Option<&str>, scope: &[String]) -> String {
+    let mut text = flow_text(lang, FlowText::DeviceHealthSub).to_owned();
+    if let Some(reasons) = reasons {
+        let colon = pick(lang, ":".to_owned(), "\u{a0}:".to_owned());
+        text = format!("{text}{colon} {reasons}");
+    }
+    for part in scope {
+        text = format!("{text} · {part}");
+    }
+    text
 }
 
 /// "At most 4 every 24h" / "Au plus 4 fois par 24h".

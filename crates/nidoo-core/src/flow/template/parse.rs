@@ -291,6 +291,12 @@ mod tests {
     }
 
     #[test]
+    fn trigger_fields_are_not_entities() {
+        let t = parse("{trigger.name}: {trigger.reason} ({trigger.device_id}) {x}").unwrap();
+        assert_eq!(t.entities(), vec!["x"]);
+    }
+
+    #[test]
     fn escaped_braces_are_text() {
         assert!(parse("{{ok}}").unwrap().is_plain());
     }

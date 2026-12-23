@@ -359,6 +359,7 @@ pub fn node_icon(kind: &NodeKind) -> &'static str {
         NodeKind::TriggerOffPeak(_) => NODE_BOLT,
         NodeKind::TriggerAlarm(_) => ALARM,
         NodeKind::TriggerSilent(_) => NODE_SILENT,
+        NodeKind::TriggerDeviceHealth(_) => NODE_HEALTH,
         NodeKind::TriggerSignal(_) => NODE_BOLT,
         NodeKind::TriggerManual(_) => NODE_PLAY_CIRCLE,
         NodeKind::If(p) if p.op == nidoo_core::flow::Op::IsDark => NODE_MOON,
@@ -377,6 +378,8 @@ pub fn node_icon(kind: &NodeKind) -> &'static str {
     }
 }
 
+const NODE_HEALTH: &str = svg!(r#"<path d="M3 12h4l3-7 4 14 3-7h4"/>"#);
+
 const NODE_SIGNAL: &str = svg!(
     r#"<circle cx="12" cy="12" r="2.5"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9"/><path d="M16.5 7.5a6.4 6.4 0 0 1 0 9"/>"#
 );
@@ -392,6 +395,7 @@ pub fn trigger_icon(kind: crate::flow_list::TriggerKind) -> &'static str {
         TriggerKind::Alarm => ALARM,
         TriggerKind::WakeUp => ALARM_CLOCK,
         TriggerKind::Silent => NODE_SILENT,
+        TriggerKind::DeviceHealth => NODE_HEALTH,
         TriggerKind::Signal => NODE_SIGNAL,
         TriggerKind::Manual => NODE_PLAY_CIRCLE,
     }

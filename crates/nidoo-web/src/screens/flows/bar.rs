@@ -48,7 +48,7 @@ where
     }
 }
 
-const TRIGGER_CHIPS: [(TriggerKind, FlowText); 9] = [
+const TRIGGER_CHIPS: [(TriggerKind, FlowText); 10] = [
     (TriggerKind::State, FlowText::FilterDeviceState),
     (TriggerKind::Schedule, FlowText::Schedule),
     (TriggerKind::Sun, FlowText::NodeSun),
@@ -56,6 +56,7 @@ const TRIGGER_CHIPS: [(TriggerKind, FlowText); 9] = [
     (TriggerKind::Alarm, FlowText::NodeAlarm),
     (TriggerKind::WakeUp, FlowText::NodeWakeUp),
     (TriggerKind::Silent, FlowText::NodeSilent),
+    (TriggerKind::DeviceHealth, FlowText::NodeDeviceHealth),
     (TriggerKind::Signal, FlowText::FilterButtonEvent),
     (TriggerKind::Manual, FlowText::FilterManual),
 ];
@@ -129,7 +130,7 @@ pub fn FlowsBar(
     }
 }
 
-/// "Trigger ▾" (with "· n" when n kinds are picked) over a popover of the seven trigger kinds as
+/// "Trigger ▾" (with "· n" when n kinds are picked) over a popover of the trigger kinds as
 /// checkboxes; picking none shows every flow. It shares the page's [`OpenMenu`], so Escape or a
 /// press outside closes it like a row's ⋯ menu.
 #[component]

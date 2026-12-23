@@ -236,6 +236,30 @@ Outputs: one. The trigger value is the `for` text (`50m`), so `{trigger}` in a n
 { "id": "silent", "type": "trigger.silent", "params": { "entity": "binary_sensor.smoke", "for": "50m" } }
 ```
 
+## `trigger.device_health`
+
+Starts a run when a device enters the [device health digest](../users/system-health.md#device-health): low battery, silent, weak link or offline.
+
+| Param | Type | Description |
+| --- | --- | --- |
+| `reasons` | list of `low_battery`, `silent`, `weak_link`, `offline`, optional | Fire for these reasons. Absent: all four. An empty list is refused. |
+| `device` | string, optional | Only this device (its id in the device list). An unknown id never fires. |
+| `area` | string, optional | Only devices with an entity in this room (the room id). |
+
+Outputs: one. The trigger value is the reason (`"low_battery"`); there is no trigger entity. In a `notify`, `speak` or `ask` text, `{trigger}` and `{trigger.reason}` print the reason in words, `{trigger.name}` the device's name and `{trigger.device_id}` its id.
+
+- The limits are the digest's defaults: battery at most 20 %, no message for 3 days, link quality under 30, or offline.
+- It fires once per device and reason, when the device enters. It fires again only after the device recovers: a low battery above 25 %, a weak link at 40 or more. A missing reading is not a recovery.
+- The devices are looked at once an hour, the first time 10 minutes after the hub starts, so a run can be up to an hour late. **Notify me** does not need to be on.
+- The very first look only records what is already wrong; nothing fires for it. The record is kept across restarts. A flow saved later does not fire for devices already in the digest.
+- While the broker link is down nothing is recorded or fired; what entered meanwhile fires at the next look.
+- A device entering for two reasons at once starts two runs: with `mode: single` the second is recorded as skipped.
+- An `if` after it with no `entity` compares the reason.
+
+```json
+{ "id": "health", "type": "trigger.device_health", "params": { "reasons": ["low_battery", "offline"] } }
+```
+
 ## `limit`
 
 Lets a run through at most a given number of times in a rolling window; past that the run ends at this node.

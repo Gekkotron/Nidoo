@@ -6,8 +6,8 @@ use nidoo_core::flow::{
     ClimateSetpoint, CommandParams, DelayParams, FlowEnableParams, FlowLabelParams, IfParams,
     LabelAction, LimitParams, MathParams, Node, NodeKind, NotifyParams, OffPeakEdge, Op, RuleOp,
     Scalar, SpeakParams, SunWhich, SwitchParams, SwitchRule, TimeBetweenParams, TriggerAlarmParams,
-    TriggerManualParams, TriggerOffPeakParams, TriggerScheduleParams, TriggerSilentParams,
-    TriggerStateParams, TriggerWakeUpParams,
+    TriggerDeviceHealthParams, TriggerManualParams, TriggerOffPeakParams, TriggerScheduleParams,
+    TriggerSilentParams, TriggerStateParams, TriggerWakeUpParams,
 };
 use nidoo_core::model::{Command, Kind};
 use serde_json::Value;
@@ -92,6 +92,9 @@ fn card_search_words(kind: &NodeKind) -> &'static str {
         }
         NodeKind::TriggerManual(_) => "inject injecter button bouton",
         NodeKind::TriggerAlarm(_) => "alarm alarme armed armee security securite intrusion",
+        NodeKind::TriggerDeviceHealth(_) => {
+            "battery pile batterie offline hors ligne silent weak link signal maintenance"
+        }
         NodeKind::FlowLabel(_) => "choice choix season saison tag",
         NodeKind::BackupRun(_) => "backup sauvegarde ftp",
         NodeKind::TriggerWakeUp(_) => "wake reveil alarm alarme morning matin",
@@ -156,6 +159,12 @@ pub fn entries(query: &str, ctx: &Ctx) -> Vec<Entry> {
             }),
             Some(FlowText::NodeSilent),
             FlowText::SilentSub,
+        ),
+        (
+            Group::When,
+            NodeKind::TriggerDeviceHealth(TriggerDeviceHealthParams::default()),
+            Some(FlowText::NodeDeviceHealth),
+            FlowText::DeviceHealthSub,
         ),
         (
             Group::When,
