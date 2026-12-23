@@ -14,9 +14,9 @@ use super::actions::{
 use super::climate::{climate_eco, climate_hold};
 use super::logic::{run_delay, run_if, run_limit, run_math, run_switch, run_time_between};
 use super::triggers::{
-    run_trigger_alarm, run_trigger_manual, run_trigger_off_peak, run_trigger_schedule,
-    run_trigger_signal, run_trigger_silent, run_trigger_state, run_trigger_sun,
-    run_trigger_wake_up,
+    run_trigger_alarm, run_trigger_device_health, run_trigger_manual, run_trigger_off_peak,
+    run_trigger_schedule, run_trigger_signal, run_trigger_silent, run_trigger_state,
+    run_trigger_sun, run_trigger_wake_up,
 };
 use crate::flows::schedule::Now;
 use crate::hub::Hub;
@@ -41,6 +41,7 @@ pub(super) async fn run_node(
         NodeKind::TriggerOffPeak(params) => run_trigger_off_peak(params),
         NodeKind::TriggerAlarm(_) => run_trigger_alarm(trigger),
         NodeKind::TriggerSun(params) => run_trigger_sun(params),
+        NodeKind::TriggerDeviceHealth(_) => run_trigger_device_health(trigger),
         NodeKind::TriggerWakeUp(params) => run_trigger_wake_up(params),
         NodeKind::ClimateHold(params) => climate_hold(hub, now, params).await,
         NodeKind::ClimateEco(params) => climate_eco(hub, now, params).await,

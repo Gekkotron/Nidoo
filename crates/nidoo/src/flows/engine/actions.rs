@@ -7,7 +7,7 @@ use nidoo_api::{StepOutcome, TriggerInfo};
 use nidoo_core::command::Publish;
 use nidoo_core::flow::answer::{first_number, match_answer, not_understood};
 use nidoo_core::flow::math::fit_to_entity;
-use nidoo_core::flow::template::{Lang, parse, render};
+use nidoo_core::flow::template::{Lang, TRIGGER_FIELDS, parse, render};
 use nidoo_core::flow::{
     ASK_NONE_PORT, AskParams, BACKUP_FAILED_PORT, BACKUP_OK_PORT, BACKUP_PARTIAL_PORT,
     BackupRunParams, CommandParams, FlowEnableParams, FlowLabelParams, MqttPublishParams,
@@ -183,7 +183,7 @@ pub(super) fn run_mqtt_publish(
         return failed(reason);
     }
     let payload = match parse(&params.payload).and_then(|template| {
-        let lookup = |id: &str| reading_in_run(hub, results, id);
+        let lookup = |id: &str| reading_in_run(hub, results, trigger, id);
         template.render_raw(&lookup, trigger_reading(hub, trigger).as_ref())
     }) {
         Ok(payload) => payload,
@@ -281,13 +281,27 @@ fn fill_text(
     lang: Lang,
     text: &str,
 ) -> String {
-    let lookup = |id: &str| reading_in_run(hub, results, id);
+    let lookup = |id: &str| reading_in_run(hub, results, trigger, id);
     let trigger = trigger_reading(hub, trigger);
     render(text, lang, &lookup, trigger.as_ref()).unwrap_or_else(|_| text.to_owned())
 }
 
-/// What `{id}` reads in this run: a math result wins over an entity of the same name.
-fn reading_in_run(hub: &Hub, results: &BTreeMap<String, f64>, id: &str) -> Option<Reading> {
+/// What `{id}` reads in this run: a `{trigger.…}` field of the trigger, else a math result,
+/// which wins over an entity of the same name.
+fn reading_in_run(
+    hub: &Hub,
+    results: &BTreeMap<String, f64>,
+    trigger: Option<&TriggerInfo>,
+    id: &str,
+) -> Option<Reading> {
+    if TRIGGER_FIELDS.contains(&id) {
+        let key = id.strip_prefix("trigger.")?;
+        return trigger?.data.get(key).map(|text| Reading {
+            value: Scalar::Text(text.clone()),
+            unit: None,
+            device_class: None,
+        });
+    }
     results
         .get(id)
         .map(|value| Reading {

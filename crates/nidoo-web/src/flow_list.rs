@@ -40,6 +40,8 @@ pub enum TriggerKind {
     /// A flow that starts before a wake-up alarm.
     WakeUp,
     Silent,
+    /// A flow that starts when a device enters the health digest.
+    DeviceHealth,
 }
 
 /// The status tab: every flow, running ones, switched-off ones, or those needing a look.
@@ -183,6 +185,7 @@ pub fn trigger_kinds(view: &FlowView) -> BTreeSet<TriggerKind> {
             NodeKind::TriggerSun(_) => Some(TriggerKind::Sun),
             NodeKind::TriggerOffPeak(_) => Some(TriggerKind::OffPeak),
             NodeKind::TriggerSilent(_) => Some(TriggerKind::Silent),
+            NodeKind::TriggerDeviceHealth(_) => Some(TriggerKind::DeviceHealth),
             NodeKind::TriggerSignal(_) => Some(TriggerKind::Signal),
             NodeKind::TriggerManual(_) => Some(TriggerKind::Manual),
             NodeKind::TriggerAlarm(_) => Some(TriggerKind::Alarm),

@@ -628,3 +628,23 @@ fn mqtt_publish_node_round_trips() {
     assert!(matches!(&node.kind, NodeKind::MqttPublish(p)
         if p.payload.is_empty() && p.qos == 0 && !p.retain));
 }
+
+#[test]
+fn trigger_device_health_defaults_to_every_reason() {
+    let node: Node =
+        serde_json::from_str(r#"{"id":"h","type":"trigger.device_health","params":{}}"#).unwrap();
+    assert!(node.kind.is_trigger());
+    assert_eq!(node.kind.type_name(), "trigger.device_health");
+    let NodeKind::TriggerDeviceHealth(p) = &node.kind else {
+        panic!("{:?}", node.kind)
+    };
+    assert_eq!(p.reasons, HealthReason::ALL.to_vec());
+    assert_eq!((&p.device, &p.area), (&None, &None));
+
+    let raw = r#"{"id":"h","type":"trigger.device_health","params":{"reasons":["low_battery","weak_link"],"device":"d1","area":"salon"}}"#;
+    let node: Node = serde_json::from_str(raw).unwrap();
+    assert_eq!(
+        serde_json::to_value(&node).unwrap(),
+        serde_json::from_str::<Value>(raw).unwrap()
+    );
+}

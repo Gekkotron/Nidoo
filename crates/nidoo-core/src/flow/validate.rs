@@ -32,6 +32,8 @@ pub enum FlowError {
     BadLimit { node: String, reason: String },
     #[error("node `{node}`: from and to are the same alarm mode, so it could never fire")]
     BadAlarmTrigger { node: String },
+    #[error("node `{node}`: choose at least one reason")]
+    BadHealthTrigger { node: String },
     #[error("node `{node}`: {reason}")]
     BadThreshold { node: String, reason: String },
     #[error("node `{node}`: value must be a boolean, a number or a string")]
@@ -214,6 +216,13 @@ pub fn validate(flow: &Flow) -> Result<(), FlowError> {
                     && from != super::AlarmModeFilter::Armed
                 {
                     return Err(FlowError::BadAlarmTrigger {
+                        node: node.id.clone(),
+                    });
+                }
+            }
+            NodeKind::TriggerDeviceHealth(p) => {
+                if p.reasons.is_empty() {
+                    return Err(FlowError::BadHealthTrigger {
                         node: node.id.clone(),
                     });
                 }

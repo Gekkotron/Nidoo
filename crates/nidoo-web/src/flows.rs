@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nidoo_api::{EntityView, RunStatus, RunView, StepOutcome, StepView};
 use nidoo_core::command::command_name;
+use nidoo_core::flow::template::text_word;
 use nidoo_core::flow::{Flow, Node, NodeKind, parse_duration};
 
 use crate::flow_text::alarm_names;
@@ -68,6 +69,7 @@ fn summary_label(lang: Lang, node: &Node) -> String {
         NodeKind::TriggerOffPeak(_) => flow_text(lang, FlowText::NodeOffPeak).into(),
         NodeKind::TriggerAlarm(_) => flow_text(lang, FlowText::NodeAlarm).into(),
         NodeKind::TriggerSilent(_) => flow_text(lang, FlowText::NodeSilent).into(),
+        NodeKind::TriggerDeviceHealth(_) => flow_text(lang, FlowText::NodeDeviceHealth).into(),
         NodeKind::Limit(_) => flow_text(lang, FlowText::NodeLimit).into(),
         NodeKind::TriggerManual(_) => flow_text(lang, FlowText::NodeManual).into(),
         NodeKind::TriggerSignal(_) => flow_text(lang, FlowText::NodeSignal).into(),
@@ -132,6 +134,9 @@ pub fn trigger_summary(
                     &entity_label(lang, &p.entity, entities),
                     &p.for_,
                 )),
+                NodeKind::TriggerDeviceHealth(_) => {
+                    Some(flow_text(lang, FlowText::NodeDeviceHealth).into())
+                }
                 _ => None,
             };
             // The catch-up tail the card's sentence carries.
@@ -198,6 +203,12 @@ pub fn trigger_line(
     // The silent entity rides along as the entity, the window as the value: say it as a sentence.
     if let Some(NodeKind::TriggerSilent(p)) = first.map(|n| &n.kind) {
         return t::silent_for(lang, &entity_label(lang, &p.entity, entities), &p.for_);
+    }
+    // A device health run names its device and reason, with no entity behind it.
+    if let Some(data) = run.trigger.as_ref().map(|t| &t.data)
+        && let (Some(name), Some(reason)) = (data.get("name"), data.get("reason"))
+    {
+        return format!("{name}: {}", text_word(reason, lang.core()));
     }
     if let Some((trigger, id)) = run
         .trigger

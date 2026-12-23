@@ -8,9 +8,10 @@ use nidoo_core::flow::{Flow, NodeKind, Scalar, Schedule, TriggerStateParams, hol
 use nidoo_core::model::StateValue;
 use serde_json::Value;
 
-use super::{CATCH_UP_SETTLE, Engine, Hold, OFF_PEAK_SETTLE, Watched, watched_value};
+use super::{CATCH_UP_SETTLE, Engine, HealthFire, Hold, OFF_PEAK_SETTLE, Watched, watched_value};
 use crate::flows::schedule::now_in;
 use crate::flows::sun::latest_sun_fire_in;
+use crate::health_watch::HealthEntry;
 use crate::hub::StateTouched;
 use nidoo_api::ConnectionStatus;
 
@@ -77,6 +78,7 @@ impl Engine {
             field: None,
             value: Value::String("PRESS".to_owned()),
             previous: Value::Null,
+            data: Default::default(),
         };
         for (flow, node) in fires {
             self.fire(flow, node, Some(trigger.clone()));
@@ -104,10 +106,100 @@ impl Engine {
             field: None,
             value: Value::String(signal.to_owned()),
             previous: Value::Null,
+            data: Default::default(),
         };
         for (flow, node) in fires {
             self.fire(flow, node, Some(trigger.clone()));
         }
+    }
+
+    /// Queues this entry for every flow with a `trigger.device_health` that wants it;
+    /// [`Self::fire_health_queue`] starts the runs. An entry is an event of the health watch,
+    /// which already compares with what it saw before, so nothing is replayed. It never comes
+    /// twice, and one look can bring many: firing them at once would lose all but one per flow.
+    /// The trigger value is the reason; the device travels in the trigger's `data`.
+    pub(super) fn health_entered(&mut self, entry: &HealthEntry) {
+        let rooms: BTreeSet<String> = self
+            .hub
+            .read()
+            .entities()
+            .filter(|e| e.device_id.as_deref() == Some(entry.device_id.as_str()))
+            .map(|e| e.area.clone())
+            .collect();
+        let mut fires = Vec::new();
+        for flow in &self.flows {
+            let wanted = flow.triggers().into_iter().find(|node| {
+                matches!(&node.kind, NodeKind::TriggerDeviceHealth(p)
+                    if p.reasons.contains(&entry.reason)
+                        && p.device.as_ref().is_none_or(|id| *id == entry.device_id)
+                        && p.area.as_ref().is_none_or(|area| rooms.contains(area)))
+            });
+            if let Some(node) = wanted {
+                fires.push((flow.id.clone(), node.id.clone(), node.kind.clone()));
+            }
+        }
+        let reason = entry.reason.as_str();
+        let trigger = TriggerInfo {
+            entity: None,
+            field: None,
+            value: Value::String(reason.to_owned()),
+            previous: Value::Null,
+            data: [
+                ("device_id", entry.device_id.as_str()),
+                ("name", entry.name.as_str()),
+                ("reason", reason),
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .into(),
+        };
+        for (flow, node, kind) in fires {
+            // A device that recovered and failed again while waiting is told once.
+            if self
+                .health_queue
+                .iter()
+                .any(|q| q.flow == flow && q.node == node && q.info == trigger)
+            {
+                continue;
+            }
+            self.health_queue.push(HealthFire {
+                flow,
+                node,
+                kind,
+                info: trigger.clone(),
+            });
+        }
+    }
+
+    /// Starts a run for the oldest queued entry of every flow that has none in progress, in
+    /// either mode. The rest wait for that run to end, and all wait while the broker link is
+    /// not online.
+    pub(super) fn fire_health_queue(&mut self) {
+        if !self.online() {
+            return;
+        }
+        for queued in std::mem::take(&mut self.health_queue) {
+            if self.active.contains_key(&queued.flow) {
+                self.health_queue.push(queued);
+                continue;
+            }
+            if let Some(flow) = self.flows.iter().find(|f| f.id == queued.flow).cloned() {
+                self.fire(flow, queued.node, Some(queued.info));
+            }
+        }
+    }
+
+    /// Drops the queued entries whose flow is gone, disabled or whose node was edited.
+    pub(super) fn keep_health_queue(&mut self) {
+        let flows = &self.flows;
+        self.health_queue.retain(|queued| {
+            flows.iter().any(|flow| {
+                flow.id == queued.flow
+                    && flow
+                        .triggers()
+                        .iter()
+                        .any(|node| node.id == queued.node && node.kind == queued.kind)
+            })
+        });
     }
 
     /// A message arrived on a state topic of `id`, whatever the entity read from it. A watched
@@ -203,6 +295,7 @@ impl Engine {
                 field: key.1.clone(),
                 value: next.to_json(),
                 previous: previous.as_ref().map_or(Value::Null, Scalar::to_json),
+                data: Default::default(),
             };
             for flow in &self.flows {
                 for node in flow.triggers() {

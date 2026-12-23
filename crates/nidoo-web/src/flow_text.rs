@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use nidoo_api::{AreaView, EntityView};
 use nidoo_core::command::command_name;
+use nidoo_core::flow::template::text_word;
 use nidoo_core::flow::{
-    AlarmModeFilter, FlowLabelCatalog, Node, NodeKind, OffPeakEdge, Op, RuleOp, SunWhich,
-    command_with_number, fields, parse_duration, template,
+    AlarmModeFilter, FlowLabelCatalog, HealthReason, Node, NodeKind, OffPeakEdge, Op, RuleOp,
+    SunWhich, TriggerDeviceHealthParams, command_with_number, fields, parse_duration, template,
 };
 use nidoo_core::model::{Command, Hs, Kind};
 use nidoo_core::vocabulary::Reports;
@@ -45,7 +46,8 @@ pub fn role(kind: &NodeKind) -> Role {
         | NodeKind::TriggerSignal(_)
         | NodeKind::TriggerOffPeak(_)
         | NodeKind::TriggerAlarm(_)
-        | NodeKind::TriggerSilent(_) => Role::Trigger,
+        | NodeKind::TriggerSilent(_)
+        | NodeKind::TriggerDeviceHealth(_) => Role::Trigger,
         NodeKind::If(_) | NodeKind::Switch(_) | NodeKind::TimeBetween(_) => Role::Check,
         NodeKind::Command(_)
         | NodeKind::FlowEnable(_)
@@ -314,6 +316,36 @@ pub fn alarm_mode_label(lang: Lang, mode: AlarmModeFilter) -> String {
     }
 }
 
+/// A health reason in words, the same as a notify writes it.
+pub fn health_reason_label(lang: Lang, reason: HealthReason) -> String {
+    text_word(reason.as_str(), lang.core())
+}
+
+/// A device health trigger: the reasons when not all of them, then its device and room filters.
+fn device_health_sentence(p: &TriggerDeviceHealthParams, ctx: &Ctx) -> String {
+    let all = HealthReason::ALL.iter().all(|r| p.reasons.contains(r));
+    let reasons = (!all && !p.reasons.is_empty()).then(|| {
+        p.reasons
+            .iter()
+            .map(|r| health_reason_label(ctx.lang, *r))
+            .collect::<Vec<_>>()
+            .join(", ")
+    });
+    let device = p.device.as_ref().map(|id| {
+        ctx.entities
+            .values()
+            .find(|e| e.device_id.as_ref() == Some(id))
+            .and_then(|e| e.device_name.clone())
+            .unwrap_or_else(|| id.clone())
+    });
+    let room = p
+        .area
+        .as_ref()
+        .map(|id| zone_names(std::slice::from_ref(id), ctx));
+    let scope: Vec<String> = device.into_iter().chain(room).collect();
+    t::device_health(ctx.lang, reasons.as_deref(), &scope)
+}
+
 /// The card's sentence, generated from its parameters; ignores the node's name.
 pub fn sentence(node: &Node, ctx: &Ctx) -> String {
     let base = base_sentence(node, ctx);
@@ -433,6 +465,7 @@ fn base_sentence(node: &Node, ctx: &Ctx) -> String {
             };
             t::silent_for(lang, &e, &duration_words(&p.for_))
         }
+        NodeKind::TriggerDeviceHealth(p) => device_health_sentence(p, ctx),
         NodeKind::Limit(p) => t::at_most(lang, p.max, &p.per),
         NodeKind::TriggerManual(p) => {
             let head = flow_text(lang, FlowText::NodeManual);

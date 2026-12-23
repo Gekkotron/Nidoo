@@ -79,7 +79,15 @@ impl Template {
                         Some(Reading {
                             value: Scalar::Text(text),
                             ..
-                        }) => text_word(&text, lang),
+                        }) => match expr {
+                            // A device's name and id are not state words.
+                            Expr::Entity(id)
+                                if id == "trigger.name" || id == "trigger.device_id" =>
+                            {
+                                text
+                            }
+                            _ => text_word(&text, lang),
+                        },
                         Some(Reading {
                             value: Scalar::Number(n),
                             unit,

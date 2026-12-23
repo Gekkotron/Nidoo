@@ -830,6 +830,7 @@ impl Hub {
                 | NodeKind::ClimateEco(_)
                 | NodeKind::TriggerOffPeak(_)
                 | NodeKind::TriggerAlarm(_)
+                | NodeKind::TriggerDeviceHealth(_)
                 | NodeKind::TriggerManual(_)
                 | NodeKind::Math(_) => None,
             };
@@ -1120,10 +1121,12 @@ impl Hub {
         };
         let events = self.subscribe();
         let seen = self.subscribe_state_touched();
+        let health = self.subscribe_health_entries();
         tokio::spawn(super::engine::run_with(
             Arc::clone(self),
             events,
             seen,
+            health,
             requests,
         ))
     }

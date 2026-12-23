@@ -170,6 +170,9 @@ pub enum NodeKind {
     /// Starts a run when an entity has sent no report for a duration.
     #[serde(rename = "trigger.silent")]
     TriggerSilent(TriggerSilentParams),
+    /// Starts a run when a device enters the device health digest.
+    #[serde(rename = "trigger.device_health")]
+    TriggerDeviceHealth(TriggerDeviceHealthParams),
     /// Branches on a comparison of an entity (or the trigger value) with a constant.
     #[serde(rename = "if")]
     If(IfParams),
@@ -235,6 +238,7 @@ impl NodeKind {
             NodeKind::TriggerOffPeak(_) => "trigger.off_peak",
             NodeKind::TriggerAlarm(_) => "trigger.alarm",
             NodeKind::TriggerSilent(_) => "trigger.silent",
+            NodeKind::TriggerDeviceHealth(_) => "trigger.device_health",
             NodeKind::If(_) => "if",
             NodeKind::Delay(_) => "delay",
             NodeKind::Limit(_) => "limit",
@@ -267,6 +271,7 @@ impl NodeKind {
                 | NodeKind::TriggerOffPeak(_)
                 | NodeKind::TriggerAlarm(_)
                 | NodeKind::TriggerSilent(_)
+                | NodeKind::TriggerDeviceHealth(_)
         )
     }
 
@@ -665,6 +670,69 @@ pub struct MqttPublishParams {
     pub retain: bool,
     #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, Value>,
+}
+
+/// Why the device health digest lists a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum HealthReason {
+    LowBattery,
+    Silent,
+    WeakLink,
+    Offline,
+}
+
+impl HealthReason {
+    /// Every reason, in the order an editor lists them.
+    pub const ALL: [HealthReason; 4] = [
+        HealthReason::LowBattery,
+        HealthReason::Silent,
+        HealthReason::WeakLink,
+        HealthReason::Offline,
+    ];
+
+    /// The name this reason carries in the flow JSON, also the trigger value of a run.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HealthReason::LowBattery => "low_battery",
+            HealthReason::Silent => "silent",
+            HealthReason::WeakLink => "weak_link",
+            HealthReason::Offline => "offline",
+        }
+    }
+}
+
+fn every_health_reason() -> Vec<HealthReason> {
+    HealthReason::ALL.to_vec()
+}
+
+/// Params of `trigger.device_health`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct TriggerDeviceHealthParams {
+    /// Fire for these reasons; absent means every reason, an empty list is refused.
+    #[serde(default = "every_health_reason")]
+    pub reasons: Vec<HealthReason>,
+    /// Only this device (an id from the device list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// Only devices with an entity in this room (an area id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
+}
+
+impl Default for TriggerDeviceHealthParams {
+    fn default() -> Self {
+        Self {
+            reasons: every_health_reason(),
+            device: None,
+            area: None,
+            extra: BTreeMap::new(),
+        }
+    }
 }
 
 /// Params of `limit`.
