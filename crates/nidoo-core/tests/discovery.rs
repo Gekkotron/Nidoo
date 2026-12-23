@@ -645,7 +645,30 @@ fn climate_presets_need_a_command_topic() {
             "pr_modes": ["eco", "boost"]
         }),
     );
-    assert_eq!(with.capabilities.preset_modes, ["eco", "boost"]);
+    assert_eq!(with.capabilities.preset_modes, ["none", "eco", "boost"]);
     let without = common::entity("climate", json!({"preset_modes": ["eco"]}));
     assert!(without.capabilities.preset_modes.is_empty());
+}
+
+/// Home Assistant refuses `none` in a published `preset_modes` and offers it by itself.
+#[test]
+fn climate_presets_include_the_implied_none() {
+    for (extra, expected) in [
+        (json!({"preset_modes": ["eco"]}), vec!["none", "eco"]),
+        (
+            json!({"preset_modes": ["eco", "None"]}),
+            vec!["eco", "None"],
+        ),
+        (json!({"preset_modes": []}), vec![]),
+        (json!({}), vec![]),
+        (
+            json!({"preset_modes": ["eco"], "preset_modes_complete": true}),
+            vec!["eco"],
+        ),
+    ] {
+        let mut config = extra.clone();
+        config["preset_mode_command_topic"] = json!("trv/preset/set");
+        let trv = common::entity("climate", config);
+        assert_eq!(trv.capabilities.preset_modes, expected, "{extra}");
+    }
 }

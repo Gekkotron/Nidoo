@@ -557,6 +557,8 @@ fn climate_presets_are_published_when_supported() {
         "nidoo/ha/ha_climate_living/preset/set"
     );
     assert_eq!(c["preset_modes"], json!(["away", "eco"]));
+    // Home Assistant's own list is the whole choice: `none` is not implied.
+    assert_eq!(c["preset_modes_complete"], json!(true));
     assert!(suffixes(&s).contains(&pair("preset", "away")));
 
     for attributes in [

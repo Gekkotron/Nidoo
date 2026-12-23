@@ -1,7 +1,5 @@
 //! Climate: one topic (+ template) per field; `value_template` is the fallback template.
 
-use serde_json::Value;
-
 use crate::model::{ClimateState, Entity, EntityState, StateValue};
 use crate::state::util::Message;
 use crate::state::{Applied, StateError};
@@ -52,7 +50,7 @@ pub(super) fn apply(
     message.text_field_or(
         "preset_mode_state_topic",
         "preset_mode_value_template",
-        listed_none_preset(&entity.bindings.config),
+        none_preset(&entity.capabilities.preset_modes),
         &mut applied,
         &mut climate.preset,
     )?;
@@ -68,13 +66,11 @@ pub(super) fn apply(
     Ok(applied)
 }
 
-/// The `none` entry of the config's `preset_modes`, as published: Home Assistant's "no preset"
-/// choice, a preset of its own when the device lists it.
-fn listed_none_preset(config: &Value) -> Option<&str> {
-    config
-        .get("preset_modes")?
-        .as_array()?
+/// The `none` entry of the climate's presets, as offered: Home Assistant's "no preset" choice, a
+/// preset of its own when the climate has it.
+fn none_preset(presets: &[String]) -> Option<&str> {
+    presets
         .iter()
-        .filter_map(Value::as_str)
-        .find(|mode| mode.eq_ignore_ascii_case("none"))
+        .map(String::as_str)
+        .find(|preset| preset.eq_ignore_ascii_case("none"))
 }

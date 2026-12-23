@@ -306,6 +306,8 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
                 put("preset_mode_state_topic", state_t("preset"));
                 put("preset_mode_command_topic", command_t(Some("preset")));
                 put("preset_modes", presets.clone());
+                // Home Assistant refuses a `none` the entity does not list.
+                put("preset_modes_complete", Value::from(true));
             }
             if attr(state, "hvac_action").is_some() {
                 put("action_topic", state_t("action"));

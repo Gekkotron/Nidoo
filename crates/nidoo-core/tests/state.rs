@@ -1542,23 +1542,29 @@ fn climate_preset_from_its_topic_and_template() {
     assert_eq!(climate.preset.as_deref(), Some("eco"));
 }
 
-/// `none` is Home Assistant's "no preset" choice: a value when listed, else an unknown preset.
+/// `none` is Home Assistant's "no preset" choice: a value when the climate offers it, listed or
+/// implied, else an unknown preset.
 #[test]
-fn climate_none_preset_is_a_value_only_when_listed() {
-    for (modes, template, payload, expected) in [
-        (json!(["none", "eco"]), None, "none", Some("none")),
+fn climate_none_preset_is_a_value_when_offered() {
+    for (modes, complete, template, payload, expected) in [
+        (json!(["none", "eco"]), false, None, "none", Some("none")),
         (
             json!(["none", "eco"]),
+            false,
             Some("{{ value_json.preset }}"),
             r#"{"preset":"none"}"#,
             Some("none"),
         ),
-        (json!(["eco", "boost"]), None, "none", None),
+        (json!(["eco", "boost"]), false, None, "none", Some("none")),
+        (json!(["eco", "boost"]), false, None, "None", Some("none")),
+        (json!(["eco", "boost"]), true, None, "none", None),
+        (json!([]), false, None, "none", None),
     ] {
         let mut config = json!({
             "preset_mode_state_topic": "trv/preset",
             "preset_mode_command_topic": "trv/preset/set",
-            "preset_modes": modes
+            "preset_modes": modes,
+            "preset_modes_complete": complete
         });
         if let Some(template) = template {
             config["preset_mode_value_template"] = json!(template);

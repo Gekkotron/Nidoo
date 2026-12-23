@@ -29,7 +29,7 @@ Only `device` (device-based discovery) is folded by routing: it expands into one
 
 ### Climate presets
 
-A `climate` offers presets when it publishes both `preset_mode_command_topic` and `preset_modes`. The state comes from `preset_mode_state_topic` (through `preset_mode_value_template`, or `value_template`), and the `set_preset` command `{preset}` publishes on the command topic through `preset_mode_command_template`; a preset not in `preset_modes` is refused. The app translates `none`, `eco`, `away`, `boost`, `comfort`, `home`, `sleep` and `activity` and shows any other name as published. The Home Assistant bridge publishes the same keys for a climate that supports presets.
+A `climate` offers presets when it publishes both `preset_mode_command_topic` and `preset_modes`. The state comes from `preset_mode_state_topic` (through `preset_mode_value_template`, or `value_template`), and the `set_preset` command `{preset}` publishes on the command topic through `preset_mode_command_template`; a preset not in `preset_modes` is refused. As in Home Assistant, a non-empty `preset_modes` implies `none` (no preset): when the list lacks it, Nidoo offers it first, unless the config sets `preset_modes_complete` to `true`. The app translates `none`, `eco`, `away`, `boost`, `comfort`, `home`, `sleep` and `activity` and shows any other name as published. The Home Assistant bridge publishes the same keys for a climate that supports presets, with `preset_modes_complete`, so `none` is offered only when the Home Assistant entity lists it.
 
 ## The type table
 

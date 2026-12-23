@@ -1524,6 +1524,16 @@ fn climate_set_preset_publishes_and_rejects_unknown() {
         ),
         vec![publish("trv/preset/set", "{\"preset\": \"eco\"}")]
     );
+    // `none` leaves the preset although the config does not list it.
+    assert_eq!(
+        ok(
+            &trv,
+            &Command::SetPreset {
+                preset: "none".to_owned()
+            }
+        ),
+        vec![publish("trv/preset/set", "{\"preset\": \"none\"}")]
+    );
     let state = EntityState::default();
     assert!(matches!(
         err(

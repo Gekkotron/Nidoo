@@ -88,12 +88,7 @@ fn by_kind(kind: Kind, cfg: &Value) -> Capabilities {
             } else {
                 Vec::new()
             },
-            // As in Home Assistant, presets are offered only when they can be set.
-            preset_modes: if has_str(cfg, "preset_mode_command_topic") {
-                str_list(cfg, "preset_modes").unwrap_or_default()
-            } else {
-                Vec::new()
-            },
+            preset_modes: climate_presets(cfg),
             min_temp: number(cfg, "min_temp"),
             max_temp: number(cfg, "max_temp"),
             temp_step: number(cfg, "temp_step"),
@@ -123,6 +118,23 @@ fn by_kind(kind: Kind, cfg: &Value) -> Capabilities {
         Kind::MediaPlayer => media_player(cfg),
         Kind::Switch | Kind::Sensor | Kind::BinarySensor | Kind::Button => Capabilities::default(),
     }
+}
+
+/// The presets a climate offers. As in Home Assistant, only when they can be set, and with the
+/// `none` a valid config must leave out of `preset_modes` put first. `preset_modes_complete`
+/// (published by the Home Assistant bridge) says the list is already the whole choice.
+fn climate_presets(cfg: &Value) -> Vec<String> {
+    if !has_str(cfg, "preset_mode_command_topic") {
+        return Vec::new();
+    }
+    let mut presets = str_list(cfg, "preset_modes").unwrap_or_default();
+    if !presets.is_empty()
+        && !presets.iter().any(|p| p.eq_ignore_ascii_case("none"))
+        && !boolean(cfg, "preset_modes_complete", false)
+    {
+        presets.insert(0, "none".to_owned());
+    }
+    presets
 }
 
 fn light(cfg: &Value) -> Capabilities {
