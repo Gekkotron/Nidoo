@@ -55,6 +55,9 @@ pub struct ProblemView {
     pub entity_id: String,
     /// The sensor's display name.
     pub name: String,
+    /// The current name of the sensor's room; absent for a sensor without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
     /// `stuck`, `silent` or `impossible`.
     pub check: String,
     /// When the problem was first seen.

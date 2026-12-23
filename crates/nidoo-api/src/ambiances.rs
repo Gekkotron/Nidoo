@@ -395,7 +395,9 @@ pub fn already_there(view: &EntityView, cmd: &Command) -> bool {
             ..
         } => is_on == Some(true),
         // A brightness, a colour or a white temperature must match too: a lit lamp asked for
-        // red is not there yet.
+        // red is not there yet. A lamp that reports both a colour and a white temperature
+        // (default schema, or JSON with no `color_mode`) keeps the stale one, so it cannot
+        // tell which it shows: neither counts as reached.
         Command::TurnOn {
             brightness,
             color,
@@ -405,10 +407,13 @@ pub fn already_there(view: &EntityView, cmd: &Command) -> bool {
             StateValue::Light(l) => {
                 l.on && brightness
                     .is_none_or(|b| l.brightness.is_some_and(|cur| cur.abs_diff(b) <= 5))
-                    && color.is_none_or(|c| l.hs.is_some_and(|cur| same_colour(cur, c)))
+                    && color.is_none_or(|c| {
+                        l.color_temp.is_none() && l.hs.is_some_and(|cur| same_colour(cur, c))
+                    })
                     && color_temp.is_none_or(|t| {
-                        l.color_temp
-                            .is_some_and(|cur| cur.abs_diff(u32::from(t)) <= 5)
+                        l.hs.is_none()
+                            && l.color_temp
+                                .is_some_and(|cur| cur.abs_diff(u32::from(t)) <= 5)
                     })
             }
             _ => false,

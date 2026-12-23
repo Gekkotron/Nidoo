@@ -518,3 +518,38 @@ async fn a_failed_level_change_drops_the_old_level_lines() {
     // The Info lines must not stay listed under the Errors chip.
     assert!(all(&m.host, ".logs__line").is_empty());
 }
+
+#[wasm_bindgen_test]
+async fn supervisor_problems_say_their_room() {
+    let stub = FetchStub::install();
+    stub.reply("GET", "/api/v1/system", 200, &view_json().to_string());
+    let problem = |id: &str, name: &str, room: Option<&str>| {
+        let mut p = json!({"entity_id": id, "name": name, "check": "stuck", "opened_at": now(),
+            "evidence": {"for_secs": 7200}});
+        if let Some(room) = room {
+            p["room"] = json!(room);
+        }
+        p
+    };
+    let supervisor = json!({
+        "available": true,
+        "settings": {},
+        "problems": [
+            problem("sensor.a", "Smoke Linkquality", Some("Kitchen")),
+            problem("sensor.b", "Kitchen CO2", Some("Kitchen")),
+            problem("sensor.c", "Tank", None),
+        ],
+        "learning": 0,
+    });
+    stub.reply("GET", "/api/v1/supervisor", 200, &supervisor.to_string());
+    let m = mount("/settings/system");
+    wait_for(&m.host, ".system__problem", 3).await;
+    assert_eq!(
+        texts(&m.host, ".system__problem span"),
+        [
+            "Smoke Linkquality · Kitchen — stuck for 2 h",
+            "Kitchen CO2 — stuck for 2 h",
+            "Tank — stuck for 2 h",
+        ]
+    );
+}
