@@ -167,7 +167,7 @@ pub fn retarget(current: &Command, actions: &[Action]) -> Command {
     if let Some(action) = matching_action(current, actions) {
         return action.params.iter().fold(action.command.clone(), |c, p| {
             match param_value(current, p.key()) {
-                Some(v) => with_param(&c, p.key(), Some(v)),
+                Some(v) => with_param(&c, p.key(), Some(fit_to(p, v))),
                 None => c,
             }
         });
@@ -175,6 +175,22 @@ pub fn retarget(current: &Command, actions: &[Action]) -> Command {
     actions
         .first()
         .map_or_else(|| current.clone(), |a| a.command.clone())
+}
+
+/// `value` carried into the input `param` of another entity: a white temperature is clamped
+/// to that light's range, as its input does, or the hub would refuse the whole command.
+fn fit_to(param: &Param, value: Value) -> Value {
+    match param {
+        Param::Kelvin {
+            min_mireds,
+            max_mireds,
+            ..
+        } => match value.as_u64() {
+            Some(m) => Value::from(m.clamp(u64::from(*min_mireds), u64::from(*max_mireds))),
+            None => value,
+        },
+        _ => value,
+    }
 }
 
 /// The value of the field `key` in the command's JSON.
