@@ -85,7 +85,7 @@ rmcp = { workspace = true, features = ["transport-child-process"] }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite.workspace = true
 tempfile = "3"
-toml = "0.8"
+toml = "1.1"
 libunftp = "0.24.0"
 unftp-sbe-fs = "0.4.1"
 async-trait = "0.1.92"
