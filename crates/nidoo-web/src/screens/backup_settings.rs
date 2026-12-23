@@ -2,6 +2,7 @@
 //! back up now or download a backup, and the last backup. Neither password is ever shown: the
 //! hub says only whether one is stored.
 
+use crate::components::state::{EmptyState, ErrorLine};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -452,9 +453,7 @@ pub fn BackupSettingsPage() -> impl IntoView {
                     .get()
                     .map(|e| {
                         view! {
-                            <p class="home-settings__error">
-                                {format!("{}: {e}", t(BackupText::CouldNotLoad))}
-                            </p>
+                            <ErrorLine message=format!("{}: {e}", t(BackupText::CouldNotLoad)) />
                         }
                     })
             }}
@@ -637,9 +636,7 @@ pub fn BackupSettingsPage() -> impl IntoView {
                                                 .get()
                                                 .map(|e| {
                                                     view! {
-                                                        <p class="home-settings__error backup__z2m-error" role="alert">
-                                                            {e}
-                                                        </p>
+                                                        <ErrorLine message=e class="backup__z2m-error" />
                                                     }
                                                 })
                                         }}
@@ -652,7 +649,7 @@ pub fn BackupSettingsPage() -> impl IntoView {
             {move || {
                 save_error
                     .get()
-                    .map(|e| view! { <p class="home-settings__error" role="alert">{e}</p> })
+                    .map(|e| view! { <ErrorLine message=e /> })
             }}
             <section class="sheet__panel backup__actions">
                 <div class="backup__buttons">
@@ -704,13 +701,13 @@ pub fn BackupSettingsPage() -> impl IntoView {
                 {move || {
                     run_error
                         .get()
-                        .map(|e| view! { <p class="home-settings__error" role="alert">{e}</p> })
+                        .map(|e| view! { <ErrorLine message=e /> })
                 }}
             </section>
             <section class="sheet__panel backup__last">
                 <h2 class="sheet__heading">{move || t(BackupText::LastTitle)}</h2>
                 {move || match last.get() {
-                    None => view! { <p class="system__hint">{move || t(BackupText::LastNone)}</p> }.into_any(),
+                    None => view! { <EmptyState title=move || t(BackupText::LastNone) /> }.into_any(),
                     Some(l) => last_rows(&l, lang()).into_any(),
                 }}
             </section>
@@ -769,7 +766,7 @@ fn last_rows(l: &LastBackup, lang: crate::i18n::Lang) -> impl IntoView + use<> {
         {l
             .error
             .clone()
-            .map(|e| view! { <p class="home-settings__error">{e}</p> })}
+            .map(|e| view! { <ErrorLine message=e /> })}
     }
 }
 

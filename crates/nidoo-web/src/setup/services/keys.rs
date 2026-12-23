@@ -2,6 +2,7 @@
 //! a save restarts the hub. A form shows a few fields and sends the section's other keys back
 //! exactly as the hub returned them, and a secret is always a string: `""` keeps the stored one.
 
+use crate::components::state::ErrorLine;
 use leptos::prelude::*;
 use nidoo_api::{FrigateView, HomeAssistantView, PushView, SolcastView, TestResult};
 use serde_json::{Value, json};
@@ -90,9 +91,7 @@ fn loaded_view(
         loaded.get().map(|result| match result {
             Ok(base) => form(base),
             Err(e) => view! {
-                <p class="settings__empty" role="alert">
-                    {format!("{} {e}", t(SetupText::LoadFailed))}
-                </p>
+                <ErrorLine message=format!("{} {e}", t(SetupText::LoadFailed)) />
             }
             .into_any(),
         })

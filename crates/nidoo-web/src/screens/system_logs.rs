@@ -1,6 +1,7 @@
 //! The log viewer under Settings → System → Logs: the hub's recent lines, a level filter and a
 //! button that copies what is shown.
 
+use crate::components::state::{EmptyState, ErrorLine};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_api::{LogEntry, LogLevel, log_line};
@@ -103,9 +104,7 @@ pub fn LogsPanel() -> impl IntoView {
                     .get()
                     .map(|e| {
                         view! {
-                            <p class="home-settings__error">
-                                {format!("{}: {e}", t(SystemText::CouldNotLoad))}
-                            </p>
+                            <ErrorLine message=format!("{}: {e}", t(SystemText::CouldNotLoad)) />
                         }
                     })
             }}
@@ -114,7 +113,7 @@ pub fn LogsPanel() -> impl IntoView {
                     .get()
                     .map(|list| {
                         if list.is_empty() {
-                            view! { <p class="system__hint">{move || t(SystemText::NoLogs)}</p> }
+                            view! { <EmptyState title=move || t(SystemText::NoLogs) /> }
                                 .into_any()
                         } else {
                             view! {

@@ -21,6 +21,7 @@ pub mod period_picker;
 pub mod popup;
 pub mod room_title;
 pub mod sparkline;
+pub mod state;
 pub mod status_pill;
 pub mod system_chart;
 pub mod toast;

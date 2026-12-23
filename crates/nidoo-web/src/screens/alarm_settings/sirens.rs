@@ -1,5 +1,6 @@
 use super::fields::{EntityName, MqttField};
 use super::{Draft, siren_has_chirp};
+use crate::components::state::EmptyState;
 use crate::components::toast::Toasts;
 use crate::entity_picker::EntityAddButton;
 use crate::entity_picker::needs::{is_siren, keep};
@@ -37,7 +38,7 @@ pub(super) fn SirensSection(
             <h2 class="sheet__heading">{move || t(AlarmText::SirensTitle)}</h2>
             <p class="settings__hint">{move || t(AlarmText::SirensHint)}</p>
             <Show when=move || count.get() == 0>
-                <p class="settings__empty">{move || t(AlarmText::NoSirens)}</p>
+                <EmptyState title=move || t(AlarmText::NoSirens) />
             </Show>
             <ul class="alarm-rows">
                 {move || {

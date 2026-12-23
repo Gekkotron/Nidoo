@@ -1,6 +1,7 @@
 //! The Languages card of Settings → Assistant → Voice: one tab per language the hub speaks (the house
 //! language first) with its model, a test sentence and its voices, and a **+ Add** tab.
 
+use crate::components::state::{EmptyState, ErrorLine, Loading};
 use std::collections::HashMap;
 
 use leptos::prelude::*;
@@ -209,10 +210,10 @@ pub fn LanguagesCard(
         };
         view! {
             {move || match available.get() {
-                None => view! { <p class="assist-set__muted">{move || t(T::Loading)}</p> }.into_any(),
-                Some(Err(e)) => view! { <p class="assist-set__error">{e}</p> }.into_any(),
+                None => view! { <Loading label=move || t(T::Loading) /> }.into_any(),
+                Some(Err(e)) => view! { <ErrorLine message=e /> }.into_any(),
                 Some(Ok(list)) if list.is_empty() && blank_models().is_empty() => {
-                    view! { <p class="assist-set__muted">{move || t(T::NoOtherLanguage)}</p> }
+                    view! { <EmptyState title=move || t(T::NoOtherLanguage) /> }
                         .into_any()
                 }
                 Some(Ok(list)) if list.is_empty() => ().into_any(),
@@ -646,7 +647,7 @@ pub fn LanguagesCard(
                         }
                     })
             }}
-            {move || test_error.get().map(|e| view! { <p class="assist-set__error">{e}</p> })}
+            {move || test_error.get().map(|e| view! { <ErrorLine message=e /> })}
             </section>
 
             // ---- Voice ----
@@ -668,7 +669,7 @@ pub fn LanguagesCard(
                             {view.catalog_offline.then(|| view! {
                                 <p class="assist-set__muted">{move || t(T::VoiceCatalogOffline)}</p>
                             })}
-                            {list.is_empty().then(|| view! { <p class="assist-set__muted">{move || t(T::VoiceEmpty)}</p> })}
+                            {list.is_empty().then(|| view! { <EmptyState title=move || t(T::VoiceEmpty) /> })}
                             <ul class="assist-set__voices">
                                 {list
                                     .into_iter()
@@ -761,7 +762,7 @@ pub fn LanguagesCard(
         <section class="assist-set__card">
             <h2>{move || t(T::LanguagesHeading)}</h2>
             <Show when=move || status.with(|s| s.as_ref().is_some_and(|s| !s.speech_built))>
-                <p class="assist-set__error">{move || t(T::NotBuilt)}</p>
+                <ErrorLine message=move || t(T::NotBuilt) />
             </Show>
             <div class="assist-set__tabs" role="tablist">
                 {move || {
@@ -808,7 +809,7 @@ pub fn LanguagesCard(
                     } else if let Some(code) = selected.get() {
                         language_panel(code).into_any()
                     } else if status.with(Option::is_some) {
-                        view! { <p class="assist-set__muted">{move || t(T::NoLanguages)}</p> }.into_any()
+                        view! { <EmptyState title=move || t(T::NoLanguages) /> }.into_any()
                     } else {
                         ().into_any()
                     }

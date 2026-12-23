@@ -2,6 +2,7 @@
 //! one Save, plus the pure helpers the Security hero, the settings list and the device sheet
 //! share.
 
+use crate::components::state::{ErrorLine, Loading};
 use std::collections::BTreeSet;
 
 use leptos::prelude::*;
@@ -322,19 +323,17 @@ pub fn AlarmSettingsPage() -> impl IntoView {
 
     view! {
         <div class="alarm-settings">
-            {move || failed.get().map(|e| view! { <p class="home-settings__error">{e}</p> })}
+            {move || failed.get().map(|e| view! { <ErrorLine message=e /> })}
             <Show
                 when=move || view_sig.with(Option::is_some)
-                fallback=move || view! { <p class="settings__hint">{t(AlarmText::Loading)}</p> }
+                fallback=move || view! { <Loading label=move || t(AlarmText::Loading) /> }
             >
                 {move || {
                     view_sig
                         .with(|v| v.as_ref().and_then(|v| v.settings_invalid.clone()))
                         .map(|reason| {
                             view! {
-                                <p class="home-settings__error">
-                                    {format!("{}: {reason}", t(AlarmText::LastRefused))}
-                                </p>
+                                <ErrorLine message=format!("{}: {reason}", t(AlarmText::LastRefused)) />
                             }
                         })
                 }}
@@ -364,7 +363,7 @@ pub fn AlarmSettingsPage() -> impl IntoView {
                 <PresenceSection draft=draft house=house />
                 <TimingSection draft=draft />
                 <div class="alarm-settings__save">
-                    {move || error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })}
+                    {move || error.get().map(|e| view! { <ErrorLine message=e /> })}
                     <button
                         type="button"
                         class="chip home-settings__save"

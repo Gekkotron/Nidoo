@@ -1,6 +1,7 @@
 use super::snippets::*;
 use super::widgets::*;
 use super::{VERSION, connection_word, pending_updates};
+use crate::components::state::{EmptyState, ErrorLine};
 use crate::energy_view::energy_view;
 use crate::house::House;
 use crate::i18n::devices::availability_text;
@@ -193,7 +194,7 @@ pub fn ZigbeePage() -> impl IntoView {
                 let pending = house.devices.with(|ds| pending_updates(ds));
                 if pending.is_empty() {
                     view! {
-                        <p class="settings__empty">{move || settings_text(lang(), T::AllUpToDate)}</p>
+                        <EmptyState title=move || settings_text(lang(), T::AllUpToDate) />
                     }
                         .into_any()
                 } else {
@@ -410,7 +411,7 @@ pub fn AboutPage() -> impl IntoView {
             />
             <p class="about__hint">{move || settings_text(lang(), T::CheckUpdatesHint)}</p>
             {move || {
-                save_error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })
+                save_error.get().map(|e| view! { <ErrorLine message=e /> })
             }}
         </Panel>
     }

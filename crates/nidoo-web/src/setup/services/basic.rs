@@ -1,6 +1,7 @@
 //! The Weather, Climate and Alarm forms of the Services step. Weather and Climate are hub
 //! settings sections, so a save restarts the hub; the alarm saves live through its own route.
 
+use crate::components::state::ErrorLine;
 use leptos::prelude::*;
 use serde_json::{Value, json};
 
@@ -26,9 +27,7 @@ pub(crate) fn load_note(
         loaded.get().map(|result| match result {
             Ok(base) => form(base),
             Err(e) => view! {
-                <p class="settings__empty" role="alert">
-                    {format!("{} {e}", t(SetupText::LoadFailed))}
-                </p>
+                <ErrorLine message=format!("{} {e}", t(SetupText::LoadFailed)) />
             }
             .into_any(),
         })

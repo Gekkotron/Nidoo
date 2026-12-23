@@ -206,7 +206,7 @@ async fn no_roles_shows_empty_state() {
         UiOverride::default(),
     )]);
     tick().await;
-    assert!(text(&host, ".energy__empty").contains("energy role"));
+    assert!(text(&host, ".energy .empty-state").contains("energy role"));
     assert_eq!(count(&host, ".energy-diagram"), 0);
 }
 
@@ -467,10 +467,10 @@ async fn empty_state_follows_the_language() {
         lang,
     );
     tick().await;
-    assert!(text(&host, ".energy__empty").contains("rôle énergétique"));
+    assert!(text(&host, ".energy .empty-state").contains("rôle énergétique"));
     lang.set(Lang::En);
     tick().await;
-    assert!(text(&host, ".energy__empty").contains("energy role"));
+    assert!(text(&host, ".energy .empty-state").contains("energy role"));
 }
 
 fn flux_fixture(oven: f64) -> Vec<EntityView> {

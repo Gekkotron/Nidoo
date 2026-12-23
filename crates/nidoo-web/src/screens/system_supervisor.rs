@@ -1,6 +1,7 @@
 //! The "Sensor supervisor" card on Settings → System: the switches, the sensitivity, the
 //! ignored sensors and the open problems, each with a Mute button.
 
+use crate::components::state::{EmptyState, ErrorLine};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_api::{ProblemView, SupervisorSensitivity, SupervisorSettings, SupervisorView};
@@ -156,7 +157,7 @@ pub fn SupervisorCard() -> impl IntoView {
                 data.with(|v| v.as_ref().is_some_and(|v| !v.available))
                     .then(|| {
                         view! {
-                            <p class="home-settings__error">{move || t(SystemText::NeedsDatabase)}</p>
+                            <ErrorLine message=move || t(SystemText::NeedsDatabase) />
                         }
                     })
             }}
@@ -212,7 +213,7 @@ pub fn SupervisorCard() -> impl IntoView {
                 let now = now_secs();
                 let problems = data.with(|v| v.as_ref().map(|v| v.problems.clone()).unwrap_or_default());
                 if problems.is_empty() {
-                    view! { <p class="system__hint">{t(SystemText::NoProblems)}</p> }.into_any()
+                    view! { <EmptyState title=move || t(SystemText::NoProblems) /> }.into_any()
                 } else {
                     view! {
                         <ul class="system__problems">
@@ -293,7 +294,7 @@ pub fn SupervisorCard() -> impl IntoView {
                     }
                 })
             />
-            {move || error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })}
+            {move || error.get().map(|e| view! { <ErrorLine message=e /> })}
         </section>
     }
 }
