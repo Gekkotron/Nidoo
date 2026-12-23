@@ -1544,6 +1544,26 @@ fn json_kelvin_light_gets_kelvin() {
     );
 }
 
+/// Home Assistant's short discovery keys: `clr_temp_k`, `min_k` and `max_k`.
+#[test]
+fn a_kelvin_light_announced_with_short_keys_gets_kelvin() {
+    let bulb = common::entity(
+        "light",
+        json!({
+            "schema": "json", "cmd_t": "z/bulb/set", "sup_clrm": ["color_temp"],
+            "clr_temp_k": true, "min_k": 2200, "max_k": 6500
+        }),
+    );
+    assert_eq!(
+        (bulb.capabilities.min_mireds, bulb.capabilities.max_mireds),
+        (Some(153), Some(454))
+    );
+    assert_eq!(
+        json_payload(&ok(&bulb, &turn_on_temp(370))[0])["color_temp"],
+        json!(2702)
+    );
+}
+
 #[test]
 fn default_schema_colour_temperature_has_its_own_topic() {
     let lamp = common::entity(
