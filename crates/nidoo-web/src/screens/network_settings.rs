@@ -1,6 +1,7 @@
 //! The Settings → Network presence page: the hosts the hub pings, one row each, and a form to
 //! watch another.
 
+use crate::components::state::{EmptyState, ErrorLine, Loading};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -339,7 +340,7 @@ fn WatchRow(
                         on=Signal::derive(move || draft.with(|d| d.enabled))
                         on_toggle=Callback::new(move |v| draft.update(|d| d.enabled = v))
                     />
-                    {move || error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })}
+                    {move || error.get().map(|e| view! { <ErrorLine message=e /> })}
                     <div class="network-form__actions">
                         <button type="button" class="chip home-settings__save" on:click=save>
                             {move || t(NetworkText::Save)}
@@ -435,7 +436,7 @@ fn AddHost(
             <h2 class="sheet__heading">{move || t(NetworkText::AddTitle)}</h2>
             <SpecFields draft=draft/>
             <p class="settings__hint">{move || t(NetworkText::AddHint)}</p>
-            {move || error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })}
+            {move || error.get().map(|e| view! { <ErrorLine message=e /> })}
             <div class="network-form__actions">
                 <button type="button" class="chip home-settings__save" on:click=add>
                     {move || t(NetworkText::Add)}
@@ -503,9 +504,7 @@ pub fn NetworkSettingsPage() -> impl IntoView {
                     .get()
                     .map(|e| {
                         view! {
-                            <p class="home-settings__error">
-                                {format!("{}: {e}", t(NetworkText::CouldNotLoad))}
-                            </p>
+                            <ErrorLine message=format!("{}: {e}", t(NetworkText::CouldNotLoad)) />
                         }
                     })
             }}
@@ -517,11 +516,11 @@ pub fn NetworkSettingsPage() -> impl IntoView {
                 </Show>
                 <Show
                     when=move || watches.with(Option::is_some)
-                    fallback=move || view! { <p class="settings__hint">{t(NetworkText::Loading)}</p> }
+                    fallback=move || view! { <Loading label=move || t(NetworkText::Loading) /> }
                 >
                     <Show
                         when=move || !ids().is_empty()
-                        fallback=move || view! { <p class="settings__hint">{t(NetworkText::Empty)}</p> }
+                        fallback=move || view! { <EmptyState title=move || t(NetworkText::Empty) /> }
                     >
                         <ul class="alarm-rows">
                             <For

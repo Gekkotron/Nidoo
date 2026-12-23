@@ -1,5 +1,6 @@
 //! A room's page: its title and the cards Home shows there. The overview stacks these sections.
 
+use crate::components::state::EmptyState;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
@@ -321,9 +322,7 @@ pub(crate) fn RoomSection(id: String, #[prop(optional)] anchored: bool) -> impl 
                 when=move || items.with(|v| !v.is_empty())
                 fallback=move || {
                     view! {
-                        <p class="room__empty">
-                            {move || settings_text(lang(), SettingsText::NothingHere)}
-                        </p>
+                        <EmptyState title=move || settings_text(lang(), SettingsText::NothingHere) />
                     }
                 }
             >

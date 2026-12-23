@@ -720,7 +720,7 @@ body {
 }
 
 .nav__glyph--solar {
-  color: var(--solar);
+  color: var(--solar-ink);
 }
 
 .nav__glyph--armed {
@@ -3659,12 +3659,6 @@ p.override__hint {
   background: var(--card-bg);
 }
 
-.flow-list__empty {
-  margin: 24px 0;
-  opacity: 0.7;
-  text-align: center;
-}
-
 .flow-row {
   position: relative;
   display: grid;
@@ -5374,21 +5368,6 @@ html:has(.flow-canvas-screen) {
   font: var(--type-label);
 }
 
-.energy__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.energy__empty .btn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  padding: 0 16px;
-  text-decoration: none;
-}
-
 .energy-diagram {
   box-sizing: border-box;
   width: 100%;
@@ -5764,7 +5743,7 @@ html:has(.flow-canvas-screen) {
 
 .energy-orbite__mix {
   margin-top: 6px;
-  color: var(--energy-solar);
+  color: var(--solar-ink);
   font-size: 12px;
   font-weight: 600;
 }
@@ -7745,10 +7724,6 @@ html:has(.flow-canvas-screen) {
   gap: 0.75rem;
   padding: 0.4rem 0;
 }
-.settings__empty {
-  margin: 0;
-  opacity: 0.7;
-}
 .device__update-badge {
   color: var(--accent-amber);
 }
@@ -8509,6 +8484,28 @@ dialog.popup::backdrop {
 
 .popup__close:hover {
   background: var(--select-soft);
+}
+
+/* A coarse pointer (a finger) gets a 48px hit area behind each small control. A pseudo-element
+   draws nothing, so the look stays the same and the desktop layout does not move.
+   `:where()` keeps a control's own `position` (the alert clip's centred play button), and
+   `::before` leaves `::after` to the unsaved-draft dot on the dashboard pencil. */
+@media (pointer: coarse) {
+  :where(.widget__tools button, .seg__btn, .popup__close, .btn--round) {
+    position: relative;
+  }
+  .widget__tools button::before,
+  .seg__btn::before,
+  .popup__close::before,
+  .btn--round::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--touch-min));
+    height: var(--touch-min);
+    transform: translate(-50%, -50%);
+  }
 }
 
 .popup__body {
@@ -10424,12 +10421,6 @@ dialog.popup::backdrop {
   gap: 12px;
 }
 
-.home-settings__error {
-  margin: 0;
-  color: var(--offline);
-  font: var(--type-label);
-}
-
 .home-settings__save {
   align-self: flex-start;
 }
@@ -10892,7 +10883,6 @@ dialog.popup::backdrop {
   font-size: 17px;
 }
 
-.system__loading,
 /* Settings → Backup: password, FTP server, retention, back up now, last backup. */
 .backup {
   display: flex;
@@ -12085,4 +12075,75 @@ dialog.popup::backdrop {
 
 .logs__line--warn .logs__text {
   color: var(--warning);
+}
+
+/* Nothing to show (components/state.rs). */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--grid-gap);
+  margin: var(--card-padding) 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-state p {
+  margin: 0;
+}
+
+.empty-state__icon svg {
+  width: var(--touch-min);
+  height: var(--touch-min);
+}
+
+.empty-state__title {
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+.empty-state__hint {
+  font: var(--type-label);
+}
+
+.empty-state__action .btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 0 calc(var(--grid-gap) * 2);
+  text-decoration: none;
+}
+
+/* Waiting for the hub (components/state.rs). */
+.loading-state {
+  margin: var(--card-padding) 0;
+  color: var(--muted);
+  font: var(--type-body);
+  text-align: center;
+}
+
+.loading-state__bar {
+  display: inline-block;
+  width: var(--card-min-height);
+  height: var(--grid-gap);
+  border-radius: var(--grid-gap);
+  background: var(--tile-bg);
+  animation: skeleton-pulse 1.4s var(--ease) infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-state__bar {
+    animation: none;
+  }
+}
+
+/* What went wrong (components/state.rs). */
+.error-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--grid-gap);
+  margin: 0;
+  color: var(--offline);
+  font: var(--type-label);
 }

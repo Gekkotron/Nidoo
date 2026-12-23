@@ -1,5 +1,6 @@
 use super::fields::EntityName;
 use super::{Draft, is_alarm_sensor, mode_text, sensor_kind_of};
+use crate::components::state::EmptyState;
 use crate::entity_picker::EntityAddButton;
 use crate::entity_picker::needs::keep;
 use crate::house::House;
@@ -38,7 +39,7 @@ pub(super) fn SensorsSection(draft: Draft, house: House) -> impl IntoView {
             <h2 class="sheet__heading">{move || t(AlarmText::SensorsTitle)}</h2>
             <p class="settings__hint">{move || t(AlarmText::SensorsHint)}</p>
             <Show when=move || count.get() == 0>
-                <p class="settings__empty">{move || t(AlarmText::SensorsEmpty)}</p>
+                <EmptyState title=move || t(AlarmText::SensorsEmpty) />
             </Show>
             <ul class="alarm-rows">
                 {move || {

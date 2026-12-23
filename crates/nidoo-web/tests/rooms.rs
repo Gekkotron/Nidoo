@@ -417,7 +417,10 @@ async fn room_page_waits_for_its_cards_without_calling_the_room_gone() {
     // The areas are in, the entities are not: the room exists and is empty for now.
     let (m, house) = mount_with("/rooms/a", false).await;
     assert!(m.host.query_selector(".room__gone").unwrap().is_none());
-    assert_eq!(texts(&m.host, ".room .room__empty"), ["Nothing here yet."]);
+    assert_eq!(
+        texts(&m.host, ".room .empty-state__title"),
+        ["Nothing here yet."]
+    );
     add_entities(house);
     tick().await;
     assert!(m.host.query_selector(".room__gone").unwrap().is_none());
@@ -432,7 +435,10 @@ async fn room_with_nothing_on_home_is_empty_not_gone() {
     // The hub knows the room c, where nothing shows on Home.
     let (m, _house) = mount_with("/rooms/c", true).await;
     assert!(m.host.query_selector(".room__gone").unwrap().is_none());
-    assert_eq!(texts(&m.host, ".room .room__empty"), ["Nothing here yet."]);
+    assert_eq!(
+        texts(&m.host, ".room .empty-state__title"),
+        ["Nothing here yet."]
+    );
 }
 
 #[wasm_bindgen_test]

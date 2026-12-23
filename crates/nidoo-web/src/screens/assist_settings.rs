@@ -2,6 +2,7 @@
 //! in `assist_languages`), the installed models, and adding a model with the Hugging Face token
 //! folded in. The old `/assistant/settings` address redirects here.
 
+use crate::components::state::{EmptyState, ErrorLine, Loading};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -406,10 +407,10 @@ pub fn AssistVoicePage() -> impl IntoView {
     view! {
         <div class="assist-set">
             <Show when=move || load_failed.get()>
-                <p class="assist-set__error">{move || t(T::CouldNotLoad)}</p>
+                <ErrorLine message=move || t(T::CouldNotLoad) />
             </Show>
             <Show when=move || !loaded.get()>
-                <p class="assist-set__muted">{move || t(T::Loading)}</p>
+                <Loading label=move || t(T::Loading) />
             </Show>
 
             <LanguagesCard status=status models=models reload=reload_cb />
@@ -418,7 +419,7 @@ pub fn AssistVoicePage() -> impl IntoView {
             <section class="assist-set__card">
                 <h2>{move || t(T::ModelsHeading)}</h2>
                 <Show when=move || loaded.get() && models.with(Vec::is_empty)>
-                    <p class="assist-set__muted">{move || t(T::ModelsEmpty)}</p>
+                    <EmptyState title=move || t(T::ModelsEmpty) />
                 </Show>
                 <ul class="assist-set__list">
                     {move || {
@@ -572,7 +573,7 @@ pub fn AssistVoicePage() -> impl IntoView {
                             }
                         })
                 }}
-                {move || add_error.get().map(|e| view! { <p class="assist-set__error">{e}</p> })}
+                {move || add_error.get().map(|e| view! { <ErrorLine message=e /> })}
                 {move || {
                     status
                         .get()
@@ -647,7 +648,7 @@ pub fn AssistVoicePage() -> impl IntoView {
                             }
                         })
                 }}
-                {move || upload_error.get().map(|e| view! { <p class="assist-set__error">{e}</p> })}
+                {move || upload_error.get().map(|e| view! { <ErrorLine message=e /> })}
 
                 <details class="assist-set__token">
                     <summary>

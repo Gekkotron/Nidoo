@@ -4,6 +4,7 @@
 //! (`energy_flux`) or the Orbite rings (`energy_orbite`); the glyphs are the icon constants, so
 //! the same strings serve the cards and all three diagrams.
 
+use crate::components::state::EmptyState;
 use std::collections::BTreeMap;
 
 use leptos::prelude::*;
@@ -375,14 +376,16 @@ pub fn EnergyScreen() -> impl IntoView {
                     when=move || !nothing()
                     fallback=move || {
                         view! {
-                            <div class="energy__empty">
-                                <p class="room__empty">
-                                    {move || word(lang(), EnergyText::EmptyHint)}
-                                </p>
-                                <a class="btn btn--compact" href="/">
-                                    {move || word(lang(), EnergyText::GoHome)}
-                                </a>
-                            </div>
+                            <EmptyState
+                                title=move || word(lang(), EnergyText::EmptyHint)
+                                action=move || {
+                                    view! {
+                                        <a class="btn btn--compact" href="/">
+                                            {move || word(lang(), EnergyText::GoHome)}
+                                        </a>
+                                    }
+                                }
+                            />
                         }
                     }
                 >

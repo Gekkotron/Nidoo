@@ -286,7 +286,7 @@ async fn notify_switch_puts_and_reverts_on_503() {
         switch.get_attribute("aria-checked").as_deref(),
         Some("true")
     );
-    let errors = texts(&m.host, ".home-settings__error");
+    let errors = texts(&m.host, ".error-line");
     assert!(
         errors.iter().any(|e| e.contains("database unavailable")),
         "{errors:?}"
@@ -514,7 +514,7 @@ async fn a_failed_level_change_drops_the_old_level_lines() {
         .find(|c| c.text_content().as_deref() == Some("Errors"))
         .expect("an Errors chip");
     errors.click();
-    wait_for(&m.host, ".logs .home-settings__error", 1).await;
+    wait_for(&m.host, ".logs .error-line", 1).await;
     // The Info lines must not stay listed under the Errors chip.
     assert!(all(&m.host, ".logs__line").is_empty());
 }

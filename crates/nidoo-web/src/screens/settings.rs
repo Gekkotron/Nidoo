@@ -1,6 +1,7 @@
 //! Settings: a short list of sub-pages (the home header settings, appearance, the Zigbee2MQTT bridge, the broker, how to
 //! connect an AI assistant over MCP, about), each opened at `/settings/<slug>`.
 
+use crate::components::state::EmptyState;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
@@ -382,7 +383,7 @@ pub fn SettingsPageScreen() -> impl IntoView {
                 Some(SettingsPage::About) => view! { <AboutPage /> }.into_any(),
                 None => {
                     view! {
-                        <p class="settings__empty">{move || settings_text(lang(), T::NoSuchPage)}</p>
+                        <EmptyState title=move || settings_text(lang(), T::NoSuchPage) />
                         <A href="/settings" attr:class="chip settings__all">
                             {move || settings_text(lang(), T::AllSettings)}
                         </A>

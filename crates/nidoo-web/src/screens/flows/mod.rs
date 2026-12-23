@@ -8,6 +8,7 @@ mod label_manager;
 mod room_menu;
 mod row;
 
+use crate::components::state::EmptyState;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
@@ -402,12 +403,16 @@ pub fn FlowsScreen() -> impl IntoView {
         let (mode, grouping) = layout.get();
         if empty.get() {
             return view! {
-                <div class="flow-list__empty">
-                    <p>{move || flow_text(lang(), FlowText::NoFlowsMatch)}</p>
-                    <button type="button" class="btn" on:click=clear_filters>
-                        {move || flow_text(lang(), FlowText::ClearFilters)}
-                    </button>
-                </div>
+                <EmptyState
+                    title=move || flow_text(lang(), FlowText::NoFlowsMatch)
+                    action=move || {
+                        view! {
+                            <button type="button" class="btn" on:click=clear_filters>
+                                {move || flow_text(lang(), FlowText::ClearFilters)}
+                            </button>
+                        }
+                    }
+                />
             }
             .into_any();
         }
@@ -454,9 +459,7 @@ pub fn FlowsScreen() -> impl IntoView {
                 when=move || house.flows.with(|f| !f.is_empty())
                 fallback=move || {
                     view! {
-                        <p class="flow-list__empty">
-                            {move || flow_text(lang(), FlowText::NoFlowsYet)}
-                        </p>
+                        <EmptyState title=move || flow_text(lang(), FlowText::NoFlowsYet) />
                     }
                 }
             >

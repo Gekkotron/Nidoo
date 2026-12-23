@@ -1,6 +1,7 @@
 //! Settings → Assistant → Listening: the recognition model (download, state), its
 //! settings and the satellites' shared key with the line to paste into `secrets.yaml`.
 
+use crate::components::state::ErrorLine;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -187,7 +188,7 @@ pub fn SpeechInputSection() -> impl IntoView {
         if !s.installed {
             return view! {
                 <p class="speech-in__state">{t(T::NotInstalled)}</p>
-                {last_error.map(|e| view! { <p class="assist-set__error">{e}</p> })}
+                {last_error.map(|e| view! { <ErrorLine message=e /> })}
                 <div class="assist-set__row">
                     <button type="button" class="btn assist-set__btn speech-in__download" on:click=download>
                         {t(T::Download)}
@@ -226,9 +227,10 @@ pub fn SpeechInputSection() -> impl IntoView {
             <p class="assist-set__muted">{move || t(T::Intro)}</p>
             {model_line}
             <Show when=move || error.get().is_some()>
-                <p class="assist-set__error speech-in__error">
-                    {move || format!("{}{}", t(T::Failed), error.get().unwrap_or_default())}
-                </p>
+                <ErrorLine
+                    message=move || format!("{}{}", t(T::Failed), error.get().unwrap_or_default())
+                    class="speech-in__error"
+                />
             </Show>
             <div class="speech-in__fields">
                 <label>

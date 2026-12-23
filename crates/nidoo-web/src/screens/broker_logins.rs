@@ -1,6 +1,7 @@
 //! Settings → System: which clients still connect with the hub's own broker login, and the change
 //! of the hub's password that closes that login to everyone else.
 
+use crate::components::state::EmptyState;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -117,7 +118,7 @@ pub fn BrokerLogins() -> impl IntoView {
             return ().into_any();
         };
         if v.shared.is_empty() {
-            return view! { <p class="system__hint">{t(BrokerText::NoSharedClients)}</p> }
+            return view! { <EmptyState title=move || t(BrokerText::NoSharedClients) /> }
                 .into_any();
         }
         let now = now_secs();
