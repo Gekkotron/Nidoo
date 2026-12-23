@@ -253,7 +253,7 @@ Outputs: one. The trigger value is the reason (`"low_battery"`); there is no tri
 - The devices are looked at once an hour, the first time 10 minutes after the hub starts, so a run can be up to an hour late. **Notify me** does not need to be on.
 - The very first look only records what is already wrong; nothing fires for it. The record is kept across restarts. A flow saved later does not fire for devices already in the digest.
 - While the broker link is down nothing is recorded or fired; what entered meanwhile fires at the next look.
-- A device entering for two reasons at once starts two runs: with `mode: single` the second is recorded as skipped.
+- Each device and reason gets its own run. When several enter at the same look, or while the flow is already running, they wait and run one after the other, in both `single` and `restart` mode: none is skipped and none cancels a run. What is still waiting is lost if the hub restarts, or if the flow is disabled or its trigger edited.
 - An `if` after it with no `entity` compares the reason.
 
 ```json

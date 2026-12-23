@@ -43,6 +43,7 @@ fn engine_at(lat: f64, lon: f64, zone: &str) -> Engine {
         off_peak_timer: None,
         off_peak_settle: None,
         catch_up_settle: None,
+        health_queue: Vec::new(),
     }
 }
 
@@ -2001,6 +2002,7 @@ fn battery_look(
     while let Ok(entry) = entries.try_recv() {
         engine.health_entered(&entry);
     }
+    engine.fire_health_queue();
 }
 
 fn health_flow(engine: &mut Engine, id: &str, params: serde_json::Value) {
@@ -2031,6 +2033,7 @@ async fn a_device_health_trigger_fires_on_entry_and_again_after_a_recovery() {
     assert_eq!(trigger.data["name"], "door");
     assert_eq!(trigger.data["reason"], "low_battery");
     assert!(!trigger.data["device_id"].is_empty());
+    finish_runs(&mut engine).await;
     battery_look(&mut engine, &mut digest, &mut entries, "door", 8);
     assert_eq!(runs(&engine), 1);
     battery_look(&mut engine, &mut digest, &mut entries, "door", 90);
@@ -2068,6 +2071,7 @@ async fn device_health_triggers_filter_by_reason_device_and_room() {
     };
     battery_look(&mut engine, &mut digest, &mut entries, "lamp", 9);
     assert_eq!(counts(&engine), [0, 1, 0, 0]);
+    finish_runs(&mut engine).await;
     battery_look(&mut engine, &mut digest, &mut entries, "door", 9);
     assert_eq!(counts(&engine), [0, 2, 1, 1]);
 }
@@ -2100,4 +2104,66 @@ async fn a_device_health_run_fills_its_placeholders_in_a_notify() {
         "{}",
         run.steps[1].detail
     );
+}
+
+/// `door` and `lamp` both run low before the same look, for a flow `h` with a delay in `mode`.
+fn two_entries_at_once(mode: &str) -> Engine {
+    let (mut engine, mut digest, mut entries) = health_engine();
+    let flow = serde_json::json!({
+        "id": "h", "name": "h", "enabled": true, "mode": mode,
+        "nodes": [
+            { "id": "t", "type": "trigger.device_health", "params": {} },
+            { "id": "d", "type": "delay", "params": { "for": "1m" } }
+        ],
+        "edges": [{ "from": "t", "to": "d" }]
+    });
+    engine
+        .hub
+        .ingest("nidoo/automation/h", flow.to_string().as_bytes());
+    engine.reload();
+    let z2m = crate::config::Config::default().topics.z2m_base;
+    engine
+        .hub
+        .ingest(&format!("{z2m}/lamp"), br#"{"battery": 9}"#);
+    battery_look(&mut engine, &mut digest, &mut entries, "door", 9);
+    engine
+}
+
+#[tokio::test(start_paused = true)]
+async fn devices_entering_at_the_same_look_each_get_a_run_to_the_end() {
+    for mode in ["single", "restart"] {
+        let mut engine = two_entries_at_once(mode);
+        assert_eq!(run_count(&engine, "h"), 1, "{mode}");
+        finish_runs(&mut engine).await;
+        engine.fire_health_queue();
+        assert_eq!(run_count(&engine, "h"), 2, "{mode}");
+        finish_runs(&mut engine).await;
+        engine.fire_health_queue();
+        let runs = engine.hub.flow("h").unwrap().runs;
+        assert!(runs.iter().all(|r| r.status == RunStatus::Done), "{mode}");
+        let names: BTreeSet<_> = runs
+            .iter()
+            .map(|r| r.trigger.as_ref().unwrap().data["name"].clone())
+            .collect();
+        assert_eq!(names, ["door", "lamp"].map(str::to_owned).into(), "{mode}");
+        assert_eq!(runs.len(), 2, "{mode}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn queued_health_entries_wait_for_the_link_and_go_with_their_flow() {
+    let mut engine = two_entries_at_once("single");
+    finish_runs(&mut engine).await;
+    engine.hub.set_connection(ConnectionStatus::Connecting);
+    engine.fire_health_queue();
+    assert_eq!(run_count(&engine, "h"), 1);
+    assert_eq!(engine.health_queue.len(), 1);
+    engine.hub.set_connection(ConnectionStatus::Online);
+    engine.fire_health_queue();
+    assert_eq!(run_count(&engine, "h"), 2);
+
+    let mut engine = two_entries_at_once("single");
+    engine.hub.ingest("nidoo/automation/h", b"");
+    engine.reload();
+    assert!(engine.health_queue.is_empty());
 }
