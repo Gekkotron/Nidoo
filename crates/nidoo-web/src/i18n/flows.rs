@@ -937,8 +937,8 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
         T::MqttPayloadLabel => ("Payload", "Contenu"),
         T::MqttPayloadExample => ("ON, or a value", "ON, ou une valeur"),
         T::MqttPayloadHint => (
-            "Values are sent raw, without units. Write {{ and }} for literal braces (JSON).",
-            "Les valeurs sont envoyées brutes, sans unité. Écrivez {{ et }} pour de vraies accolades (JSON).",
+            "Values are sent raw, without units and unrounded ({id:1} keeps one decimal). Write {{ and }} for literal braces (JSON).",
+            "Les valeurs sont envoyées brutes, sans unité ni arrondi ({id:1} garde une décimale). Écrivez {{ et }} pour de vraies accolades (JSON).",
         ),
         T::MqttQosLabel => ("Delivery", "Livraison"),
         T::MqttQos0 => ("At most once (QoS 0)", "Au plus une fois (QoS 0)"),

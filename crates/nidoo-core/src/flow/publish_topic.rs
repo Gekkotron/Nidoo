@@ -44,6 +44,16 @@ const RESERVED_SUBTREES: [&str; 7] = [
     "network",
 ];
 
+/// Whether `rest` (a topic without its discovery prefix) is the state of a mirrored Home
+/// Assistant entity or the bridge's availability. The `…/set` command topics stay open: they
+/// are how a flow drives a Home Assistant entity.
+fn is_home_assistant_state(rest: &str) -> bool {
+    under(rest, "ha").is_some_and(|rest| !rest.ends_with("/set"))
+}
+
+/// The longest topic MQTT can carry: its length is written on two bytes.
+const MAX_TOPIC_BYTES: usize = u16::MAX as usize;
+
 /// Whether `rest` (a topic without its discovery prefix) is a group document the hub reads back:
 /// a definition or the migration marker. `group/<id>` itself takes the group's commands, so the
 /// tree is not reserved as a whole.
@@ -69,6 +79,11 @@ fn under<'a>(topic: &'a str, prefix: &str) -> Option<&'a str> {
 pub fn publish_topic_error(topic: &str, reserved: &ReservedTopics) -> Option<String> {
     if topic.trim().is_empty() {
         return Some("topic must not be empty".to_owned());
+    }
+    if topic.len() > MAX_TOPIC_BYTES {
+        return Some(format!(
+            "topic must not be longer than {MAX_TOPIC_BYTES} bytes"
+        ));
     }
     if topic.chars().any(char::is_control) {
         return Some("topic must not hold control characters".to_owned());
@@ -97,6 +112,7 @@ pub fn publish_topic_error(topic: &str, reserved: &ReservedTopics) -> Option<Str
             .iter()
             .any(|tree| under(rest, tree).is_some())
             || is_group_document(rest)
+            || is_home_assistant_state(rest)
         {
             return Some(format!("`{topic}` is reserved for the hub"));
         }
