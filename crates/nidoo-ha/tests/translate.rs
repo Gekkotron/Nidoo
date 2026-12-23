@@ -1,3 +1,4 @@
+use nidoo_ha::filter::DOMAINS;
 use nidoo_ha::protocol::HaState;
 use nidoo_ha::registry::Registries;
 use nidoo_ha::translate::{
@@ -161,6 +162,15 @@ fn other_domains_and_bad_ids_are_not_translated() {
     let empty = Registries::default();
     assert!(discovery("nidoo", &st("water_heater.tank", "on", json!({})), &empty).is_none());
     assert!(discovery("nidoo", &st("automation.x", "on", json!({})), &empty).is_none());
+}
+
+#[test]
+fn every_bridged_domain_has_a_component_and_no_other() {
+    for d in DOMAINS {
+        assert!(translate::component(d).is_some(), "{d}");
+    }
+    assert!(translate::component("water_heater").is_none());
+    assert!(translate::component("automation").is_none());
 }
 
 #[test]

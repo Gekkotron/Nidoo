@@ -72,7 +72,7 @@ pub fn available(state: &HaState) -> bool {
     state.state != "unavailable"
 }
 
-/// The Nidoo component for an HA domain; `None` outside v1.
+/// The Nidoo component for an HA domain; `None` outside the bridged domains.
 pub fn component(domain: &str) -> Option<&'static str> {
     Some(match domain {
         "light" => "light",
@@ -198,7 +198,7 @@ fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) 
     }
 }
 
-/// The discovery config of a bridged entity; `None` outside the v1 domains.
+/// The discovery config of a bridged entity; `None` outside the bridged domains.
 pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Discovery> {
     let component = component(state.domain())?;
     let o = object_id(&state.entity_id);
