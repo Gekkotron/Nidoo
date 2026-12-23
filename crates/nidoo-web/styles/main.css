@@ -8512,18 +8512,17 @@ dialog.popup::backdrop {
 }
 
 /* A coarse pointer (a finger) gets a 48px hit area behind each small control. A pseudo-element
-   draws nothing, so the look stays the same and the desktop layout does not move. */
+   draws nothing, so the look stays the same and the desktop layout does not move.
+   `:where()` keeps a control's own `position` (the alert clip's centred play button), and
+   `::before` leaves `::after` to the unsaved-draft dot on the dashboard pencil. */
 @media (pointer: coarse) {
-  .widget__tools button,
-  .seg__btn,
-  .popup__close,
-  .btn--round {
+  :where(.widget__tools button, .seg__btn, .popup__close, .btn--round) {
     position: relative;
   }
-  .widget__tools button::after,
-  .seg__btn::after,
-  .popup__close::after,
-  .btn--round::after {
+  .widget__tools button::before,
+  .seg__btn::before,
+  .popup__close::before,
+  .btn--round::before {
     content: "";
     position: absolute;
     top: 50%;

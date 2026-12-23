@@ -156,7 +156,7 @@ fn small_controls_get_a_48px_hit_area_on_a_coarse_pointer() {
         ".popup__close",
         ".btn--round",
     ] {
-        let rule = format!("{selector}::after");
+        let rule = format!("{selector}::before");
         let at = block
             .find(&rule)
             .unwrap_or_else(|| panic!("coarse-pointer block has no `{rule}` hit area"));
@@ -169,4 +169,23 @@ fn small_controls_get_a_48px_hit_area_on_a_coarse_pointer() {
             "{rule} must be a 48px absolute hit area, got: {body}"
         );
     }
+}
+
+/// The hit areas must not undo what a control already has: the alert clip's centred play button
+/// (`position: absolute`) and the unsaved-draft dot (the dashboard pencil's `::after`).
+#[test]
+fn hit_areas_leave_positioned_controls_and_the_draft_dot_alone() {
+    let block = coarse_block();
+    let at = block
+        .find("position: relative")
+        .expect("the hit areas need a positioned control");
+    let selector = block[..at].rsplit('}').next().unwrap().trim();
+    assert!(
+        selector.starts_with(":where("),
+        "`position: relative` must have zero specificity, got: {selector}"
+    );
+    assert!(
+        !block.contains("::after"),
+        "`::after` draws the unsaved-draft dot; hit areas use `::before`"
+    );
 }
