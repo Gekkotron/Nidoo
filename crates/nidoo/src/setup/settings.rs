@@ -12,8 +12,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use nidoo_api::{
-    ConfigProblem, FrigateInput, FrigateView, HomeAssistantInput, HomeAssistantView, PushInput,
-    PushView, Secret, SecretView, SolcastInput, SolcastView, TestResult,
+    ConfigProblem, FrigateInput, FrigateView, HomeAssistantInput, HomeAssistantView, NtfyInput,
+    NtfyView, PushInput, PushView, Secret, SecretView, SolcastInput, SolcastView, TestResult,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::backup;
-use crate::config::{FrigateConfig, HomeAssistantConfig, joined};
+use crate::config::{FrigateConfig, HomeAssistantConfig, NtfyConfig, joined};
 use crate::setup::SetupCtx;
 use crate::setup::routes::{RESTART_DELAY, RouteState, error};
 use crate::setup::sections::{
@@ -29,6 +29,7 @@ use crate::setup::sections::{
 };
 use crate::setup::store::{save_live, save_section, write_cache};
 use crate::setup::{HubFile, Mode, mobile, probe, restart, secret};
+use nidoo_push::ntfy;
 
 pub(super) fn routes() -> Router<RouteState> {
     Router::new()
@@ -147,6 +148,13 @@ fn view(section: &str, s: &Sections) -> Value {
                 max_retries: p.max_retries,
                 history_size: p.history_size,
                 history_days: p.history_days,
+                ntfy: NtfyView {
+                    url: p.ntfy.url.as_deref().map(secret::without_userinfo),
+                    topic: p.ntfy.topic.clone(),
+                    token_set: p.ntfy.token.is_some(),
+                    hub_url: p.ntfy.hub_url.as_deref().map(secret::without_userinfo),
+                    sends: p.ntfy.sends,
+                },
             })
         }
         "climate" => to(&s.climate),
@@ -302,6 +310,51 @@ fn homeassistant_candidate(
     Ok(cfg)
 }
 
+/// The ntfy settings a request would save, on top of the stored ones.
+fn ntfy_candidate(old: &NtfyConfig, input: NtfyInput) -> Result<NtfyConfig, ApiError> {
+    let clean = |v: Option<String>| v.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    // A trailing slash never counts.
+    let address = |v: Option<String>| {
+        clean(v)
+            .map(|u| u.trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty())
+    };
+    let url = address(input.url);
+    let hub_url = address(input.hub_url);
+    let topic = input.topic.trim().to_owned();
+    if url.as_deref().is_some_and(|u| !ntfy::is_server_url(u)) {
+        return Err(unprocessable("The ntfy server address is not valid"));
+    }
+    if hub_url.as_deref().is_some_and(|u| !ntfy::is_server_url(u)) {
+        return Err(unprocessable("The hub address is not valid"));
+    }
+    if !topic.is_empty() && !ntfy::is_topic(&topic) {
+        return Err(unprocessable(
+            "The ntfy topic takes letters, digits, - and _ only, 64 at most",
+        ));
+    }
+    if url.is_some() == topic.is_empty() {
+        return Err(unprocessable("Enter both the ntfy server and the topic"));
+    }
+    if let Some(url) = &url {
+        let old_address = old.url.as_deref().map(address_of);
+        secret::require_for_new_address(
+            old_address.as_deref(),
+            &address_of(url),
+            &input.token,
+            old.token.is_some(),
+        )
+        .map_err(|_| unprocessable("Enter the ntfy token for the new address"))?;
+    }
+    Ok(NtfyConfig {
+        url,
+        topic,
+        token: secret::apply(old.token.clone(), input.token),
+        hub_url,
+        sends: input.sends,
+    })
+}
+
 /// Applies `body` to the `section` of `next`.
 fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Result<(), ApiError> {
     match section {
@@ -337,7 +390,12 @@ fn merge(section: &str, body: Value, next: &mut Sections, file: &HubFile) -> Res
                 return Err(unprocessable("The service account key is not valid"));
             }
             let default = PushSection::default();
+            let ntfy = match input.ntfy {
+                Some(input) => ntfy_candidate(&next.push.ntfy, input)?,
+                None => next.push.ntfy.clone(),
+            };
             next.push = PushSection {
+                ntfy,
                 service_account: secret::apply(
                     next.push.service_account.clone(),
                     input.service_account,
@@ -602,6 +660,75 @@ mod tests {
         );
         assert_eq!(project_id("{not json"), None);
         assert_eq!(project_id(r#"{"project_id":3}"#), None);
+    }
+
+    fn merged(body: Value, stored: &Sections) -> Result<Sections, String> {
+        let mut next = stored.clone();
+        merge("push", body, &mut next, &HubFile::default()).map_err(|e| e.message)?;
+        Ok(next)
+    }
+
+    fn ntfy_set() -> Sections {
+        let body = json!({"ntfy": {"url": "https://ntfy.example/", "topic": "house",
+                                   "token": "tk_secret"}});
+        merged(body, &Sections::default()).unwrap()
+    }
+
+    #[test]
+    fn the_ntfy_token_is_never_read_back() {
+        let stored = ntfy_set();
+        assert_eq!(stored.push.ntfy.token.as_deref(), Some("tk_secret"));
+        assert_eq!(
+            stored.push.ntfy.url.as_deref(),
+            Some("https://ntfy.example")
+        );
+        let read = view("push", &stored);
+        assert_eq!(read["ntfy"]["token_set"], json!(true));
+        assert_eq!(read["ntfy"]["sends"]["alarm"], json!(true));
+        assert!(!read.to_string().contains("tk_secret"), "{read}");
+        assert!(!format!("{stored:?}").contains("tk_secret"));
+        // The read goes back as it is, and keeps the token.
+        assert_eq!(merged(read, &stored).unwrap(), stored);
+    }
+
+    #[test]
+    fn a_push_save_without_ntfy_keeps_it() {
+        let stored = ntfy_set();
+        assert_eq!(
+            merged(json!({}), &stored).unwrap().push.ntfy,
+            stored.push.ntfy
+        );
+    }
+
+    #[test]
+    fn ntfy_can_be_switched_off_and_its_token_removed() {
+        let off = merged(json!({"ntfy": {"token": null}}), &ntfy_set()).unwrap();
+        assert_eq!(off.push.ntfy.url, None);
+        assert_eq!(off.push.ntfy.token, None);
+    }
+
+    #[test]
+    fn a_new_ntfy_server_needs_the_token_again() {
+        let body = json!({"ntfy": {"url": "https://elsewhere.example", "topic": "house"}});
+        assert_eq!(
+            merged(body, &ntfy_set()).unwrap_err(),
+            "Enter the ntfy token for the new address"
+        );
+    }
+
+    #[test]
+    fn unusable_ntfy_settings_are_refused() {
+        for ntfy in [
+            json!({"url": "ntfy.example", "topic": "house"}),
+            json!({"url": "https://u:p@ntfy.example", "topic": "house"}),
+            json!({"url": "https://ntfy.example", "topic": "a/b"}),
+            json!({"url": "https://ntfy.example"}),
+            json!({"topic": "house"}),
+            json!({"url": "https://ntfy.example", "topic": "house", "hub_url": "hub"}),
+        ] {
+            let body = json!({ "ntfy": ntfy.clone() });
+            assert!(merged(body, &Sections::default()).is_err(), "{ntfy}");
+        }
     }
 
     fn problem(section: &str) -> ConfigProblem {

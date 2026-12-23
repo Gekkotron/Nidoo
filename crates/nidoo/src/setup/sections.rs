@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::backup::settings::BackupSection;
 use crate::config::{
     AlarmConfig, AutomationConfig, ClimateConfig, CommandsConfig, Config, FrigateConfig,
-    GroupsConfig, HistoryConfig, HomeAssistantConfig, SolcastConfig, SystemConfig, TopicsConfig,
-    WatchdogConfig, WeatherConfig,
+    GroupsConfig, HistoryConfig, HomeAssistantConfig, NtfyConfig, SolcastConfig, SystemConfig,
+    TopicsConfig, WatchdogConfig, WeatherConfig,
 };
 use crate::setup::hub_file::HubFile;
 use crate::setup::mobile::MobileSection;
@@ -92,6 +92,7 @@ pub struct PushSection {
     pub max_retries: u32,
     pub history_size: usize,
     pub history_days: u64,
+    pub ntfy: NtfyConfig,
 }
 
 impl Default for PushSection {
@@ -104,6 +105,7 @@ impl Default for PushSection {
             max_retries: d.max_retries,
             history_size: d.history_size,
             history_days: d.history_days,
+            ntfy: d.ntfy,
         }
     }
 }
@@ -118,6 +120,7 @@ impl fmt::Debug for PushSection {
             .field("max_retries", &self.max_retries)
             .field("history_size", &self.history_size)
             .field("history_days", &self.history_days)
+            .field("ntfy", &self.ntfy)
             .finish()
     }
 }
@@ -259,6 +262,7 @@ pub fn assemble(file: &HubFile, s: &Sections) -> Config {
             max_retries: s.push.max_retries,
             history_size: s.push.history_size,
             history_days: s.push.history_days,
+            ntfy: s.push.ntfy.clone(),
         },
         frigate: s.frigate.clone(),
         homeassistant: s.homeassistant.clone(),

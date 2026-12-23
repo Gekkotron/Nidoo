@@ -8,6 +8,7 @@ use nidoo_api::{FrigateView, HomeAssistantView, PushView, SolcastView, TestResul
 use serde_json::{Value, json};
 use wasm_bindgen_futures::JsFuture;
 
+use super::ntfy::NtfyFields;
 use super::{EnabledRow, NotifyRow, load_section, save_section, with_fields};
 use crate::api::setup::test_service;
 use crate::i18n::setup::{SetupText, use_setup_text};
@@ -131,7 +132,7 @@ fn ToggleChip(name: String, list: RwSignal<Vec<String>>) -> impl IntoView {
 
 /// The Save button and the failure line under it.
 #[component]
-fn SaveRow(
+pub(super) fn SaveRow(
     saving: RwSignal<bool>,
     failure: RwSignal<Option<String>>,
     #[prop(into)] blocked: Signal<bool>,
@@ -154,7 +155,7 @@ fn SaveRow(
 }
 
 /// Saves `body` as `section`; the failure text lands in `failure`.
-fn save(
+pub(super) fn save(
     section: &'static str,
     body: Value,
     target: &str,
@@ -661,12 +662,16 @@ fn PushFields(base: Value, applying_target: String) -> impl IntoView {
     }
 }
 
-/// The push service-account key upload.
+/// The push service-account key upload, and the ntfy channel under it.
 #[component]
 pub fn PushForm(applying_target: String) -> impl IntoView {
     let loaded = load_section("push");
     loaded_view(loaded, move |base| {
-        view! { <PushFields base=base applying_target=applying_target.clone() /> }.into_any()
+        view! {
+            <PushFields base=base.clone() applying_target=applying_target.clone() />
+            <NtfyFields base=base applying_target=applying_target.clone() />
+        }
+        .into_any()
     })
 }
 

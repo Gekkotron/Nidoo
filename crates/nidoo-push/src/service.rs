@@ -19,9 +19,13 @@ use crate::limit::{RateLimit, Verdict};
 use crate::normalize::{
     Alert, Priority, Rejected, android_priority, normalize, to_fcm_data, ttl_seconds,
 };
+use crate::ntfy::{Message, Ntfy};
 use crate::queue::{Pending, RetryQueue};
 use crate::silent::{SilentCommand, SilentSend};
 use crate::tokens::{TokenStatus, Tokens};
+
+/// ntfy messages waiting for the server; past this, a dead server drops new ones.
+const NTFY_QUEUE: usize = 64;
 
 /// Time given to the retained token burst after the subscription is acknowledged.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -100,6 +104,49 @@ pub struct PushService {
     jobs: mpsc::UnboundedSender<Job>,
     /// Taken by the first send, which spawns the sender task (so `new` needs no runtime).
     jobs_rx: Mutex<Option<mpsc::UnboundedReceiver<Job>>>,
+    ntfy: Option<NtfyQueue>,
+}
+
+/// The ntfy channel: its own FIFO and task, so it and FCM never wait for each other.
+struct NtfyQueue {
+    ntfy: Arc<Ntfy>,
+    messages: mpsc::Sender<Message>,
+    /// Taken by the first message, which spawns the sender task.
+    messages_rx: Mutex<Option<mpsc::Receiver<Message>>>,
+}
+
+impl NtfyQueue {
+    fn new(ntfy: Ntfy) -> NtfyQueue {
+        let (messages, messages_rx) = mpsc::channel(NTFY_QUEUE);
+        NtfyQueue {
+            ntfy: Arc::new(ntfy),
+            messages,
+            messages_rx: Mutex::new(Some(messages_rx)),
+        }
+    }
+
+    fn offer(&self, alert: &Alert) {
+        let Some(message) = self.ntfy.message(alert) else {
+            return;
+        };
+        let rx = self
+            .messages_rx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(mut rx) = rx {
+            let ntfy = Arc::clone(&self.ntfy);
+            // Ends when the service, and with it the sending half, is dropped.
+            tokio::spawn(async move {
+                while let Some(message) = rx.recv().await {
+                    ntfy.send(message).await;
+                }
+            });
+        }
+        if self.messages.try_send(message).is_err() {
+            tracing::warn!(id = %alert.id, "ntfy queue is full; notification dropped");
+        }
+    }
 }
 
 impl PushService {
@@ -107,6 +154,17 @@ impl PushService {
         settings: PushSettings,
         publisher: mpsc::Sender<Publish>,
         transport: Option<Arc<dyn FcmTransport>>,
+        clock: fn() -> u64,
+    ) -> Arc<PushService> {
+        PushService::with_ntfy(settings, publisher, transport, None, clock)
+    }
+
+    /// `new`, with alerts published to ntfy as well.
+    pub fn with_ntfy(
+        settings: PushSettings,
+        publisher: mpsc::Sender<Publish>,
+        transport: Option<Arc<dyn FcmTransport>>,
+        ntfy: Option<Ntfy>,
         clock: fn() -> u64,
     ) -> Arc<PushService> {
         let state = State {
@@ -131,6 +189,7 @@ impl PushService {
             state: Mutex::new(state),
             jobs,
             jobs_rx: Mutex::new(Some(jobs_rx)),
+            ntfy: ntfy.map(NtfyQueue::new),
         })
     }
 
@@ -277,6 +336,10 @@ impl PushService {
             tracing::warn!(id = %alert.id, "ignoring invalid loc");
         }
         let id = alert.id.clone();
+        // ntfy needs neither the broker nor the token map, so it does not wait for them.
+        if let Some(ntfy) = &self.ntfy {
+            ntfy.offer(&alert);
+        }
         let mut st = self.lock();
         if !st.loaded {
             st.held.push(alert);

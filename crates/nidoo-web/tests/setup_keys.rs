@@ -332,3 +332,49 @@ async fn a_double_click_on_save_sends_one_put() {
         .count();
     assert_eq!(puts, 1);
 }
+
+#[wasm_bindgen_test]
+async fn ntfy_fields_load_and_save() {
+    let stub = FetchStub::install();
+    stub.reply(
+        "GET",
+        "/api/v1/settings/push",
+        200,
+        r#"{"service_account":{"set":false},"project_id":null,"prefix":"nidoo/push","retry_interval":30,"max_retries":5,"history_size":100,"history_days":7,"ntfy":{"url":"https://ntfy.example","topic":"house","token_set":true,"hub_url":null,"sends":{"alarm":true,"camera":false,"flow":true,"device_health":true}}}"#,
+    );
+    stub.reply(
+        "PUT",
+        "/api/v1/settings/push",
+        200,
+        r#"{"restarting":true}"#,
+    );
+    let m = mount();
+    settle().await;
+    click(&m.host, "#svc-push .svc__head");
+    settle().await;
+    let url: web_sys::HtmlInputElement = m
+        .host
+        .query_selector("#ntfy-url")
+        .unwrap()
+        .unwrap()
+        .unchecked_into();
+    assert_eq!(url.value(), "https://ntfy.example");
+    type_into(&m.host, "#ntfy-topic", "home-alerts");
+    type_into(&m.host, "#ntfy-hub", "https://home.example");
+    click(&m.host, "#svc-push .svc__ntfy .svc__save");
+    settle().await;
+    let body = put_body(&stub);
+    assert_eq!(
+        body["ntfy"],
+        serde_json::json!({
+            "url": "https://ntfy.example",
+            "topic": "home-alerts",
+            "token": "",
+            "hub_url": "https://home.example",
+            "sends": {"alarm": true, "camera": false, "flow": true, "device_health": true},
+        })
+    );
+    // The rest of the section goes back as it was read.
+    assert_eq!(body["prefix"], "nidoo/push");
+    assert_eq!(body["service_account"], serde_json::json!({"set": false}));
+}

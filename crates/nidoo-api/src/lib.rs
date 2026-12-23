@@ -73,8 +73,9 @@ pub use mobile::{MobileCode, MobileInput, MobileView};
 pub use network::{NetworkWatchSpec, NetworkWatchView, WatchState, WatchStatus};
 pub use setup::{
     ConfigProblem, DatabaseInput, DatabaseView, FrigateInput, FrigateView, GeoPlace,
-    HomeAssistantInput, HomeAssistantView, Location, MqttInput, MqttView, PushInput, PushView,
-    Secret, SecretView, SetupStatus, SetupStep, SolcastInput, SolcastView, TestResult,
+    HomeAssistantInput, HomeAssistantView, Location, MqttInput, MqttView, NtfyInput, NtfySends,
+    NtfyView, PushInput, PushView, Secret, SecretView, SetupStatus, SetupStep, SolcastInput,
+    SolcastView, TestResult,
 };
 pub use snapshot::{Snapshot, area_views, device_views, entity_views, snapshot};
 pub use solar::{

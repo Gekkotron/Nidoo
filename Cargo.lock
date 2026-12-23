@@ -3712,6 +3712,7 @@ name = "nidoo-push"
 version = "0.1.115"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "jsonwebtoken",
  "nidoo-core",
