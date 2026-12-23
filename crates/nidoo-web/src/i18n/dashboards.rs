@@ -110,6 +110,8 @@ pub enum DashText {
     SectionSensors,
     SectionWaterHeaters,
     SectionMediaPlayers,
+    SectionSwitches,
+    SectionVacuums,
     SectionLocks,
     SectionCameras,
     SectionRoomGroups,
@@ -178,6 +180,8 @@ pub fn dash_text(lang: Lang, k: DashText) -> &'static str {
         T::SectionSensors => ("SENSORS", "CAPTEURS"),
         T::SectionWaterHeaters => ("WATER HEATERS", "CHAUFFE-EAU"),
         T::SectionMediaPlayers => ("MUSIC", "MUSIQUE"),
+        T::SectionSwitches => ("SWITCHES", "INTERRUPTEURS"),
+        T::SectionVacuums => ("VACUUMS", "ASPIRATEURS"),
         T::SectionLocks => ("LOCKS", "SERRURES"),
         T::SectionCameras => ("CAMERAS", "CAMÉRAS"),
         T::SectionRoomGroups => ("ROOM GROUPS", "PIÈCES"),
@@ -239,6 +243,8 @@ pub fn widget_kind_word(lang: Lang, kind: nidoo_core::dashboard::WidgetKind) -> 
         K::Camera => ("Camera", "Caméra"),
         K::WaterHeater => ("Water heater", "Chauffe-eau"),
         K::MediaPlayer => ("Media player", "Lecteur"),
+        K::Switch => ("Switch", "Interrupteur"),
+        K::Vacuum => ("Vacuum", "Aspirateur"),
     };
     match lang {
         Lang::En => en,
@@ -381,6 +387,8 @@ mod tests {
             T::SectionSensors,
             T::SectionWaterHeaters,
             T::SectionMediaPlayers,
+            T::SectionSwitches,
+            T::SectionVacuums,
             T::SectionLocks,
             T::SectionRoomGroups,
             T::SectionFlowButtons,
@@ -410,6 +418,13 @@ mod tests {
             "Widget\u{A0}: Groupe de la pièce"
         );
         assert_eq!(widget_kind_word(Lang::Fr, WidgetKind::Lock), "Verrou");
+        assert_eq!(widget_kind_word(Lang::En, WidgetKind::Switch), "Switch");
+        assert_eq!(
+            widget_kind_word(Lang::Fr, WidgetKind::Switch),
+            "Interrupteur"
+        );
+        assert_eq!(widget_kind_word(Lang::En, WidgetKind::Vacuum), "Vacuum");
+        assert_eq!(widget_kind_word(Lang::Fr, WidgetKind::Vacuum), "Aspirateur");
         assert_eq!(delete_question(Lang::En, "Den"), "Delete Den?");
         assert_eq!(delete_question(Lang::Fr, "Den"), "Supprimer Den\u{A0}?");
     }
