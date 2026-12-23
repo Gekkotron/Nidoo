@@ -86,7 +86,7 @@ tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite.workspace = true
 tempfile = "3"
 toml = "0.8"
-libunftp = "0.24.0"
+libunftp = "0.25.0"
 unftp-sbe-fs = "0.4.1"
 async-trait = "0.1.92"
 unftp-core = "0.1.1"
