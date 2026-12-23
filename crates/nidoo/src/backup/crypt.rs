@@ -49,7 +49,9 @@ type Init<'a, W> = Pin<Box<dyn Future<Output = io::Result<Layer<W>>> + Send + 'a
 enum SealState<'a, W> {
     /// The age header is still to be written (it needs an async write).
     Init(Init<'a, W>),
-    Ready(Layer<W>),
+    /// Boxed: the zstd encoder is large, and clippy's `large_enum_variant` rejects the enum
+    /// otherwise.
+    Ready(Box<Layer<W>>),
 }
 
 struct Sealer<'a, W>(SealState<'a, W>);
@@ -58,10 +60,10 @@ impl<W: AsyncWrite + Unpin + Send> Sealer<'_, W> {
     fn ready(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<&mut Layer<W>>> {
         if let SealState::Init(fut) = &mut self.0 {
             let layer = ready!(fut.as_mut().poll(cx))?;
-            self.0 = SealState::Ready(layer);
+            self.0 = SealState::Ready(Box::new(layer));
         }
         match &mut self.0 {
-            SealState::Ready(l) => Poll::Ready(Ok(l)),
+            SealState::Ready(l) => Poll::Ready(Ok(&mut **l)),
             SealState::Init(_) => unreachable!("replaced just above"),
         }
     }
