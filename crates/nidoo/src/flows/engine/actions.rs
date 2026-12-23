@@ -6,7 +6,7 @@ use std::sync::Arc;
 use nidoo_api::{StepOutcome, TriggerInfo};
 use nidoo_core::flow::answer::{first_number, match_answer, not_understood};
 use nidoo_core::flow::math::fit_to_entity;
-use nidoo_core::flow::template::{Lang, render};
+use nidoo_core::flow::template::{Lang, TRIGGER_FIELDS, render};
 use nidoo_core::flow::{
     ASK_NONE_PORT, AskParams, BACKUP_FAILED_PORT, BACKUP_OK_PORT, BACKUP_PARTIAL_PORT,
     BackupRunParams, CommandParams, FlowEnableParams, FlowLabelParams, NotifyParams, Reading,
@@ -251,6 +251,14 @@ fn fill_text(
     text: &str,
 ) -> String {
     let lookup = |id: &str| {
+        if TRIGGER_FIELDS.contains(&id) {
+            let key = id.strip_prefix("trigger.")?;
+            return trigger?.data.get(key).map(|text| Reading {
+                value: Scalar::Text(text.clone()),
+                unit: None,
+                device_class: None,
+            });
+        }
         results
             .get(id)
             .map(|value| Reading {

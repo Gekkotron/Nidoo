@@ -12,6 +12,9 @@ pub use parse::{parse, placeholder_for};
 pub use render::{Reading, render};
 pub use words::{format_number, on_off_word, text_word, with_unit};
 
+/// The placeholders a `trigger.device_health` run fills besides `{trigger}`: not entity ids.
+pub const TRIGGER_FIELDS: [&str; 3] = ["trigger.device_id", "trigger.name", "trigger.reason"];
+
 /// The language text values are written in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -86,7 +89,11 @@ impl Template {
 impl Expr {
     fn entities<'a>(&'a self, ids: &mut Vec<&'a str>) {
         match self {
-            Expr::Entity(id) if !ids.contains(&id.as_str()) => ids.push(id),
+            Expr::Entity(id)
+                if !ids.contains(&id.as_str()) && !TRIGGER_FIELDS.contains(&id.as_str()) =>
+            {
+                ids.push(id)
+            }
             Expr::Bin(left, _, right) => {
                 left.entities(ids);
                 right.entities(ids);

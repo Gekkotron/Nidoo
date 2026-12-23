@@ -139,6 +139,7 @@ impl Engine {
                 field: None,
                 value: Value::String(armed.for_.clone()),
                 previous: Value::Null,
+                data: Default::default(),
             };
             let flow_id = key.split('/').next().unwrap_or_default();
             let Some(flow) = self.flows.iter().find(|f| f.id == flow_id).cloned() else {

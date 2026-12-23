@@ -232,6 +232,7 @@ pub struct Hub {
     /// unknown. Only the flow engine's liveness checks read it; command confirmation and the
     /// seeding consumers stay on `state_seen`.
     state_touched: broadcast::Sender<StateTouched>,
+    pub(crate) health_entries: broadcast::Sender<crate::health_watch::HealthEntry>,
     /// Woken when the set of topics to subscribe to may have changed outside a broker message
     /// (a local flow write); the MQTT task diffs its subscriptions on it.
     pub(crate) subscriptions_changed: Arc<tokio::sync::Notify>,
@@ -422,6 +423,7 @@ impl Hub {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let (state_seen, _) = broadcast::channel(EVENT_CAPACITY);
         let (state_touched, _) = broadcast::channel(EVENT_CAPACITY);
+        let (health_entries, _) = broadcast::channel(EVENT_CAPACITY);
         let (connection, _) = watch::channel(ConnectionStatus::Connecting);
         let media = MediaProxy::new(cfg.frigate.clone());
         let alerts = AlertStore::with_media_origin(media.as_ref().map(|m| m.origin().to_owned()));
@@ -440,6 +442,7 @@ impl Hub {
             events,
             state_seen,
             state_touched,
+            health_entries,
             subscriptions_changed: Arc::new(tokio::sync::Notify::new()),
             link_epoch: AtomicU64::new(0),
             connection,

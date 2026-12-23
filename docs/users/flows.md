@@ -40,6 +40,7 @@ The card library has five groups: **WHEN**, **AND**, **THEN**, **WAIT** and **FL
 | **Off-peak** | When off-peak starts or ends | [Off-peak and alarm cards](#off-peak-and-alarm-cards) |
 | **Alarm** | When the alarm changes mode | [Off-peak and alarm cards](#off-peak-and-alarm-cards) |
 | **Silent for** | When an entity stops reporting | [Check that a sensor is alive](#check-that-a-sensor-is-alive) |
+| **Device health** | When a device needs attention: low battery, silent, weak link or offline | [Device health](system-health.md#device-health) |
 | **Manual** | Start by hand from the ▶ button | [Manual trigger](#manual-trigger) |
 
 ### AND: checks that branch
@@ -213,6 +214,7 @@ A **Notify** card's title and body can show live values. Under each field, press
 | `{weather_tomorrow_precipitation * 2}` | `0 mm` | `0 mm` |
 | `{weather_condition}` | `Cloudy` | `Nuageux` |
 | `{trigger}` | the value that started the run | the same |
+| `{trigger.name}`, `{trigger.reason}` | the device and why, in a run started by a **Device health** card: `Door sensor`, `Low battery` | `Door sensor`, `Batterie faible` |
 | `{{` and `}}` | a literal `{` and `}` | the same |
 
 - A placeholder reads a device's value with its unit. `:N` rounds to N decimals, from 0 to 6. Without it, a number shows at most 2 decimals.
@@ -373,7 +375,7 @@ Open **Flows** to see your flows. The page has these parts:
 - The search box finds flows by name, description, trigger, room and label names. It ignores case and accents.
 - **Sort** by **Name** or **Last run**. **Group** by **Room**, **Label** or **None**. Switch between **List** and **Cards**.
 - Status chips, each with a count: **All**, **On** (enabled and valid), **Off**, and **⚠ Needs attention** (invalid, or the latest run failed).
-- The **Trigger ▾** menu lets you tick any kinds of trigger: **Device state**, **Schedule**, **Sun**, **Off-peak**, **Alarm**, **Silent for**, **Button / event** or **Manual**. The button shows how many are ticked.
+- The **Trigger ▾** menu lets you tick any kinds of trigger: **Device state**, **Schedule**, **Sun**, **Off-peak**, **Alarm**, **Silent for**, **Device health**, **Button / event** or **Manual**. The button shows how many are ticked.
 - Each row shows the trigger icon, the name, a **restart** tag for flows in restart mode, and a red **Invalid** tag for a flow that does not validate. Hover over the tag to see why. A flow needs at least one trigger card and no loops. An invalid flow never runs. The row also shows its labels, a trigger summary, its last run ("Done · 2 min ago", or "No runs yet"; failed runs in red), the enable switch and the **⋯** menu.
 - Rooms are sections, with **No room** last. Fold a section to hide it. A folded section that hides a flow needing attention shows ⚠.
 - Grouped by label, each choice is a section whose header picks the current label. Each standalone label has **Turn all on** and **Turn all off** in its header. **No label** comes last. A flow with several labels appears in each of their sections.

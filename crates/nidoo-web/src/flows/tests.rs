@@ -208,6 +208,7 @@ fn trigger_line_reads_off_peak_runs() {
         field: None,
         value: serde_json::json!("start"),
         previous: serde_json::json!("end"),
+        data: Default::default(),
     });
     assert_eq!(
         trigger_line(Lang::En, &run, &flow, &none),
@@ -223,6 +224,7 @@ fn trigger_line_reads_off_peak_runs() {
         field: None,
         value: serde_json::json!("end"),
         previous: serde_json::json!("start"),
+        data: Default::default(),
     });
     assert_eq!(trigger_line(Lang::En, &run, &flow, &none), "Off-peak ends");
 }
@@ -236,6 +238,7 @@ fn trigger_line_names_what_fired_the_run() {
         field: None,
         value: serde_json::json!(true),
         previous: serde_json::json!(false),
+        data: Default::default(),
     });
     assert_eq!(trigger_line(Lang::En, &run, &reference(), &none), "m = on");
     let lamp = lamp("m");
@@ -245,6 +248,7 @@ fn trigger_line_names_what_fired_the_run() {
         field: None,
         value: serde_json::json!(true),
         previous: serde_json::json!(false),
+        data: Default::default(),
     });
     run.manual = false;
     assert_eq!(
@@ -261,6 +265,7 @@ fn trigger_line_names_what_fired_the_run() {
         field: None,
         value: serde_json::json!(true),
         previous: serde_json::Value::Null,
+        data: Default::default(),
     });
     assert_eq!(
         trigger_line(Lang::En, &run, &reference(), &none),

@@ -84,6 +84,21 @@ pub(super) fn run_trigger_alarm(
     (StepOutcome::Ok, detail, Vec::new())
 }
 
+/// A device health trigger: which device entered the digest, and why.
+pub(super) fn run_trigger_device_health(
+    trigger: Option<&TriggerInfo>,
+) -> (StepOutcome, String, Vec<String>) {
+    let detail = match trigger {
+        Some(t) => format!(
+            "{}: {}",
+            t.data.get("name").map_or("?", String::as_str),
+            t.data.get("reason").map_or("?", String::as_str),
+        ),
+        None => "manual".to_owned(),
+    };
+    (StepOutcome::Ok, detail, Vec::new())
+}
+
 /// A sun trigger: sunrise or sunset and the offset.
 pub(super) fn run_trigger_sun(params: &TriggerSunParams) -> (StepOutcome, String, Vec<String>) {
     (

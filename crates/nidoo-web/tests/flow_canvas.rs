@@ -1096,6 +1096,26 @@ async fn wake_up_sheet_keeps_its_edits() {
     assert!(catch_up_box(&host).checked(), "{}", host.inner_html());
 }
 
+#[wasm_bindgen_test]
+async fn device_health_sheet_keeps_the_chosen_reasons() {
+    let (host, _mounted, _) = editing(reference_view(None, vec![])).await;
+    add_row(&host, "Device health").await;
+    select_card(&host, "device_health_1").await;
+    let chips = host.query_selector_all(".flow-drawer .chip").unwrap();
+    let silent = (0..chips.length())
+        .filter_map(|i| chips.item(i))
+        .find(|n| n.text_content().unwrap_or_default() == "Silent")
+        .expect("the Silent chip");
+    silent.unchecked_into::<web_sys::HtmlElement>().click();
+    tick().await;
+    let saved = saved_node(&host, "device_health_1").await;
+    assert_eq!(
+        saved["params"]["reasons"],
+        serde_json::json!(["low_battery", "weak_link", "offline"]),
+        "{saved}"
+    );
+}
+
 // ---- Picker ---------------------------------------------------------------------------------
 
 /// Opens the picker and types `query` into its search box.
@@ -1166,7 +1186,7 @@ async fn library_open_in_edit_mode() {
     let html = host.inner_html();
     assert_eq!(count(&host, ".flow-drawer--open"), 1, "{html}");
     assert_eq!(count(&host, ".flow-library"), 1, "{html}");
-    assert_eq!(count(&host, ".flow-library__item"), 24, "{html}");
+    assert_eq!(count(&host, ".flow-library__item"), 25, "{html}");
     assert_eq!(count(&host, ".flow-picker-wrap"), 0, "{html}");
 }
 
