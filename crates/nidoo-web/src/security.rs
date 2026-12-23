@@ -99,6 +99,7 @@ impl ActionRow {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             confirm: self.ask,
         };
@@ -116,6 +117,7 @@ impl ActionRow {
                     brightness: None,
                     color: None,
                     effect: None,
+                    color_temp: None,
                 },
                 confirm: self.ask,
             },

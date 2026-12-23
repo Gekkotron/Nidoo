@@ -240,6 +240,7 @@ pub fn light_toggle(s: &GroupSummary) -> Command {
             brightness: None,
             color: None,
             effect: None,
+            color_temp: None,
         }
     }
 }

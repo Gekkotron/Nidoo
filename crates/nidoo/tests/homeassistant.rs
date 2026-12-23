@@ -324,6 +324,7 @@ async fn a_command_round_trips_through_home_assistant() {
                     brightness: Some(100),
                     color: None,
                     effect: None,
+                    color_temp: None,
                 },
             )
             .await

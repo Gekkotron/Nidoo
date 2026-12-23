@@ -46,6 +46,8 @@ fn default_value(entity: &Entity, param: &Param) -> Option<Value> {
             optional: false, ..
         } => Some(json!("x")),
         Param::Colour { .. } => Some(json!({"h": 0.0, "s": 100.0})),
+        // With a colour set, a temperature would be refused.
+        Param::Kelvin { .. } => None,
         _ => None,
     }
 }

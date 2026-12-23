@@ -1918,6 +1918,15 @@ pub fn at_brightness(lang: Lang, percent: f64) -> String {
     )
 }
 
+/// " at 2700 K" / " à 2700 K".
+pub fn at_kelvin(lang: Lang, kelvin: u32) -> String {
+    pick(
+        lang,
+        format!(" at {kelvin}{NBSP}K"),
+        format!(" à {kelvin}{NBSP}K"),
+    )
+}
+
 /// " in magenta" / " en magenta".
 pub fn in_colour(lang: Lang, colour: FlowText) -> String {
     let w = flow_text(lang, colour);

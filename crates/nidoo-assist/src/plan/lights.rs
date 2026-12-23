@@ -188,6 +188,7 @@ pub(super) fn lights(
             brightness: brightness.map(|p| ((u16::from(p) * 255 + 50) / 100) as u8),
             color: colour.map(Colour::hs),
             effect: None,
+            color_temp: None,
         }
     } else {
         Command::TurnOff
