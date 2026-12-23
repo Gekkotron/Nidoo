@@ -1,6 +1,7 @@
 //! The Settings → System page: how long the hub has been up, the machine's load and storage,
 //! house counters and the state of the services it depends on.
 
+use crate::components::state::{EmptyState, ErrorLine, Loading};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -519,7 +520,7 @@ fn Detail(show: Show, data: RwSignal<Option<SystemView>>) -> impl IntoView {
                 data.get()
                     .map(|v| {
                         if v.restarts.is_empty() {
-                            view! { <p class="system__hint">{move || t(SystemText::NoRestarts)}</p> }
+                            view! { <EmptyState title=move || t(SystemText::NoRestarts) /> }
                                 .into_any()
                         } else {
                             view! {
@@ -632,9 +633,7 @@ pub fn SystemSettingsPage() -> impl IntoView {
                     .get()
                     .map(|e| {
                         view! {
-                            <p class="home-settings__error">
-                                {format!("{}: {e}", t(SystemText::CouldNotLoad))}
-                            </p>
+                            <ErrorLine message=format!("{}: {e}", t(SystemText::CouldNotLoad)) />
                         }
                     })
             }}
@@ -653,7 +652,7 @@ pub fn SystemSettingsPage() -> impl IntoView {
                             }
                             None if failed.with(Option::is_none) => {
                                 view! {
-                                    <p class="system__loading">{move || t(SystemText::Loading)}</p>
+                                    <Loading label=move || t(SystemText::Loading) />
                                 }
                                     .into_any()
                             }
@@ -670,7 +669,7 @@ pub fn SystemSettingsPage() -> impl IntoView {
                             {move || {
                                 save_error
                                     .get()
-                                    .map(|e| view! { <p class="home-settings__error">{e}</p> })
+                                    .map(|e| view! { <ErrorLine message=e /> })
                             }}
                         </div>
                         <A href=format!("{HREF}?show=logs") attr:class="system__logs-link">

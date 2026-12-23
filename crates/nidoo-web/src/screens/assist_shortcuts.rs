@@ -1,6 +1,7 @@
 //! Settings → Assistant → Shortcuts (`/settings/assistant-shortcuts`): the phrases the assistant
 //! learned, one tab per language, with add and delete.
 
+use crate::components::state::{EmptyState, ErrorLine};
 use chrono::Datelike;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -154,10 +155,10 @@ pub fn AssistShortcutsPage() -> impl IntoView {
                     }}
                 </div>
                 {move || (loaded.get() == Some(false)).then(|| view! {
-                    <p class="assist-set__error" role="alert">{t(T::LoadFailed)}</p>
+                    <ErrorLine message=move || t(T::LoadFailed) />
                 })}
                 {move || (loaded.get() == Some(true) && rows.with(Vec::is_empty)).then(|| view! {
-                    <p class="assist-set__muted assist-shortcuts__empty">{t(T::Empty)}</p>
+                    <EmptyState title=move || t(T::Empty) />
                 })}
                 <ul class="assist-set__list assist-shortcuts__list">
                     <For

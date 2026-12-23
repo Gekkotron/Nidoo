@@ -1,3 +1,4 @@
+use crate::components::state::ErrorLine;
 use crate::energy_view::{EnergyView, energy_view, set_energy_view};
 use crate::house::House;
 use crate::i18n::settings::{SettingsText as T, settings_text};
@@ -100,8 +101,6 @@ pub(super) fn load_status() -> RwSignal<Option<Result<SetupStatus, String>>> {
 /// Why the stored values could not be read.
 pub(super) fn load_failed(lang: Lang, error: String) -> impl IntoView {
     view! {
-        <p class="settings__empty" role="alert">
-            {format!("{} {error}", setup_text(lang, SetupText::LoadFailed))}
-        </p>
+        <ErrorLine message=format!("{} {error}", setup_text(lang, SetupText::LoadFailed)) />
     }
 }

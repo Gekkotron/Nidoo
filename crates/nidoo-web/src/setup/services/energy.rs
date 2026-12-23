@@ -1,6 +1,7 @@
 //! The Energy card: which sensors measure the grid and the solar panels, and the off-peak
 //! hours. The same pieces make the Energy panel on the Home settings page.
 
+use crate::components::state::ErrorLine;
 use leptos::prelude::*;
 use nidoo_api::{EntityView, OverridePatch};
 use nidoo_core::energy::EnergyRole;
@@ -283,14 +284,12 @@ fn OffPeakCard() -> impl IntoView {
     move || match loaded.get() {
         None => ().into_any(),
         Some(Err(e)) => view! {
-            <p class="settings__empty" role="alert">
-                {format!("{} {e}", setup_text(lang(), SetupText::LoadFailed))}
-            </p>
+            <ErrorLine message=format!("{} {e}", setup_text(lang(), SetupText::LoadFailed)) />
         }
         .into_any(),
         Some(Ok(())) => view! {
             <OffPeakEditor draft=draft>
-                <p class="home-settings__error" role="alert">{move || problem.get()}</p>
+                <ErrorLine message=move || problem.get().unwrap_or_default() />
             </OffPeakEditor>
             <p class="settings__hint" role="status">
                 {move || saved.get().then(|| home_text(lang(), HomeText::Saved))}
