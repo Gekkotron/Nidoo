@@ -250,6 +250,7 @@ fn empty_query_has_generic_entries() {
             (Group::Then, "Ask"),
             (Group::Then, "Heating hold"),
             (Group::Then, "Room eco"),
+            (Group::Then, "Publish MQTT"),
             (Group::Wait, "Wait"),
             (Group::Wait, "Limit"),
             (Group::Flow, "Disable this flow"),
@@ -281,6 +282,7 @@ fn empty_query_has_generic_entries() {
             Some("Asks out loud and waits for the answer"),
             Some("Holds a temperature in rooms for a while"),
             Some("Puts rooms in eco for a while"),
+            Some("Sends a message on a raw MQTT topic"),
             Some("A fixed or random delay"),
             Some("Lets only so many runs through"),
             Some("Stops it from running again"),
@@ -304,7 +306,10 @@ fn empty_query_has_generic_entries() {
         NodeKind::Ask(p) if p.answers.len() == 2 && p.room.is_none()
             && p.answers[0].label == "Yes" && p.answers[1].label == "No"
     ));
-    assert!(matches!(&got[19].kind, NodeKind::Delay(p) if p.for_ == "5m"));
+    assert!(
+        matches!(&got[19].kind, NodeKind::MqttPublish(p) if p.topic.is_empty() && p.qos == 0 && !p.retain)
+    );
+    assert!(matches!(&got[20].kind, NodeKind::Delay(p) if p.for_ == "5m"));
     assert!(matches!(
         &got[11].kind,
         NodeKind::Switch(p) if p.otherwise && p.entity.is_none()

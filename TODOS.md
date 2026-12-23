@@ -104,7 +104,7 @@ What a Home Assistant user misses in the first week. Each is its own brainstorm.
 - [x] **P1** A Home Assistant bridge: read entities and send commands over HA's WebSocket API, so Z-Wave JS, Matter, Hue, Shelly, Sonos and cloud integrations show up. Lets HA users run Nidoo beside HA instead of migrating. Spec: `docs/superpowers/specs/2026-12-06-home-assistant-bridge-design.md`. Done on branch feat/home-assistant-websocket-bridge (2026-12-06).
 - [x] **P2** Flow triggers: a `for` duration on `trigger.state` ("no motion for 5 min") and numeric above/below crossings. Spec: `docs/superpowers/specs/2026-11-20-state-trigger-hold-crossing-design.md`. Done on branch feat/state-trigger-hold-crossing (2026-11-20).
 - [ ] **P2** Flow triggers: a webhook trigger, a raw MQTT topic trigger.
-- [ ] **P2** Flow actions: an HTTP request, an MQTT publish, reusable scripts (a flow called from flows, with parameters).
+- [ ] **P2** Flow actions: an HTTP request, reusable scripts (a flow called from flows, with parameters). The MQTT publish (`action.mqtt_publish`) is done 2026-12-23 (T-803).
 - [ ] **P2** Notification channels beyond Android/FCM: ntfy, Telegram, email (SMTP). Also an iOS answer (ntfy covers it).
 - [ ] **P2** Users and login, with long-lived tokens for MCP and scripts (the fix behind most of the security list).
 - [x] **P3** Flows as files: export and import a flow (or all) as JSON, so they live in git like HA's YAML. Done 2026-12-17 (T-043): `GET /api/v1/flow-files/export`, `POST /api/v1/flow-files/import`, Export and Import on the Flows page. A shared catalogue (HA blueprints) is still to do.

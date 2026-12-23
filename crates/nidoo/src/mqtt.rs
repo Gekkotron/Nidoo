@@ -285,7 +285,7 @@ async fn outbound(
                 Some(publish) => {
                     tracing::debug!(topic = %publish.topic, retain = publish.retain, "publishing");
                     if let Err(err) = client
-                        .publish(publish.topic, QoS::AtLeastOnce, publish.retain, publish.payload)
+                        .publish(publish.topic, qos(publish.qos), publish.retain, publish.payload)
                         .await
                     {
                         tracing::warn!(error = %err, "could not publish");
@@ -294,6 +294,14 @@ async fn outbound(
                 None => return,
             },
         }
+    }
+}
+
+/// The level a queued message asks for: 0 is at most once, anything else at least once.
+fn qos(level: u8) -> QoS {
+    match level {
+        0 => QoS::AtMostOnce,
+        _ => QoS::AtLeastOnce,
     }
 }
 
