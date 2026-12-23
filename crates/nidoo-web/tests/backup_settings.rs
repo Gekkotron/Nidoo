@@ -235,19 +235,15 @@ async fn test_connection_lists_steps() {
     one(&m.host, ".backup__test").click();
     wait_for(&m.host, ".backup__check", 4).await;
     let steps = texts(&m.host, ".backup__check");
-    assert!(
-        steps[0].contains('✓') && steps[0].contains("Connect to the server"),
-        "{steps:?}"
-    );
-    assert!(
-        steps[1].contains('✓') && steps[1].contains("Log in"),
-        "{steps:?}"
-    );
-    assert!(
-        steps[2].contains('✗') && steps[2].contains("folder not found"),
-        "{steps:?}"
-    );
-    assert!(steps[3].contains('✗'), "{steps:?}");
+    assert!(steps[0].contains("Connect to the server"), "{steps:?}");
+    assert!(steps[1].contains("Log in"), "{steps:?}");
+    assert!(steps[2].contains("folder not found"), "{steps:?}");
+    // Two passed and two failed, each with its mark.
+    for (class, want) in [("ok", 2), ("bad", 2)] {
+        let marks = format!(".backup__check--{class} .backup__mark svg");
+        let found = m.host.query_selector_all(&marks).unwrap().length();
+        assert_eq!(found, want, "{marks}");
+    }
     let sent = stub.wait_for("POST").await.expect("a POST");
     let body: Value = serde_json::from_str(&sent.body).unwrap();
     assert_eq!(body["host"], "nas.local");

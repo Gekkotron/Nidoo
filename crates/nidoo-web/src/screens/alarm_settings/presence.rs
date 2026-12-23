@@ -1,9 +1,11 @@
 use super::fields::{NumField, SwitchRow};
 use super::{Draft, label_of};
+use crate::components::glyph::Glyph;
 use crate::entity_picker::EntityAddButton;
 use crate::entity_picker::needs::{is_tracker, keep};
 use crate::house::House;
 use crate::i18n::{AlarmText, alarm_text, use_lang};
+use crate::icons;
 use leptos::prelude::*;
 
 #[component]
@@ -33,7 +35,8 @@ pub(super) fn PresenceSection(draft: Draft, house: House) -> impl IntoView {
                                         }
                                     >
                                         {text}
-                                        " ×"
+                                        " "
+                                        <Glyph svg=icons::X_MARK />
                                     </button>
                                 }
                             })

@@ -2,6 +2,8 @@
 //! "Back to now", and the year to compare with. It only edits a `PeriodState`; the screen
 //! writes it to the address.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
 
@@ -118,7 +120,7 @@ pub fn PeriodBar(
                     on_change.run(step(&state.get_untracked(), by, today.get_untracked()));
                 }}
             >
-                {glyph}
+                <Glyph svg=glyph />
             </button>
         }
     };
@@ -206,7 +208,7 @@ pub fn PeriodBar(
             <Show when=move || shown().is_some()>
                 <div class="period-bar__row">
                     <div class="period-bar__stepper">
-                        {stepper(-1, "‹", HistoryText::PreviousPeriod)}
+                        {stepper(-1, icons::CHEVRON_LEFT, HistoryText::PreviousPeriod)}
                         <button
                             type="button"
                             class="period-bar__name"
@@ -216,7 +218,7 @@ pub fn PeriodBar(
                         >
                             {name}
                         </button>
-                        {stepper(1, "›", HistoryText::NextPeriod)}
+                        {stepper(1, icons::CHEVRON_RIGHT, HistoryText::NextPeriod)}
                         {status}
                     </div>
                     {compare}

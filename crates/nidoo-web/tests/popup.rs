@@ -65,11 +65,10 @@ async fn the_popup_opens_and_the_cross_closes_it() {
     assert!(text.contains("Room settings"), "{text}");
     assert!(d.query_selector(".popup-test__child").unwrap().is_some());
 
-    d.query_selector(".popup__close")
-        .unwrap()
-        .unwrap()
-        .unchecked_into::<HtmlElement>()
-        .click();
+    let close = d.query_selector(".popup__close").unwrap().unwrap();
+    assert!(close.get_attribute("aria-label").is_some());
+    assert!(close.query_selector("svg").unwrap().is_some());
+    close.unchecked_into::<HtmlElement>().click();
     settle().await;
     assert!(!open.get_untracked());
     assert!(dialog(&host).is_none());

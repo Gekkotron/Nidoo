@@ -78,6 +78,19 @@ pub const CHEVRON_UP: &str = svg!(r#"<path d="m6 15 6-6 6 6"/>"#);
 pub const STOP: &str = svg!(r#"<rect x="7" y="7" width="10" height="10" rx="2"/>"#);
 pub const CHEVRON_DOWN: &str = svg!(r#"<path d="m6 9 6 6 6-6"/>"#);
 
+/// Previous and next: the steppers and camera arrows.
+pub const CHEVRON_LEFT: &str = svg!(r#"<path d="m15 6-6 6 6 6"/>"#);
+pub const CHEVRON_RIGHT: &str = svg!(r#"<path d="m9 6 6 6-6 6"/>"#);
+/// The "more" button: three dots in a row.
+pub const MORE: &str = svg!(
+    r#"<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>"#
+);
+/// Something needs attention or cannot be shown.
+pub const WARNING: &str =
+    svg!(r#"<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><path d="M12 17.4h.01"/>"#);
+/// The sidebar drawer's button.
+pub const MENU: &str = svg!(r#"<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>"#);
+
 /// Vacuum action glyphs: pause, locate and spot clean (start is `PLAY`, stop `STOP`, dock `HOUSE`).
 pub const PAUSE: &str = svg!(
     r#"<rect x="6.5" y="5" width="3.5" height="14" rx="1"/><rect x="14" y="5" width="3.5" height="14" rx="1"/>"#
@@ -196,6 +209,9 @@ pub const SUN_MOON: &str = svg!(
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/>"#
 );
 pub const ARROW_UP: &str = svg!(r#"<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>"#);
+pub const ARROW_DOWN: &str = svg!(r#"<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>"#);
+/// The "Back" link.
+pub const ARROW_LEFT: &str = svg!(r#"<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>"#);
 pub const PLUS: &str = svg!(r#"<path d="M12 5v14"/><path d="M5 12h14"/>"#);
 pub const MAGNIFIER: &str = svg!(r#"<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>"#);
 pub const TRASH: &str = svg!(

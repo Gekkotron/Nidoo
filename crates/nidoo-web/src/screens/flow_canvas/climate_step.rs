@@ -6,6 +6,7 @@ use nidoo_core::flow::{ClimateSetpoint, Node, NodeKind};
 
 use super::wake_up::toggled;
 use crate::api::climate::get_climate;
+use crate::i18n::climate::{ClimateText, use_climate_text};
 use crate::i18n::flows::{FlowText, use_flow_text};
 use crate::i18n::format::parse_decimal;
 
@@ -98,6 +99,7 @@ fn typed_minutes(text: &str) -> Option<u32> {
 /// The editor of a `climate.hold` or `climate.eco` node.
 pub fn climate_step_sheet(node: RwSignal<Node>) -> impl IntoView {
     let t = use_flow_text();
+    let tc = use_climate_text();
     let is_hold = node.with_untracked(|n| matches!(n.kind, NodeKind::ClimateHold(_)));
     let write = move |change: &dyn Fn(&mut NodeKind)| node.update(|n| change(&mut n.kind));
 
@@ -232,7 +234,7 @@ pub fn climate_step_sheet(node: RwSignal<Node>) -> impl IntoView {
                         <button
                             type="button"
                             class="chip"
-                            aria-label="-"
+                            aria-label=move || tc(ClimateText::LowerTarget)
                             on:click={move |_| {
                                 set_setpoint(ClimateSetpoint::Temp(stepped(degrees(), -SETPOINT_STEP)))
                             }}
@@ -251,7 +253,7 @@ pub fn climate_step_sheet(node: RwSignal<Node>) -> impl IntoView {
                         <button
                             type="button"
                             class="chip"
-                            aria-label="+"
+                            aria-label=move || tc(ClimateText::RaiseTarget)
                             on:click={move |_| {
                                 set_setpoint(ClimateSetpoint::Temp(stepped(degrees(), SETPOINT_STEP)))
                             }}

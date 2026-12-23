@@ -1,5 +1,7 @@
 //! The Done step: a summary of what the wizard set up, and the button that finishes it.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::use_navigate;
@@ -38,7 +40,13 @@ fn SummaryRow(
     view! {
         <li class="done__row" id=format!("done-{id}") class:done__row--off=move || !ok.get()>
             <span class="done__mark" aria-hidden="true">
-                {move || if ok.get() { "✓" } else { "–" }}
+                {move || {
+                    if ok.get() {
+                        view! { <Glyph svg=icons::CHECK /> }.into_any()
+                    } else {
+                        "–".into_any()
+                    }
+                }}
             </span>
             <span class="done__label">{move || label.get()}</span>
             <span class="done__value">{move || value.get()}</span>

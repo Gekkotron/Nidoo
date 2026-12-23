@@ -2,6 +2,8 @@
 //! average heating power when the device reports it, else the mode) and the cold-water inlet
 //! temperature. The target stepper and mode select appear only when the heater supports them.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use nidoo_api::EntityView;
 use nidoo_core::model::{Command, EntityState, StateValue, WaterHeaterState};
@@ -158,7 +160,8 @@ pub fn WaterHeaterCard(entity: EntityView) -> impl IntoView {
             let text = degrees(lang(), Some(degrees_in), unit.as_deref());
             view! {
                 <span class="heater__inlet">
-                    <span aria-hidden="true">"↓ "</span>
+                    <Glyph svg=icons::ARROW_DOWN />
+                    " "
                     {ct(ClimateText::Inlet)} " " {text}
                 </span>
             }
@@ -181,7 +184,7 @@ pub fn WaterHeaterCard(entity: EntityView) -> impl IntoView {
                 aria-label=move || t(Key::More)
                 on:click=move |_| open.run(())
             >
-                "⋯"
+                <Glyph svg=icons::MORE />
             </button>
         }
         .into_any()

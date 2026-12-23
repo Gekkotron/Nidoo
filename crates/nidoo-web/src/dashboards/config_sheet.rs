@@ -1,5 +1,7 @@
 //! Side sheets for edit mode: per-widget config and per-dashboard settings.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_navigate;
@@ -254,7 +256,7 @@ fn CameraListField(
                             aria-label=move || dash_text(lang(), DashText::MoveUp)
                             on:click=move |_| edit(&|c| *c = shifted_order(c.clone(), &up, -1))
                         >
-                            "▲"
+                            <Glyph svg=icons::CHEVRON_UP />
                         </button>
                         <button
                             type="button"
@@ -262,7 +264,7 @@ fn CameraListField(
                             aria-label=move || dash_text(lang(), DashText::MoveDown)
                             on:click=move |_| edit(&|c| *c = shifted_order(c.clone(), &down, 1))
                         >
-                            "▼"
+                            <Glyph svg=icons::CHEVRON_DOWN />
                         </button>
                         <button
                             type="button"
@@ -273,7 +275,7 @@ fn CameraListField(
                                 remove_camera(c, &gone);
                             })
                         >
-                            "✕"
+                            <Glyph svg=icons::X_MARK />
                         </button>
                     </li>
                 }

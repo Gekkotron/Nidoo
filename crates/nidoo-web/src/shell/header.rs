@@ -1,5 +1,7 @@
 //! The content header: the breadcrumb of the page, then the search, theme and language buttons.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
 
@@ -83,7 +85,7 @@ pub fn ContentHeader(drawer_open: RwSignal<bool>) -> impl IntoView {
                 aria-label=move || if drawer_open.get() { t(Key::CloseMenu) } else { t(Key::OpenMenu) }
                 on:click=move |_| drawer_open.update(|open| *open = !*open)
             >
-                <span class="content-header__menu-bars" aria-hidden="true">"☰"</span>
+                <span class="content-header__menu-bars"><Glyph svg=icons::MENU /></span>
             </button>
             <nav class="breadcrumb" aria-label=move || t(Key::Breadcrumb)>
                 <ol class="breadcrumb__list">

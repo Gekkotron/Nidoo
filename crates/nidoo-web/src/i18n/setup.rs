@@ -150,7 +150,7 @@ pub enum SetupText {
     /// The weather form's problem message.
     MinutesInvalid,
     ClimateBeta,
-    /// The Alarm card's note: the rest is set up later in Settings › Alarm.
+    /// The Alarm card's note: the rest is set up later in Settings → Alarm.
     AlarmLater,
     /// The Energy card's role pickers.
     RoleGrid,
@@ -405,8 +405,8 @@ pub fn setup_text(lang: Lang, k: SetupText) -> &'static str {
             "Bêta : il pilote votre chauffage. Vérifiez vos programmes avant de l'activer.",
         ),
         SetupText::AlarmLater => (
-            "Choose its sensors, sirens and delays later in Settings › Alarm.",
-            "Choisissez ses capteurs, sirènes et délais plus tard dans Réglages › Alarme.",
+            "Choose its sensors, sirens and delays later in Settings → Alarm.",
+            "Choisissez ses capteurs, sirènes et délais plus tard dans Réglages → Alarme.",
         ),
         SetupText::RoleGrid => ("Grid, bought", "Réseau, acheté"),
         SetupText::RoleGridExport => ("Grid, sold", "Réseau, vendu"),

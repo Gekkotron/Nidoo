@@ -3,6 +3,8 @@
 //! out of a choice) and delete (🗑, asked first; a label a flow's label action names lists those
 //! flows). Every change is one catalog edit on the hub; the dialog follows the reply.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_api::LabelEdit;
@@ -94,7 +96,7 @@ fn icon_button(
             title=label
             on:click=move |_| on_click()
         >
-            {glyph}
+            <Glyph svg=glyph />
         </button>
     }
 }
@@ -330,8 +332,8 @@ fn label_line(
             <span class=dot aria-hidden="true"></span>
             <span class="label-manager__name">{label.name.clone()}</span>
             <span class="label-manager__count">{label_flow_count(lang, count)}</span>
-            {icon_button("label-manager__edit", move || flow_text(lang, FlowText::EditLabel), "✎", edit)}
-            {icon_button("label-manager__delete", move || text(lang, Key::Delete), "🗑", delete)}
+            {icon_button("label-manager__edit", move || flow_text(lang, FlowText::EditLabel), icons::PENCIL, edit)}
+            {icon_button("label-manager__delete", move || text(lang, Key::Delete), icons::TRASH, delete)}
         </div>
         {asking}
     }
@@ -427,8 +429,8 @@ fn choice_group(
             <div class="label-manager__line label-manager__line--choice">
                 <span class="label-manager__choice-name">{choice.name.clone()}</span>
                 <span class="label-manager__hint">{hint}</span>
-                {icon_button("label-manager__edit", move || flow_text(lang, FlowText::EditLabel), "✎", rename)}
-                {icon_button("label-manager__delete-choice", move || text(lang, Key::Delete), "🗑", delete)}
+                {icon_button("label-manager__edit", move || flow_text(lang, FlowText::EditLabel), icons::PENCIL, rename)}
+                {icon_button("label-manager__delete-choice", move || text(lang, Key::Delete), icons::TRASH, delete)}
             </div>
             {asking}
         }

@@ -1,5 +1,7 @@
 //! The detail of one alert: media, text, actions, a link to the device and the source line.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
@@ -86,7 +88,7 @@ fn MediaBlock(image_url: Option<String>, video_url: Option<String>) -> impl Into
                                         title=move || security_text(lang(), SecurityText::Play)
                                         on:click=move |_| media.set(Media::Playing)
                                     >
-                                        "▶"
+                                        <Glyph svg=icons::PLAY />
                                     </button>
                                 }
                             })}

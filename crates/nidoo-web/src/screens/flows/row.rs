@@ -1,5 +1,6 @@
 //! One flow as a list row: icon, name, trigger, last run, switch and a slot for the ⋯ menu.
 
+use crate::icons;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use nidoo_api::{FlowView, RunStatus};
@@ -49,7 +50,8 @@ pub(super) fn icon_view(row: &ListRow) -> impl IntoView + use<> {
         Some(kind) => {
             view! { <span class="flow-icon" inner_html=trigger_icon(*kind)></span> }.into_any()
         }
-        None => view! { <span class="flow-icon flow-icon--warn">"⚠"</span> }.into_any(),
+        None => view! { <span class="flow-icon flow-icon--warn" inner_html=icons::WARNING></span> }
+            .into_any(),
     }
 }
 

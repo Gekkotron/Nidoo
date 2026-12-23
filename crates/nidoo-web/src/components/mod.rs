@@ -11,6 +11,7 @@ pub mod csv_button;
 pub mod curve;
 pub mod dial;
 pub mod flow_switch;
+pub mod glyph;
 pub mod history_chart;
 pub mod hs_wheel;
 pub mod new_room;

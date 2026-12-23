@@ -1,6 +1,8 @@
 //! The top bar of the Flows page: search, sort, grouping and view toggle, then the status chips
 //! and the trigger menu.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 
 use crate::flow_list::{
@@ -77,6 +79,8 @@ pub fn FlowsBar(
                     aria-pressed=move || prefs.with(|p| p.status == status).to_string()
                     on:click=move |_| prefs.update(|p| p.status = status)
                 >
+                    {(status == StatusFilter::Attention)
+                        .then(|| view! { <Glyph svg=icons::WARNING /> })}
                     {move || t(label)}
                     <span class="chip-badge">{move || counts.with(count)}</span>
                 </button>
@@ -172,7 +176,7 @@ fn TriggerMenu(prefs: RwSignal<FlowListPrefs>) -> impl IntoView {
                         }
                     >
                         <span class="room-menu__check" aria-hidden="true">
-                            {move || on().then_some("✓")}
+                            {move || on().then(|| view! { <Glyph svg=icons::CHECK /> })}
                         </span>
                         {move || t(word)}
                     </button>

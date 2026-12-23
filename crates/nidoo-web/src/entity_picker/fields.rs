@@ -1,6 +1,8 @@
 //! The fields that open the picker: one entity (or a pinned choice), a list of entities, and
 //! the "+ Add…" button the list is built on.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 
 use super::model::{Row, row_of};
@@ -174,7 +176,7 @@ fn PickChip(id: String, on_remove: Callback<String>) -> impl IntoView {
                     }
                         .into_any()
                 }
-            }} <span aria-hidden="true">"✕"</span>
+            }} <Glyph svg=icons::X_MARK />
         </button>
     }
 }

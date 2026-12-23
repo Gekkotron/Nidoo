@@ -8,6 +8,8 @@ mod label_manager;
 mod room_menu;
 mod row;
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
@@ -205,7 +207,7 @@ fn manage_button(head: SectionHead, key: String, manage: RwSignal<Option<String>
                 title=move || flow_text(lang(), FlowText::ManageLabels)
                 on:click=move |_| manage.set(Some(key.clone()))
             >
-                "⚙"
+                <Glyph svg=icons::GEAR />
             </button>
         }
         .into_any(),
@@ -292,7 +294,7 @@ fn section_view(
                                         class="flow-section__warn"
                                         title=move || flow_text(lang(), FlowText::RoomNeedsAttention)
                                     >
-                                        "⚠"
+                                        <Glyph svg=icons::WARNING />
                                     </span>
                                 }
                             })
