@@ -11,7 +11,7 @@ use nidoo::homeassistant::{Timing, spawn_with};
 use nidoo::hub::Hub;
 use nidoo_api::ConnectionStatus;
 use nidoo_core::command::Publish;
-use nidoo_core::model::{Availability, Command, StateValue};
+use nidoo_core::model::{Availability, Command, Kind, StateValue, VacuumState};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -178,7 +178,11 @@ pub(crate) fn world() -> World {
             {"entity_id": "sensor.t", "state": "21.5", "attributes": {
                 "friendly_name": "Hall temperature", "unit_of_measurement": "°C",
                 "device_class": "temperature"}},
-            {"entity_id": "vacuum.robot", "state": "docked", "attributes": {}}
+            {"entity_id": "vacuum.robot", "state": "docked", "attributes": {
+                "friendly_name": "Robot", "supported_features": 8192 | 4 | 16 | 32,
+                "battery_level": 88, "fan_speed": "quiet",
+                "fan_speed_list": ["quiet", "turbo"]}},
+            {"entity_id": "water_heater.tank", "state": "eco", "attributes": {}}
         ]),
     }
 }
@@ -294,9 +298,26 @@ async fn publishes_entities_that_the_hub_reads() {
     assert_eq!(sensor.area, "Hall");
     assert_eq!(sensor.state.value, StateValue::Number(21.5));
     assert_eq!(sensor.state.availability, Availability::Online);
+    let vacuum = hub
+        .entity_view("ha_vacuum_robot")
+        .expect("the vacuum is an entity");
+    assert_eq!(vacuum.kind, Kind::Vacuum);
+    assert_eq!(
+        vacuum.capabilities.vacuum_actions,
+        ["start", "pause", "return_to_base"]
+    );
+    assert_eq!(vacuum.capabilities.fan_speeds, ["quiet", "turbo"]);
+    assert_eq!(
+        vacuum.state.value,
+        StateValue::Vacuum(VacuumState {
+            state: Some("docked".to_owned()),
+            battery: Some(88),
+            fan_speed: Some("quiet".to_owned()),
+        })
+    );
     // HA's MQTT entities and other domains stay out.
     assert!(hub.entity_view("ha_switch_z2m").is_none());
-    assert!(hub.entity_view("ha_vacuum_robot").is_none());
+    assert!(hub.entity_view("ha_water_heater_tank").is_none());
     // The token is in no publish.
     assert!(
         seen_
@@ -339,6 +360,39 @@ async fn a_command_round_trips_through_home_assistant() {
     ha.event(
         "state_changed",
         json!({"entity_id": "light.k", "new_state": light("on", Some(100))}),
+    );
+    let response = command.await.unwrap().expect("the command is accepted");
+    assert!(response.accepted, "{response:?}");
+    task.abort();
+}
+
+#[tokio::test]
+async fn a_vacuum_command_round_trips_through_home_assistant() {
+    let mut ha = FakeHa::start(world()).await;
+    let (hub, seen_) = hub_with(&config(&ha.url, TOKEN));
+    let task = spawn_with(&hub, timing());
+    seen(&seen_, BRIDGE, "online").await;
+
+    let command = {
+        let hub = Arc::clone(&hub);
+        tokio::spawn(async move {
+            hub.send_command(
+                "ha_vacuum_robot",
+                Command::VacuumAction {
+                    action: "start".to_owned(),
+                },
+            )
+            .await
+        })
+    };
+    let call = ha.frame("call_service").await;
+    assert_eq!(call["domain"], "vacuum");
+    assert_eq!(call["service"], "start");
+    assert_eq!(call["target"], json!({"entity_id": "vacuum.robot"}));
+    ha.event(
+        "state_changed",
+        json!({"entity_id": "vacuum.robot",
+               "new_state": {"entity_id": "vacuum.robot", "state": "cleaning", "attributes": {}}}),
     );
     let response = command.await.unwrap().expect("the command is accepted");
     assert!(response.accepted, "{response:?}");

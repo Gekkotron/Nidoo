@@ -3,8 +3,8 @@
 use crate::protocol::domain_of;
 use crate::registry::EntityRow;
 
-/// The domains of v1.
-pub const DOMAINS: [&str; 12] = [
+/// The bridged domains.
+pub const DOMAINS: [&str; 13] = [
     "light",
     "switch",
     "input_boolean",
@@ -17,6 +17,7 @@ pub const DOMAINS: [&str; 12] = [
     "media_player",
     "scene",
     "button",
+    "vacuum",
 ];
 
 /// The include and exclude patterns of the settings: globs on the `entity_id`.
@@ -29,7 +30,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Whether `entity_id` is bridged: a v1 domain; not disabled, hidden or from HA's MQTT
+    /// Whether `entity_id` is bridged: a bridged domain; not disabled, hidden or from HA's MQTT
     /// integration (it would come back from the broker as a duplicate); and the patterns
     /// allow it. An entity with no registry row (a YAML one) is neither disabled nor hidden.
     pub fn bridged(&self, entity_id: &str, row: Option<&EntityRow>) -> bool {
