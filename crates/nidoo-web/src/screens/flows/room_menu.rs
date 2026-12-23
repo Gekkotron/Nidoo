@@ -1,6 +1,8 @@
 //! The ⋯ menu of a flow row or card: open the flow, move it to a room, tag it with labels, or
 //! delete it.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -126,7 +128,7 @@ pub fn RoomMenu(
                 on:click=move |_| move_to(target.clone())
             >
                 <span class="room-menu__check" aria-hidden="true">
-                    {checked.then_some("✓")}
+                    {checked.then(|| view! { <Glyph svg=icons::CHECK /> })}
                 </span>
                 {move || label.get()}
             </button>
@@ -188,7 +190,7 @@ pub fn RoomMenu(
                             on:click=move |_| toggle(id.clone())
                         >
                             <span class="room-menu__check" aria-hidden="true">
-                                {checked.then_some("✓")}
+                                {checked.then(|| view! { <Glyph svg=icons::CHECK /> })}
                             </span>
                             {label.name.clone()}
                             {choice.map(|c| view! { <span class="room-menu__choice">{c}</span> })}
@@ -318,7 +320,7 @@ pub fn RoomMenu(
                     open_menu.update(|o| *o = (o.as_deref() != Some(id.as_str())).then_some(id));
                 }
             >
-                "⋯"
+                <Glyph svg=icons::MORE />
             </button>
             <Show when=move || open.get()>
                 <div class="room-menu__pop" role="menu">

@@ -3,6 +3,8 @@
 //! `latest.jpg` frame about once per second through the hub, one request at a time; with it
 //! off the picture is the camera's latest alert snapshot. A tap opens the full-screen viewer.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -188,7 +190,7 @@ fn carousel(
                     step(false);
                 }
             >
-                "‹"
+                <Glyph svg=icons::CHEVRON_LEFT />
             </button>
             <button
                 type="button"
@@ -199,7 +201,7 @@ fn carousel(
                     step(true);
                 }
             >
-                "›"
+                <Glyph svg=icons::CHEVRON_RIGHT />
             </button>
             <div class="camera-widget__dots" aria-hidden="true">{dots}</div>
         </div>

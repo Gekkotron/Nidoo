@@ -1,6 +1,8 @@
 //! The "Sensor supervisor" card on Settings → System: the switches, the sensitivity, the
 //! ignored sensors and the open problems, each with a Mute button.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_api::{ProblemView, SupervisorSensitivity, SupervisorSettings, SupervisorView};
@@ -264,7 +266,7 @@ pub fn SupervisorCard() -> impl IntoView {
                                         disabled=move || saving.get()
                                         on:click=move |_| save.run(without_ignored(&settings(), &id))
                                     >
-                                        "✕"
+                                        <Glyph svg=icons::X_MARK />
                                     </button>
                                 </span>
                             }

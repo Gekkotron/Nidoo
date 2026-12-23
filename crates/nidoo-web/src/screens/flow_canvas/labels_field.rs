@@ -2,6 +2,8 @@
 //! existing labels and creates a new one from a typed name on Enter. Edits go to the draft (one
 //! undo step each); read mode shows the chips alone.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nidoo_api::LabelEdit;
@@ -48,7 +50,7 @@ fn chips(
                         title=word
                         on:click=move |_| remove.run(id.clone())
                     >
-                        "✕"
+                        <Glyph svg=icons::X_MARK />
                     </button>
                 }
             });

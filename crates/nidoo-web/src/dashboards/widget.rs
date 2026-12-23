@@ -1,3 +1,5 @@
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use nidoo_api::EntityView;
 use nidoo_core::dashboard::{DashboardHistoryRange, Widget, WidgetConfig, WidgetKind};
@@ -196,7 +198,7 @@ fn entity_widget(
 pub fn Unavailable(#[prop(into)] label: Signal<String>) -> impl IntoView {
     view! {
         <div class="widget-unavailable">
-            <span class="widget-unavailable-icon">"⚠"</span>
+            <span class="widget-unavailable-icon"><Glyph svg=icons::WARNING /></span>
             <span class="widget-unavailable-label">{move || label.get()}</span>
         </div>
     }

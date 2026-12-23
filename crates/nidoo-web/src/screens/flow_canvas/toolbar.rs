@@ -2,6 +2,8 @@
 //! (a text field and a single/restart select while editing), its room and its labels;
 //! top-right the enable switch, Run, Edit and Runs (Tidy, Undo, Cancel and Save while editing).
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::NavigateOptions;
@@ -335,7 +337,7 @@ pub fn Toolbar(
     view! {
         <div class="flow-toolbar flow-toolbar--title">
             <A href=move || back.get() attr:class="flow-toolbar__back" attr:aria-label=move || t(FlowText::Back)>
-                "←"
+                <Glyph svg=icons::ARROW_LEFT />
             </A>
             <Show
                 when=move || editing.get()

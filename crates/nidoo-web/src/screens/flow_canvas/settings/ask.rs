@@ -1,9 +1,11 @@
 use super::super::template_field::TemplateField;
 use super::notify::room_field;
 use super::{Form, result_names, word};
+use crate::components::glyph::Glyph;
 use crate::flow_edit::{add_answer, delete_answer, move_answer};
 use crate::i18n::flows::{FlowText, use_flow_text};
 use crate::i18n::format::parse_decimal;
+use crate::icons;
 use leptos::prelude::*;
 use nidoo_core::flow::{ASK_MAX_ANSWERS, AskAnswer, NodeKind, is_valid_name};
 
@@ -135,7 +137,7 @@ pub(super) fn answer_row(
                     disabled=index == 0
                     on:click=up
                 >
-                    "↑"
+                    <Glyph svg=icons::ARROW_UP />
                 </button>
                 <button
                     type="button"
@@ -144,7 +146,7 @@ pub(super) fn answer_row(
                     disabled={index + 1 >= count}
                     on:click=down
                 >
-                    "↓"
+                    <Glyph svg=icons::ARROW_DOWN />
                 </button>
                 <button
                     type="button"
@@ -154,7 +156,7 @@ pub(super) fn answer_row(
                     disabled={count <= 1}
                     on:click=delete
                 >
-                    "✕"
+                    <Glyph svg=icons::X_MARK />
                 </button>
             </span>
         </fieldset>

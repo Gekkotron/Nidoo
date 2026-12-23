@@ -4,6 +4,8 @@
 //! `cancel` on Android) close it. Closing empties the picture's `src` first, which ends the
 //! stream's connection; so does a hidden tab, until it is shown again.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -120,7 +122,7 @@ pub fn CameraViewer(cameras: Vec<String>, start: usize, on_close: Callback<()>) 
                 aria-label=move || widget_text(lang(), WidgetText::PrevCamera)
                 on:click=move |_| step(false)
             >
-                "‹"
+                <Glyph svg=icons::CHEVRON_LEFT />
             </button>
             <button
                 type="button"
@@ -128,7 +130,7 @@ pub fn CameraViewer(cameras: Vec<String>, start: usize, on_close: Callback<()>) 
                 aria-label=move || widget_text(lang(), WidgetText::NextCamera)
                 on:click=move |_| step(true)
             >
-                "›"
+                <Glyph svg=icons::CHEVRON_RIGHT />
             </button>
         }
     });
@@ -166,7 +168,7 @@ pub fn CameraViewer(cameras: Vec<String>, start: usize, on_close: Callback<()>) 
                         close.try_run(());
                     }
                 >
-                    "✕"
+                    <Glyph svg=icons::X_MARK />
                 </button>
             </div>
             <img class="camera-viewer__img" alt="" node_ref=picture src=src />

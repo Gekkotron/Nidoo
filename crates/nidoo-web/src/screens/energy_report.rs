@@ -3,6 +3,8 @@
 
 mod chart;
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use chrono::{Datelike, NaiveDate};
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
@@ -312,7 +314,7 @@ pub fn EnergyReportScreen() -> impl IntoView {
                         aria-label=move || word(lang(), EnergyText::PrevYear)
                         on:click=move |_| year.update(|y| *y -= 1)
                     >
-                        "‹"
+                        <Glyph svg=icons::CHEVRON_LEFT />
                     </button>
                     <span class="energy-report__year">{move || year.get().to_string()}</span>
                     <button
@@ -322,7 +324,7 @@ pub fn EnergyReportScreen() -> impl IntoView {
                         disabled={move || year.get() >= current_year}
                         on:click={move |_| year.update(|y| *y += 1)}
                     >
-                        "›"
+                        <Glyph svg=icons::CHEVRON_RIGHT />
                     </button>
                 </div>
                 <button type="button" class="btn btn--compact energy-report__print" on:click=move |_| print()>

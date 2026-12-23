@@ -2,6 +2,8 @@
 //! nothing while closed and builds its content each time it opens. The ✕, Escape (the dialog's
 //! `cancel`), a click on the backdrop and Back (a history pop, or `cancel` on Android) close it.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -97,7 +99,7 @@ fn PopupDialog(
                     aria-label=move || dash_text(lang(), DashText::Close)
                     on:click=move |_| close.run(())
                 >
-                    "✕"
+                    <Glyph svg=icons::X_MARK />
                 </button>
             </div>
             <div class="popup__body">{children()}</div>

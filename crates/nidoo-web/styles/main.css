@@ -182,6 +182,21 @@ body {
   color: inherit;
 }
 
+/* An icon set in the text (`Glyph`): a line icon fills only the middle of its box, so it is
+   drawn a little larger than the letters around it. */
+.glyph {
+  display: inline-flex;
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.28em;
+}
+
+.glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
 .card__icon svg {
   width: 100%;
   height: 100%;

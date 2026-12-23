@@ -1,6 +1,8 @@
 //! The picker's screens: [`PickerBody`] (search, chips, rooms, the list) and [`EntityPicker`],
 //! the modal `<dialog>` that holds it.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use leptos::prelude::*;
@@ -682,8 +684,8 @@ pub fn EntityPicker(
                         aria-label=move || t(PickerText::Close)
                         on:click=close
                     >
-                        <span class="picker__close-x">"✕"</span>
-                        <span class="picker__close-back">"←"</span>
+                        <span class="picker__close-x"><Glyph svg=icons::X_MARK /></span>
+                        <span class="picker__close-back"><Glyph svg=icons::ARROW_LEFT /></span>
                     </button>
                 </header>
                 {move || {

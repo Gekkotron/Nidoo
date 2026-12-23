@@ -1,6 +1,8 @@
 //! The Settings → System page: how long the hub has been up, the machine's load and storage,
 //! house counters and the state of the services it depends on.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -541,7 +543,7 @@ fn Detail(show: Show, data: RwSignal<Option<SystemView>>) -> impl IntoView {
     view! {
         <div class="system__detail">
             <A href=HREF attr:class="system__back">
-                "←"
+                <Glyph svg=icons::ARROW_LEFT />
                 <span>{move || t(SystemText::Back)}</span>
             </A>
             <h2 class="system__heading">

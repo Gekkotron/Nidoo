@@ -1,6 +1,8 @@
 //! Settings: a short list of sub-pages (the home header settings, appearance, the Zigbee2MQTT bridge, the broker, how to
 //! connect an AI assistant over MCP, about), each opened at `/settings/<slug>`.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
@@ -233,7 +235,7 @@ pub fn SettingsScreen() -> impl IntoView {
                     </span>
                     <span class="settings__item-status">{move || status(page)}</span>
                     <span class="settings__item-chevron" aria-hidden="true">
-                        "›"
+                        <Glyph svg=icons::CHEVRON_RIGHT />
                     </span>
                 </A>
             </li>

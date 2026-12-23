@@ -1,5 +1,7 @@
 //! Navigation state that outlives a screen: the stack every Back link reads.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_location;
@@ -170,7 +172,7 @@ pub fn BackLink() -> impl IntoView {
     let lang = use_lang();
     view! {
         <A href=move || back.get() attr:class="sheet__back">
-            "←"
+            <Glyph svg=icons::ARROW_LEFT />
             <span class="sheet__back-label">{move || error_text(lang(), ErrorText::Back)}</span>
         </A>
     }

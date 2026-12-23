@@ -3,6 +3,8 @@
 //! edit starts from the stored `Ambiance` and replaces only the fields the form owns, so fields
 //! this page does not know survive.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::collections::{BTreeMap, BTreeSet};
 
 use leptos::prelude::*;
@@ -387,7 +389,7 @@ pub fn AmbianceEditorScreen() -> impl IntoView {
                         title=move || t(Key::Delete)
                         on:click=move |_| remove(key)
                     >
-                        "✕"
+                        <Glyph svg=icons::X_MARK />
                     </button>
                     <button
                         type="button"

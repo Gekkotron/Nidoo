@@ -6,6 +6,8 @@
 //! room's panel stays mounted and only the selected one shows, so switching rooms keeps an edit
 //! in progress too.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use chrono_tz::Tz;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -98,7 +100,7 @@ pub fn ClimateScreen() -> impl IntoView {
                     disabled=move || !loaded()
                     on:click=move |_| settings_open.set(true)
                 >
-                    "⚙"
+                    <Glyph svg=icons::GEAR />
                 </button>
             </header>
             {move || failed.get().map(|e| view! { <p class="badge climate__error">{e}</p> })}

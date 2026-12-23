@@ -1,6 +1,8 @@
 //! The settings form of the device sheet: only the controls that apply to the entity (see
 //! [`crate::settings_rules`]), saved as a partial patch of the hub's `UiOverride`.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 
 use leptos::prelude::*;
@@ -445,7 +447,7 @@ fn OtherSaved(draft: Draft, shown: Memo<Shown>) -> impl IntoView {
                                         aria-label=move || clear_setting(lang(), key)
                                         on:click=move |_| draft.update(|d| clear_field(d, key))
                                     >
-                                        "×"
+                                        <Glyph svg=icons::X_MARK />
                                     </button>
                                 </li>
                             }

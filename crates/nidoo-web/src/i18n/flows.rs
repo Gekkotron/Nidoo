@@ -962,7 +962,7 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
         T::StatusAll => ("All", "Toutes"),
         T::StatusOn => ("On", "Actives"),
         T::StatusOff => ("Off", "Inactives"),
-        T::NeedsAttention => ("⚠ Needs attention", "⚠ À vérifier"),
+        T::NeedsAttention => ("Needs attention", "À vérifier"),
         T::RoomNeedsAttention => (
             "A flow in this room needs attention",
             "Une automatisation de cette pièce demande votre attention",
@@ -1009,8 +1009,8 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
         T::NodeSun => ("Sun", "Soleil"),
         T::NodeManual => ("Manual", "Manuel"),
         T::ManualSub => (
-            "Start by hand from the ▶ button",
-            "Lancer à la main avec le bouton ▶",
+            "Start by hand from the play button",
+            "Lancer à la main avec le bouton lecture",
         ),
         T::ManualValue => ("Value", "Valeur"),
         T::ManualNoValue => ("No value", "Aucune valeur"),

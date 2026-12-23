@@ -267,7 +267,7 @@ fn empty_query_has_generic_entries() {
             Some("When off-peak starts or ends"),
             Some("When the alarm changes mode"),
             Some("When an entity stops reporting"),
-            Some("Start by hand from the ▶ button"),
+            Some("Start by hand from the play button"),
             Some("Starts a set time before a wake-up alarm rings"),
             Some("Between dusk and dawn"),
             Some("Off-peak hours right now"),

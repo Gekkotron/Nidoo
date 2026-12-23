@@ -3,6 +3,8 @@
 //! the result is saved to. While the card is invalid Save is blocked, with the reason under the
 //! formula.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use nidoo_core::flow::{
     FUNCTIONS, Flow, MAX_INPUTS, MathInput, MathParams, NodeKind, Scalar, is_valid_name, math_names,
@@ -605,7 +607,7 @@ fn input_row(form: Form, id: String, index: usize) -> impl IntoView {
                 aria-label=move || t(FlowText::MathRemoveInput)
                 on:click=remove
             >
-                "✕"
+                <Glyph svg=icons::X_MARK />
             </button>
         </div>
     }

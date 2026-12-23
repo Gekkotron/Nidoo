@@ -2,6 +2,8 @@
 //! back up now or download a backup, and the last backup. Neither password is ever shown: the
 //! hub says only whether one is stored.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -554,7 +556,7 @@ pub fn BackupSettingsPage() -> impl IntoView {
                                                     class:backup__check--bad=!ok
                                                 >
                                                     <span class="backup__mark" aria-hidden="true">
-                                                        {if ok { "✓" } else { "✗" }}
+                                                        <Glyph svg={if ok { icons::CHECK } else { icons::X_MARK }} />
                                                     </span>
                                                     <span class="backup__step">
                                                         {move || t(step_text(c.step))}

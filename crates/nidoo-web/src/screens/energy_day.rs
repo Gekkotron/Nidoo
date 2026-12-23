@@ -1,6 +1,8 @@
 //! The Energy tab's grid day card: what crossed the grid meter on one day, in half-hour bars,
 //! bought above the zero line (off-peak under peak) and sold below it.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::task::spawn_local;
@@ -394,7 +396,7 @@ pub fn GridDayCard() -> impl IntoView {
                     disabled=move || step(-1).is_none()
                     on:click=move |_| go(-1)
                 >
-                    "‹"
+                    <Glyph svg=icons::CHEVRON_LEFT />
                 </button>
                 <h2 class="energy-day__title">{label}</h2>
                 <button
@@ -404,7 +406,7 @@ pub fn GridDayCard() -> impl IntoView {
                     disabled=move || step(1).is_none()
                     on:click=move |_| go(1)
                 >
-                    "›"
+                    <Glyph svg=icons::CHEVRON_RIGHT />
                 </button>
             </header>
             {body}

@@ -1,5 +1,7 @@
 //! The ▶ button on a manual card: starts the flow from that card.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -43,7 +45,7 @@ pub fn ManualRunButton(
             on:pointerup=swallow
             on:click=run
         >
-            "▶"
+            <Glyph svg=icons::PLAY />
         </button>
     }
 }

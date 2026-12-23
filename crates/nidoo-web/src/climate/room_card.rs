@@ -1,6 +1,8 @@
 //! A room's card on the Climate screen: the reading, the target with − / +, why the engine chose
 //! it, the live holds, the room's state and its eco. Settings set once live behind the ⚙.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use chrono_tz::Tz;
 use leptos::prelude::*;
 use nidoo_climate::doc::{Day, Override, OverrideOrigin, ZoneState};
@@ -166,7 +168,7 @@ pub fn RoomCard(
                             act(toasts, on_changed, async move { api::clear_override(&id).await });
                         }
                     >
-                        "✕"
+                        <Glyph svg=icons::X_MARK />
                     </button>
                 </div>
             }
@@ -187,7 +189,7 @@ pub fn RoomCard(
                     aria-label=move || t(ClimateText::RoomSettings)
                     on:click=move |_| on_settings.run(())
                 >
-                    "⚙"
+                    <Glyph svg=icons::GEAR />
                 </button>
             </header>
             {move || {

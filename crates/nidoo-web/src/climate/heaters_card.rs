@@ -4,6 +4,8 @@
 //! The card edits a copy of the zone settings and hands the result to `on_change`, which saves
 //! the whole settings, as the room's other controls do.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use std::sync::Arc;
 
 use leptos::prelude::*;
@@ -227,6 +229,7 @@ pub fn HeatersCard(
                         <button
                             type="button"
                             class="btn btn--compact"
+                            aria-label=move || t(ClimateText::Remove)
                             on:click={
                                 let id = id.clone();
                                 move |_| {
@@ -235,7 +238,7 @@ pub fn HeatersCard(
                                 }
                             }
                         >
-                            "✕"
+                            <Glyph svg=icons::X_MARK />
                         </button>
                     </div>
                 }

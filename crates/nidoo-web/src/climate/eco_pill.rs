@@ -1,6 +1,8 @@
 //! A room's eco as a pill: **Eco…** opens a small popup for the end date and time; a running
 //! eco reads "Eco until …" with a ✕ that cancels it. Hidden while the room is off.
 
+use crate::components::glyph::Glyph;
+use crate::icons;
 use chrono_tz::Tz;
 use leptos::prelude::*;
 use nidoo_climate::doc::ZoneState;
@@ -81,7 +83,7 @@ pub fn EcoPill(zone: Signal<ZoneView>, tz: Signal<Tz>, on_changed: Callback<()>)
                         aria-label=move || t(ClimateText::CancelEco)
                         on:click=move |_| cancel_eco()
                     >
-                        "✕"
+                        <Glyph svg=icons::X_MARK />
                     </button>
                 </span>
             }

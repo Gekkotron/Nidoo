@@ -913,8 +913,11 @@ async fn row_menu_tags_a_flow() {
     let items = ".room-menu [role=menuitemcheckbox]";
     assert_eq!(
         texts(&host, items),
-        ["✓Hiver · Saison", "Été · Saison", "Solo · Mode", "Vacances"]
+        ["Hiver · Saison", "Été · Saison", "Solo · Mode", "Vacances"]
     );
+    // The ticked one carries the check mark.
+    assert_eq!(count(&host, &format!("{items}[aria-checked=true] svg")), 1);
+    assert_eq!(count(&host, &format!("{items} svg")), 1);
     assert_eq!(
         count(
             &host,

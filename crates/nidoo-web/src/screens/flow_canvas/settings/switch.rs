@@ -3,12 +3,14 @@ use super::fields::TextField;
 use super::if_node::op_label;
 use super::trigger::ValueOfField;
 use super::{Form, number_or_zero, result_names, word};
+use crate::components::glyph::Glyph;
 use crate::entity_picker::EntityPickField;
 use crate::flow_edit::{add_rule, delete_rule, move_rule, set_otherwise};
 use crate::house::House;
 use crate::i18n::flows::{FlowText, flow_text, removed_wires, use_flow_text};
 use crate::i18n::format::parse_decimal;
 use crate::i18n::{Lang, use_lang};
+use crate::icons;
 use crate::if_value::{
     ValueInput, ValueOf, after_entity_change, average_allowed, compared_input,
     upstream_trigger_entity, upstream_trigger_field, upstream_value_input, value_input_of,
@@ -212,7 +214,7 @@ pub(super) fn rule_row(
                     disabled=index == 0
                     on:click=up
                 >
-                    "↑"
+                    <Glyph svg=icons::ARROW_UP />
                 </button>
                 <button
                     type="button"
@@ -221,7 +223,7 @@ pub(super) fn rule_row(
                     disabled={index + 1 >= count}
                     on:click=down
                 >
-                    "↓"
+                    <Glyph svg=icons::ARROW_DOWN />
                 </button>
                 <button
                     type="button"
@@ -231,7 +233,7 @@ pub(super) fn rule_row(
                     disabled={count <= 1}
                     on:click=delete
                 >
-                    "✕"
+                    <Glyph svg=icons::X_MARK />
                 </button>
             </span>
         </fieldset>
