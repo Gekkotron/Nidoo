@@ -266,6 +266,7 @@ impl Hub {
     /// Steps the engine with `readings` and sends the resulting pushes (per the settings).
     /// Returns the step, with `alert_id` set on what was announced, and the alerts sent.
     pub(crate) fn supervisor_step(&self, readings: &[Reading], ctx: &Ctx) -> (Step, Vec<Value>) {
+        let rooms = self.supervisor_rooms();
         let (step, sent) = {
             let mut rt = self.supervisor_state();
             // The settings now, not the ones the run read before its database round: a Mute
@@ -280,6 +281,7 @@ impl Hub {
                 rt.settings.notify,
                 rt.settings.notify_recovered,
                 ctx.now,
+                &|id| rooms.get(id).cloned(),
             );
             (step, sent)
         };

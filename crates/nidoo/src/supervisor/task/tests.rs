@@ -355,3 +355,60 @@ fn alert_ids_name_their_sensor() {
     assert_eq!(entity_of_alert("supervisor-stuck-x-abc"), None);
     assert_eq!(entity_of_alert("alarm-x"), None);
 }
+
+/// A temperature sensor `tank` in the declared room `k`, then that room named `room`.
+fn hub_with_room(dir: &std::path::Path, room: &str) -> Arc<Hub> {
+    let hub = hub_with(None, dir);
+    hub.ingest_message(
+        "homeassistant/sensor/tank/config",
+        br#"{"unique_id":"tank","name":"Tank","state_topic":"t/tank",
+            "device":{"identifiers":["t"],"suggested_area":"k"}}"#,
+        false,
+    );
+    name_room(&hub, "Cellar");
+    name_room(&hub, room);
+    hub
+}
+
+fn name_room(hub: &Hub, name: &str) {
+    let doc = serde_json::json!({"areas": [{"id": "k", "name": name}]}).to_string();
+    hub.ingest_message("nidoo/ui/_areas", doc.as_bytes(), false);
+}
+
+fn tank_id(hub: &Hub) -> String {
+    hub.read()
+        .entities()
+        .next()
+        .map(|e| e.unique_id.clone())
+        .expect("the sensor")
+}
+
+#[tokio::test]
+async fn a_push_uses_the_rooms_current_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = hub_with_room(tmp.path(), "Kitchen");
+    let id = tank_id(&hub);
+    loaded(&hub, vec![stuck_problem(&id, NOW - 5 * H)]);
+    name_room(&hub, "Laundry");
+    assert_eq!(
+        hub.supervisor_view().problems[0].room.as_deref(),
+        Some("Laundry")
+    );
+    let moved = Reading {
+        last_change: Some(NOW - 2 * H),
+        ..reading(&id)
+    };
+    let (_, sent) = hub.supervisor_step(&[moved], &ctx(false));
+    assert_eq!(
+        sent[0]["title"],
+        format!("Sensor {id} is back to normal · Laundry")
+    );
+}
+
+#[tokio::test]
+async fn a_sensor_without_a_room_has_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = hub_with(None, tmp.path());
+    loaded(&hub, vec![stuck_problem("sensor.gone", NOW - 5 * H)]);
+    assert_eq!(hub.supervisor_view().problems[0].room, None);
+}
