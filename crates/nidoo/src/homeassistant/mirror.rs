@@ -77,6 +77,7 @@ fn retained(topic: String, payload: String) -> Publish {
         topic,
         payload,
         retain: true,
+        qos: 1,
     }
 }
 

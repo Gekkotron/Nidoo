@@ -236,6 +236,7 @@ impl Hub {
             topic: self.flow_labels_topic.clone(),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_flow_labels(payload.as_bytes());
         Ok(())

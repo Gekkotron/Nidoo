@@ -155,6 +155,7 @@ impl Hub {
             topic: topic.to_owned(),
             payload: String::new(),
             retain: true,
+            qos: 1,
         });
         true
     }
