@@ -159,7 +159,7 @@ fn no_registry_row_uses_friendly_name_then_object_part() {
 #[test]
 fn other_domains_and_bad_ids_are_not_translated() {
     let empty = Registries::default();
-    assert!(discovery("nidoo", &st("vacuum.robot", "docked", json!({})), &empty).is_none());
+    assert!(discovery("nidoo", &st("water_heater.tank", "on", json!({})), &empty).is_none());
     assert!(discovery("nidoo", &st("automation.x", "on", json!({})), &empty).is_none());
 }
 
@@ -571,4 +571,96 @@ fn climate_presets_are_published_when_supported() {
                 .is_none()
         );
     }
+}
+
+/// Every control: START, PAUSE, STOP, RETURN_HOME, LOCATE, FAN_SPEED (and STATE, BATTERY).
+const VACUUM_ALL: u64 = 8192 | 4 | 8 | 16 | 512 | 32 | 4096 | 64;
+
+#[test]
+fn vacuum_with_battery_and_fan_speed() {
+    let s = st(
+        "vacuum.robot",
+        "cleaning",
+        json!({"supported_features": VACUUM_ALL, "battery_level": 73,
+               "fan_speed": "turbo", "fan_speed_list": ["quiet", "turbo"]}),
+    );
+    let d = disc(&s, &Registries::default());
+    assert_eq!(d.component, "vacuum");
+    let o = "nidoo/ha/ha_vacuum_robot";
+    assert_eq!(d["state_topic"], format!("{o}/state"));
+    assert_eq!(d["command_topic"], format!("{o}/set"));
+    assert_eq!(
+        d["supported_features"],
+        json!([
+            "start",
+            "pause",
+            "stop",
+            "return_home",
+            "locate",
+            "fan_speed"
+        ])
+    );
+    assert_eq!(d["set_fan_speed_topic"], format!("{o}/fan_speed/set"));
+    assert_eq!(d["fan_speed_list"], json!(["quiet", "turbo"]));
+    let [(suffix, payload)] = <[_; 1]>::try_from(states(&s)).unwrap();
+    assert_eq!(suffix, "state");
+    assert_eq!(
+        serde_json::from_str::<Value>(&payload).unwrap(),
+        json!({"state": "cleaning", "battery_level": 73, "fan_speed": "turbo"})
+    );
+}
+
+#[test]
+fn vacuum_without_battery_or_fan_speed() {
+    let s = st(
+        "vacuum.robot",
+        "docked",
+        json!({"supported_features": 8192 | 16}),
+    );
+    let d = disc(&s, &Registries::default());
+    assert_eq!(d["supported_features"], json!(["start", "return_home"]));
+    assert_eq!(d["set_fan_speed_topic"], Value::Null);
+    assert_eq!(d["fan_speed_list"], Value::Null);
+    assert_eq!(suffixes(&s), [pair("state", r#"{"state":"docked"}"#)]);
+}
+
+#[test]
+fn vacuum_without_features_has_no_control() {
+    // A list, even empty: with none at all the hub would assume HA's MQTT defaults.
+    let s = st("vacuum.robot", "idle", json!({"fan_speed_list": ["quiet"]}));
+    let d = disc(&s, &Registries::default());
+    assert_eq!(d["supported_features"], json!([]));
+    assert_eq!(d["set_fan_speed_topic"], Value::Null);
+    assert_eq!(d["fan_speed_list"], Value::Null);
+}
+
+#[test]
+fn vacuum_fan_speed_needs_a_list() {
+    for attributes in [
+        json!({"supported_features": 32}),
+        json!({"supported_features": 32, "fan_speed_list": []}),
+    ] {
+        let s = st("vacuum.robot", "idle", attributes);
+        let d = disc(&s, &Registries::default());
+        assert_eq!(d["supported_features"], json!([]));
+        assert_eq!(d["set_fan_speed_topic"], Value::Null);
+    }
+}
+
+#[test]
+fn vacuum_states() {
+    for word in ["cleaning", "docked", "paused", "idle", "returning", "error"] {
+        assert_eq!(
+            suffixes(&st("vacuum.robot", word, json!({}))),
+            [pair("state", &format!(r#"{{"state":"{word}"}}"#))]
+        );
+    }
+    // Unknown, or a word Nidoo does not have, clears the activity.
+    for word in ["unknown", "mopping"] {
+        assert_eq!(
+            suffixes(&st("vacuum.robot", word, json!({}))),
+            [pair("state", r#"{"state":null}"#)]
+        );
+    }
+    assert!(states(&st("vacuum.robot", "unavailable", json!({}))).is_empty());
 }

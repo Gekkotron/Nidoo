@@ -59,6 +59,7 @@ pub fn role(kind: &NodeKind) -> Role {
         | NodeKind::Notify(_)
         | NodeKind::Speak(_)
         | NodeKind::Ask(_)
+        | NodeKind::MqttPublish(_)
         | NodeKind::Math(_) => Role::Action,
         NodeKind::Delay(_) | NodeKind::Limit(_) => Role::Wait,
     }
@@ -582,6 +583,7 @@ fn base_sentence(node: &Node, ctx: &Ctx) -> String {
             t::flow_label_card(lang, p.action, name, choice)
         }
         NodeKind::BackupRun(_) => flow_text(lang, FlowText::BackupRunSentence).to_owned(),
+        NodeKind::MqttPublish(p) => t::mqtt_publish(lang, &p.topic),
         NodeKind::TriggerWakeUp(p) => {
             t::wake_up_sentence(lang, p.before_minutes, &alarm_names(&p.alarms, ctx.flows))
         }

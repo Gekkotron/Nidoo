@@ -86,6 +86,7 @@ pub fn component(domain: &str) -> Option<&'static str> {
         "media_player" => "media_player",
         "scene" => "scene",
         "button" => "button",
+        "vacuum" => "vacuum",
         _ => return None,
     })
 }
@@ -367,6 +368,32 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
             put("command_topic", command_t(None));
             put("payload_press", Value::from("PRESS"));
         }
+        "vacuum" => {
+            put("state_topic", state_t("state"));
+            put("command_topic", command_t(None));
+            let f = features(state);
+            // Always a list: without one the hub assumes HA's MQTT default controls.
+            let mut list: Vec<&str> = [
+                (8192, "start"),
+                (4, "pause"),
+                (8, "stop"),
+                (16, "return_home"),
+                (512, "locate"),
+            ]
+            .into_iter()
+            .filter(|(bit, _)| f & bit != 0)
+            .map(|(_, name)| name)
+            .collect();
+            if f & 32 != 0
+                && let Some(speeds) = attr(state, "fan_speed_list")
+                    .filter(|s| s.as_array().is_some_and(|a| !a.is_empty()))
+            {
+                list.push("fan_speed");
+                put("set_fan_speed_topic", command_t(Some("fan_speed")));
+                put("fan_speed_list", speeds.clone());
+            }
+            put("supported_features", json!(list));
+        }
         _ => return None,
     }
     Some(Discovery {
@@ -469,6 +496,7 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                 out.push(("state", NONE.to_owned()));
             }
         }
+        "vacuum" => out.push(("state", vacuum_payload(state))),
         "media_player" if word != "unknown" => {
             out.push(("state", media_payload(state)));
         }
@@ -510,6 +538,25 @@ fn light_payload(state: &HaState, word: &str) -> String {
         if let Some(effect) = attr_str(state, "effect") {
             p.insert("effect".into(), Value::from(effect));
         }
+    }
+    Value::Object(p).to_string()
+}
+
+/// The JSON vacuum state. A word Nidoo does not know (`unknown` among them) is `null`,
+/// so a stale activity does not stay.
+fn vacuum_payload(state: &HaState) -> String {
+    let word = state.state.as_str();
+    let known = matches!(
+        word,
+        "cleaning" | "docked" | "paused" | "idle" | "returning" | "error"
+    );
+    let mut p = Map::new();
+    p.insert("state".into(), json!(known.then_some(word)));
+    if let Some(level) = attr(state, "battery_level").filter(|b| b.is_number()) {
+        p.insert("battery_level".into(), level.clone());
+    }
+    if let Some(speed) = attr_str(state, "fan_speed") {
+        p.insert("fan_speed".into(), Value::from(speed));
     }
     Value::Object(p).to_string()
 }

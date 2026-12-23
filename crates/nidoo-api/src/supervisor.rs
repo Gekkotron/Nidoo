@@ -31,6 +31,9 @@ pub struct SupervisorSettings {
     pub sensitivity: SupervisorSensitivity,
     /// Entity ids never checked.
     pub ignored: Vec<String>,
+    /// Also check the diagnostic and config sensors, such as a Zigbee link quality. Off by
+    /// default: they are radio or device figures that stay flat for hours by nature.
+    pub watch_diagnostic: bool,
 }
 
 impl Default for SupervisorSettings {
@@ -41,6 +44,7 @@ impl Default for SupervisorSettings {
             notify_recovered: true,
             sensitivity: SupervisorSensitivity::Normal,
             ignored: Vec::new(),
+            watch_diagnostic: false,
         }
     }
 }

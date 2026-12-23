@@ -113,6 +113,7 @@ fn supervisor_settings_default_on_and_round_trip() {
         notify_recovered: false,
         sensitivity: SupervisorSensitivity::High,
         ignored: vec!["sensor.battery".into()],
+        watch_diagnostic: true,
     };
     let back = Sections::from_rows(owned(changed.to_rows()));
     assert_eq!(back.system.supervisor, changed.system.supervisor);

@@ -297,6 +297,7 @@ impl Hub {
             topic: topic.clone(),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_climate(&topic, payload.as_bytes());
         Ok(())
