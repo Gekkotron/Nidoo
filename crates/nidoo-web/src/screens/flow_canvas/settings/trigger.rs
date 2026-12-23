@@ -13,7 +13,8 @@ use crate::if_value::{ValueInput, ValueOf, value_input_of, value_of_choices};
 use crate::screens::flow_schedule::ScheduleField;
 use leptos::prelude::*;
 use nidoo_core::flow::{
-    AlarmModeFilter, NodeKind, OffPeakEdge, Scalar, TimeBetweenParams, TriggerAlarmParams,
+    AlarmModeFilter, HealthReason, NodeKind, OffPeakEdge, Scalar, TimeBetweenParams,
+    TriggerAlarmParams, TriggerDeviceHealthParams,
 };
 use nidoo_core::model::Kind;
 
@@ -234,6 +235,138 @@ pub(super) fn alarm_fields(form: Form, id: String, p: TriggerAlarmParams) -> imp
         {field(FlowText::AlarmFiresWhen, p.to, |p, v| p.to = v)}
         {field(FlowText::AlarmOnlyAfter, p.from, |p, v| p.from = v)}
     }
+}
+
+/// The device health trigger's sheet: which reasons count, and an optional device and room.
+pub(super) fn device_health_fields(
+    form: Form,
+    id: String,
+    p: TriggerDeviceHealthParams,
+) -> impl IntoView {
+    let lang = use_lang();
+    let house = expect_context::<House>();
+    let reasons = RwSignal::new(p.reasons);
+    let write = move |change: &dyn Fn(&mut TriggerDeviceHealthParams)| {
+        form.update(&id, |n| {
+            if let NodeKind::TriggerDeviceHealth(ref mut p) = n.kind {
+                change(p);
+            }
+        });
+    };
+    let toggle = {
+        let write = write.clone();
+        move |reason: HealthReason| {
+            let next: Vec<HealthReason> = HealthReason::ALL
+                .into_iter()
+                .filter(|r| reasons.with_untracked(|list| list.contains(r)) != (*r == reason))
+                .collect();
+            reasons.set(next.clone());
+            write(&|p| p.reasons = next.clone());
+        }
+    };
+    let chips = HealthReason::ALL
+        .into_iter()
+        .map(|reason| {
+            let toggle = toggle.clone();
+            let on = move || reasons.with(|list| list.contains(&reason));
+            view! {
+                <button
+                    type="button"
+                    class="chip"
+                    class:chip--selected=on
+                    aria-pressed=move || if on() { "true" } else { "false" }
+                    on:click=move |_| toggle(reason)
+                >
+                    {move || crate::flow_text::health_reason_label(lang(), reason)}
+                </button>
+            }
+        })
+        .collect_view();
+    let write_device = write.clone();
+    let on_device = move |ev: web_sys::Event| {
+        let chosen = Some(event_target_value(&ev)).filter(|v| !v.is_empty());
+        write_device(&|p| p.device = chosen.clone());
+    };
+    let on_room = move |ev: web_sys::Event| {
+        let chosen = Some(event_target_value(&ev)).filter(|v| !v.is_empty());
+        write(&|p| p.area = chosen.clone());
+    };
+    // A device or room chosen earlier stays listed even once it is gone.
+    let device = p.device.unwrap_or_default();
+    let devices = {
+        let device = device.clone();
+        move || {
+            let mut list: Vec<(String, String)> = house.devices.with(|d| {
+                d.iter()
+                    .map(|d| (d.id.clone(), d.friendly_name.clone()))
+                    .collect()
+            });
+            list.sort_by_key(|(_, name)| name.to_lowercase());
+            keep_chosen(list, &device)
+        }
+    };
+    let area = p.area.unwrap_or_default();
+    let rooms = {
+        let area = area.clone();
+        move || {
+            let list = house.areas.with(|areas| {
+                areas
+                    .iter()
+                    .map(|a| {
+                        let name = crate::format::area_name(lang(), &a.id, &a.name);
+                        (a.id.clone(), name)
+                    })
+                    .collect()
+            });
+            keep_chosen(list, &area)
+        }
+    };
+    let options = |list: Vec<(String, String)>, current: &str| {
+        list.into_iter()
+            .map(|(value, label)| {
+                let selected = value == current;
+                view! { <option value=value selected=selected>{label}</option> }
+            })
+            .collect_view()
+    };
+    view! {
+        <div class="node-editor__field" role="group">
+            <span class="node-editor__label">
+                {move || flow_text(lang(), FlowText::HealthReasons)}
+            </span>
+            <div class="chip-row">{chips}</div>
+        </div>
+        <label class="node-editor__field">
+            <span class="node-editor__label">
+                {move || flow_text(lang(), FlowText::HealthDevice)}
+            </span>
+            <select class="field health-device" on:change=on_device>
+                <option value="" selected=device.is_empty()>
+                    {move || flow_text(lang(), FlowText::HealthAnyDevice)}
+                </option>
+                {move || options(devices(), &device)}
+            </select>
+        </label>
+        <label class="node-editor__field">
+            <span class="node-editor__label">
+                {move || flow_text(lang(), FlowText::HealthRoom)}
+            </span>
+            <select class="field health-room" on:change=on_room>
+                <option value="" selected=area.is_empty()>
+                    {move || flow_text(lang(), FlowText::HealthAnyRoom)}
+                </option>
+                {move || options(rooms(), &area)}
+            </select>
+        </label>
+    }
+}
+
+/// `list` of `(value, label)`, with `chosen` added under its own id when it is not listed.
+fn keep_chosen(mut list: Vec<(String, String)>, chosen: &str) -> Vec<(String, String)> {
+    if !chosen.is_empty() && !list.iter().any(|(value, _)| value == chosen) {
+        list.push((chosen.to_owned(), chosen.to_owned()));
+    }
+    list
 }
 
 pub(super) fn manual_fields(form: Form, id: String, initial: Option<Scalar>) -> impl IntoView {

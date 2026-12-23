@@ -34,8 +34,8 @@ use if_node::if_fields;
 use notify::{notify_fields, speak_fields};
 use switch::switch_fields;
 use trigger::{
-    alarm_fields, manual_fields, off_peak_fields, schedule_fields, time_fields,
-    trigger_signal_fields, trigger_silent_fields, trigger_state_fields,
+    alarm_fields, device_health_fields, manual_fields, off_peak_fields, schedule_fields,
+    time_fields, trigger_signal_fields, trigger_silent_fields, trigger_state_fields,
 };
 
 #[cfg(test)]
@@ -169,6 +169,7 @@ fn node_editor_body(
         NodeKind::TriggerOffPeak(_) => FlowText::NodeOffPeak,
         NodeKind::TriggerAlarm(_) => FlowText::NodeAlarm,
         NodeKind::TriggerSilent(_) => FlowText::NodeSilent,
+        NodeKind::TriggerDeviceHealth(_) => FlowText::NodeDeviceHealth,
         NodeKind::Limit(_) => FlowText::NodeLimit,
         NodeKind::TriggerManual(_) => FlowText::NodeManual,
         NodeKind::TriggerSignal(_) => FlowText::NodeSignal,
@@ -303,6 +304,7 @@ fn kind_fields(form: Form, id: String, kind: NodeKind) -> impl IntoView {
         }
         NodeKind::TriggerState(_) => trigger_state_fields(form, id).into_any(),
         NodeKind::TriggerSilent(p) => trigger_silent_fields(form, id, p).into_any(),
+        NodeKind::TriggerDeviceHealth(p) => device_health_fields(form, id, p).into_any(),
         NodeKind::Limit(p) => limit_fields(form, id, p).into_any(),
         NodeKind::TriggerSignal(_) => trigger_signal_fields(form, id).into_any(),
         NodeKind::If(p) => if_fields(form, id, p).into_any(),

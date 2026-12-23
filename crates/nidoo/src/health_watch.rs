@@ -3,6 +3,9 @@
 //! without a push; the last one cancels the alert. It follows the "notify me" system switch and
 //! uses the default [`HealthThresholds`]; the report route and the MCP tool take their own.
 //!
+//! Apart from the push, and whatever the switch says, each look tells the flow engine which
+//! devices entered the digest, and why, for `trigger.device_health`.
+//!
 //! What the watch remembers is kept in `device-health.json` in the data folder, so a restart
 //! neither pushes the same set again nor makes a device look silent for longer than it is.
 
@@ -13,11 +16,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nidoo_api::{
-    DeviceProblem, DeviceView, HealthReport, HealthThresholds, device_health, device_views,
+    ConnectionStatus, DeviceProblem, DeviceView, HealthReport, HealthThresholds, device_health,
+    device_views,
 };
+use nidoo_core::flow::HealthReason;
+use nidoo_core::model::Availability;
 use nidoo_push::normalize::LOC_MAX_VALUE;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::clock;
@@ -69,6 +76,33 @@ fn flags(report: &HealthReport) -> BTreeSet<Flag> {
         .collect()
 }
 
+/// A device that entered the digest for a reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HealthEntry {
+    pub device_id: String,
+    pub name: String,
+    pub reason: HealthReason,
+}
+
+fn reason_of(problem: &DeviceProblem) -> HealthReason {
+    match problem {
+        DeviceProblem::LowBattery { .. } => HealthReason::LowBattery,
+        DeviceProblem::Silent { .. } => HealthReason::Silent,
+        DeviceProblem::WeakLink { .. } => HealthReason::WeakLink,
+        DeviceProblem::Offline => HealthReason::Offline,
+    }
+}
+
+/// Whether `device` has no reading that could show `problem` is over.
+fn unknown(device: &DeviceView, problem: &DeviceProblem) -> bool {
+    match problem {
+        DeviceProblem::LowBattery { .. } => device.battery.is_none(),
+        DeviceProblem::Silent { .. } => device.last_seen.is_none(),
+        DeviceProblem::WeakLink { .. } => device.linkquality.is_none(),
+        DeviceProblem::Offline => device.availability == Availability::Unknown,
+    }
+}
+
 /// What the watch remembers between looks, and across restarts.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Digest {
@@ -79,6 +113,10 @@ pub struct Digest {
     /// can be days older than its last message.
     #[serde(default)]
     seen: BTreeMap<String, u64>,
+    /// What the flow triggers were last told is in the digest, apart from `flagged`, which
+    /// only follows the looks taken with the push switched on. `None` before the first look.
+    #[serde(default)]
+    entered: Option<BTreeSet<Flag>>,
 }
 
 impl Digest {
@@ -107,6 +145,42 @@ impl Digest {
             }
         }
         self.seen = seen;
+    }
+
+    /// What entered the digest since the last call, with the default limits and the release
+    /// margins of the push. The first call ever only records: what was already wrong has not
+    /// just entered. A device with no reading to show a problem is over keeps it.
+    pub fn entries(&mut self, devices: &[DeviceView], now: u64) -> Vec<HealthEntry> {
+        let limits = HealthThresholds::default();
+        let strict = flags(&device_health(devices, now, limits));
+        let release = flags(&device_health(devices, now, release_limits(limits)));
+        let Some(before) = self.entered.take() else {
+            self.entered = Some(strict);
+            return Vec::new();
+        };
+        let mut held: BTreeSet<Flag> = before
+            .iter()
+            .filter(|(id, problem)| {
+                devices.iter().find(|d| d.id == *id).is_some_and(|d| {
+                    release.contains(&(id.clone(), problem.clone())) || unknown(d, problem)
+                })
+            })
+            .cloned()
+            .collect();
+        let mut entries = Vec::new();
+        for (id, problem) in strict {
+            if held.insert((id.clone(), problem.clone()))
+                && let Some(device) = devices.iter().find(|d| d.id == id)
+            {
+                entries.push(HealthEntry {
+                    device_id: id,
+                    name: device.friendly_name.clone(),
+                    reason: reason_of(&problem),
+                });
+            }
+        }
+        self.entered = Some(held);
+        entries
     }
 
     /// One look of the watch at `devices` (the registry's list) at `now`, with the default
@@ -216,17 +290,32 @@ impl Hub {
         device_health(&device_views(&self.read()), now, limits)
     }
 
-    /// One look of the watch: pushes the digest when a device or problem was added, or the
-    /// cancel when every device recovered, and the switch is on.
+    /// The devices entering the health digest, as each look finds them.
+    pub fn subscribe_health_entries(&self) -> broadcast::Receiver<HealthEntry> {
+        self.health_entries.subscribe()
+    }
+
+    /// One look of the watch: tells the flows what entered the digest, and, when the switch
+    /// is on, pushes the digest when a device or problem was added, or the cancel when every
+    /// device recovered.
     pub fn check_device_health(&self, digest: &mut Digest, now: u64) {
-        if !self.system_notify() {
-            return;
-        }
         let devices = {
             let reg = self.read();
             reg.devices_received().then(|| device_views(&reg))
         };
-        if let Some(alert) = digest.look(devices, now)
+        let Some(mut devices) = devices else {
+            return;
+        };
+        digest.remember_seen(&mut devices);
+        // With the broker link down a run's commands could not go out: the entries wait.
+        if *self.connection().borrow() == ConnectionStatus::Online {
+            for entry in digest.entries(&devices, now) {
+                // No receiver only means no flow engine.
+                let _ = self.health_entries.send(entry);
+            }
+        }
+        if self.system_notify()
+            && let Some(alert) = digest.look(Some(devices), now)
             && let Err(rejected) = self.notify("system", &alert)
         {
             tracing::warn!(?rejected, "the device health alert was rejected");
@@ -560,6 +649,63 @@ mod tests {
         hub.ingest(&format!("{}/bridge/devices", cfg.topics.z2m_base), b"[]");
         hub.check_device_health(&mut digest, NOW);
         assert!(digest.flagged.is_empty());
+    }
+
+    fn entered(digest: &mut Digest, devices: &[DeviceView]) -> Vec<(String, HealthReason)> {
+        digest
+            .entries(devices, NOW)
+            .into_iter()
+            .map(|e| (e.name, e.reason))
+            .collect()
+    }
+
+    fn low(name: &str) -> (String, HealthReason) {
+        (name.to_owned(), HealthReason::LowBattery)
+    }
+
+    #[test]
+    fn a_device_enters_once_until_it_recovers() {
+        let mut digest = Digest::default();
+        assert_eq!(entered(&mut digest, &[battery("door", 90)]), []);
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), [low("door")]);
+        assert_eq!(entered(&mut digest, &[battery("door", 8)]), []);
+        // Within the release margin it has not recovered.
+        assert_eq!(entered(&mut digest, &[battery("door", 22)]), []);
+        assert_eq!(entered(&mut digest, &[battery("door", 20)]), []);
+        assert_eq!(entered(&mut digest, &[battery("door", 90)]), []);
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), [low("door")]);
+    }
+
+    #[test]
+    fn the_first_look_only_records_and_the_record_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut digest = Digest::default();
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), []);
+        digest.save(dir.path()).unwrap();
+        let mut digest = Digest::load(dir.path());
+        assert_eq!(
+            entered(&mut digest, &[battery("door", 9), battery("lamp", 5)]),
+            [low("lamp")]
+        );
+    }
+
+    #[test]
+    fn a_reading_not_known_yet_keeps_the_device_entered() {
+        let mut digest = Digest::default();
+        entered(&mut digest, &[device("door")]);
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), [low("door")]);
+        // After a restart a sleepy sensor has no battery value until it reports.
+        assert_eq!(entered(&mut digest, &[device("door")]), []);
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), []);
+    }
+
+    #[test]
+    fn a_removed_device_is_forgotten() {
+        let mut digest = Digest::default();
+        entered(&mut digest, &[]);
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), [low("door")]);
+        assert_eq!(entered(&mut digest, &[]), []);
+        assert_eq!(entered(&mut digest, &[battery("door", 9)]), [low("door")]);
     }
 
     #[test]

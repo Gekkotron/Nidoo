@@ -29,6 +29,7 @@ use super::schedule::{Armed, Now, now_in, rearm, timer_clock};
 use super::sun::ArmedSun;
 use super::wake_up_timer::ArmedWakeUp;
 use crate::clock;
+use crate::health_watch::HealthEntry;
 use crate::hub::{Hub, StateTouched};
 use nidoo_api::ConnectionStatus;
 
@@ -71,7 +72,8 @@ struct Active {
 pub async fn run(hub: Arc<Hub>, requests: mpsc::UnboundedReceiver<EngineRequest>) {
     let events = hub.subscribe();
     let seen = hub.subscribe_state_touched();
-    run_with(hub, events, seen, requests).await;
+    let health = hub.subscribe_health_entries();
+    run_with(hub, events, seen, health, requests).await;
 }
 
 /// [`run`] with the event subscription already taken.
@@ -79,6 +81,7 @@ pub(super) async fn run_with(
     hub: Arc<Hub>,
     mut events: broadcast::Receiver<WsEvent>,
     mut seen: broadcast::Receiver<StateTouched>,
+    mut health: broadcast::Receiver<HealthEntry>,
     mut requests: mpsc::UnboundedReceiver<EngineRequest>,
 ) {
     let mut engine = Engine {
@@ -96,6 +99,7 @@ pub(super) async fn run_with(
         silents: BTreeMap::new(),
         silent_epoch: hub.link_epoch(),
         holds: BTreeMap::new(),
+        health_queue: Vec::new(),
         sun_timers: BTreeMap::new(),
         wake_timers: BTreeMap::new(),
         off_peak_base: None,
@@ -108,6 +112,8 @@ pub(super) async fn run_with(
     }
     engine.reload();
     loop {
+        // Here rather than where a run ends: a reload or the link coming back also frees entries.
+        engine.fire_health_queue();
         let deadline = engine.next_deadline();
         // Requests first: a flow saved before the state it watches changes must be armed
         // before that change is looked at. Finished runs before events: a run that is over must
@@ -162,6 +168,13 @@ pub(super) async fn run_with(
                 Err(broadcast::error::RecvError::Lagged(_)) => engine.seen_lagged(),
                 Err(broadcast::error::RecvError::Closed) => return,
             },
+            entry = health.recv() => match entry {
+                Ok(entry) => engine.health_entered(&entry),
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "device health entries were lost");
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
         }
     }
 }
@@ -201,6 +214,15 @@ struct Hold {
     at: chrono::DateTime<chrono::Utc>,
 }
 
+/// A device health entry waiting for its flow to be free: each entry gets a run of its own.
+struct HealthFire {
+    flow: String,
+    node: String,
+    /// The node's kind when queued, to tell an edited node from an unchanged one.
+    kind: NodeKind,
+    info: TriggerInfo,
+}
+
 struct Engine {
     hub: Arc<Hub>,
     /// The house time zone schedules run in.
@@ -215,6 +237,8 @@ struct Engine {
     silent_epoch: u64,
     /// `trigger.state` holds in progress, keyed `"{flow}/{node}"`.
     holds: BTreeMap<String, Hold>,
+    /// `trigger.device_health` entries not fired yet, oldest first.
+    health_queue: Vec<HealthFire>,
     /// Armed sun nodes, keyed `"{flow}/{node}"`.
     sun_timers: BTreeMap<String, ArmedSun>,
     /// Armed wake-up nodes, keyed `"{flow}/{node}"`.
@@ -332,6 +356,7 @@ impl Engine {
         self.arm_schedules();
         self.arm_silents();
         self.keep_holds();
+        self.keep_health_queue();
         self.arm_suns();
         self.arm_wake_ups();
         self.off_peak_reload();
@@ -589,6 +614,7 @@ pub(crate) fn manual_trigger(flow: &Flow, node: &str) -> Option<TriggerInfo> {
         field: None,
         value: params.value.as_ref()?.to_json(),
         previous: Value::Null,
+        data: Default::default(),
     })
 }
 

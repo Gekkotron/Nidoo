@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nidoo_api::EntityView;
-use nidoo_core::flow::{AlarmModeFilter, Flow, NodeKind, Scalar, field_scalar, fields};
+use nidoo_core::flow::{
+    AlarmModeFilter, Flow, HealthReason, NodeKind, Scalar, field_scalar, fields,
+};
 use nidoo_core::model::{Kind, StateValue};
 use nidoo_core::types::{Placement, type_def};
 use nidoo_core::vocabulary::{Reports, reports};
@@ -318,7 +320,8 @@ fn upstream_triggers<'a>(flow: &'a Flow, node_id: &str) -> Vec<&'a NodeKind> {
                     | NodeKind::TriggerWakeUp(_)
                     | NodeKind::TriggerManual(_)
                     | NodeKind::TriggerSignal(_)
-                    | NodeKind::TriggerAlarm(_)),
+                    | NodeKind::TriggerAlarm(_)
+                    | NodeKind::TriggerDeviceHealth(_)),
                 ) => triggers.push(kind),
                 _ => queue.push(edge.from.clone()),
             }
@@ -408,6 +411,19 @@ fn alarm_value_input(lang: Lang) -> ValueInput {
     )
 }
 
+/// The reasons a device health run carries, as a list to pick from.
+fn health_value_input(lang: Lang) -> ValueInput {
+    ValueInput::List(
+        HealthReason::ALL
+            .into_iter()
+            .map(|r| Choice {
+                value: Value::String(r.as_str().to_owned()),
+                label: crate::flow_text::health_reason_label(lang, r),
+            })
+            .collect(),
+    )
+}
+
 /// The input for the value a run carries to `node_id`: the Manual card's kind of value, or the
 /// alarm states when every path back from it starts at an Alarm card.
 pub fn upstream_value_input(lang: Lang, flow: &Flow, node_id: &str) -> Option<ValueInput> {
@@ -415,6 +431,13 @@ pub fn upstream_value_input(lang: Lang, flow: &Flow, node_id: &str) -> Option<Va
         return Some(manual_value_input(lang, &value));
     }
     let triggers = upstream_triggers(flow, node_id);
+    if !triggers.is_empty()
+        && triggers
+            .iter()
+            .all(|k| matches!(k, NodeKind::TriggerDeviceHealth(_)))
+    {
+        return Some(health_value_input(lang));
+    }
     (!triggers.is_empty()
         && triggers
             .iter()
