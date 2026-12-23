@@ -720,7 +720,7 @@ body {
 }
 
 .nav__glyph--solar {
-  color: var(--solar);
+  color: var(--solar-ink);
 }
 
 .nav__glyph--armed {
@@ -5764,7 +5764,7 @@ html:has(.flow-canvas-screen) {
 
 .energy-orbite__mix {
   margin-top: 6px;
-  color: var(--energy-solar);
+  color: var(--solar-ink);
   font-size: 12px;
   font-weight: 600;
 }
@@ -8509,6 +8509,29 @@ dialog.popup::backdrop {
 
 .popup__close:hover {
   background: var(--select-soft);
+}
+
+/* A coarse pointer (a finger) gets a 48px hit area behind each small control. A pseudo-element
+   draws nothing, so the look stays the same and the desktop layout does not move. */
+@media (pointer: coarse) {
+  .widget__tools button,
+  .seg__btn,
+  .popup__close,
+  .btn--round {
+    position: relative;
+  }
+  .widget__tools button::after,
+  .seg__btn::after,
+  .popup__close::after,
+  .btn--round::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--touch-min));
+    height: var(--touch-min);
+    transform: translate(-50%, -50%);
+  }
 }
 
 .popup__body {

@@ -32,6 +32,8 @@
   --warning: #ffc457;
   --warning-bg: rgb(255 196 87 / 15%);
   --solar: #ffc457;
+  /* Solar as text and glyphs: the same honey in dark, darker in Ivoire (see below). */
+  --solar-ink: var(--solar);
   /* Grid day chart: bought off-peak / peak, sold, and the off-peak band behind the bars. */
   --tariff-off-peak: #8fd0f5;
   --tariff-peak: #3d8fe0;
@@ -135,7 +137,10 @@
   --connected-bg: #e3eadf;
   --warning: #8a5f12;
   --warning-bg: #fbf0d4;
-  --solar: #c9973d;
+  /* Darkened from the spec's #c9973d (2.3:1) to pass 3:1 as a fill on the page and cards. */
+  --solar: #a6751a;
+  /* Text-safe honey for text and glyphs (4.9:1 on the page). */
+  --solar-ink: #8a5f12;
   --tariff-off-peak: #8cc3e6;
   --tariff-peak: #2f6fb3;
   --grid-export: #d9a53f;
@@ -160,11 +165,11 @@
   --card-sage-bg: #e3eadf;
   --card-cool-bg: #eaf0f5;
   --ring-track: #e6e0d3;
-  --ring-heat: #c9973d;
+  --ring-heat: #a6751a;
   --ring-cool: #38738f;
   --ring-other: #4f6b4a;
   --badge-border: #ebe6da;
-  --toggle-on: #b98a2c;
+  --toggle-on: #a8711a;
   --temp-low: #f2cc55;
   --temp-mid: #e58a3a;
   --temp-high: #d04a36;
