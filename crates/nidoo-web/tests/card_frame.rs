@@ -20,6 +20,10 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
 wasm_bindgen_test_configure!(run_in_browser);
 
+#[path = "support/fetch_stub.rs"]
+mod fetch_stub;
+use fetch_stub::FetchStub;
+
 fn switch(area: &str) -> EntityView {
     EntityView {
         id: "switch.pump".into(),
@@ -196,4 +200,68 @@ async fn switch_toggle_is_trailing() {
     );
     let state = host.query_selector(".card__state").unwrap().unwrap();
     assert_eq!(state.text_content().unwrap(), "Off");
+}
+
+fn tunable(color_temp: Option<u32>) -> EntityView {
+    let mut e = light(200);
+    e.capabilities.color_modes.insert("color_temp".into());
+    e.capabilities.min_mireds = Some(153);
+    e.capabilities.max_mireds = Some(500);
+    e.state.value = StateValue::Light(LightState {
+        on: true,
+        brightness: Some(200),
+        color_temp,
+        ..Default::default()
+    });
+    e
+}
+
+fn temperature_slider(host: &web_sys::Element) -> Option<web_sys::HtmlInputElement> {
+    host.query_selector("input.slider--temperature")
+        .unwrap()
+        .map(|e| e.unchecked_into())
+}
+
+#[wasm_bindgen_test]
+async fn a_tunable_white_light_has_a_warm_to_cool_slider_in_kelvin() {
+    let host = mount(None, || card_for(tunable(Some(370))));
+    tick().await;
+    let slider = temperature_slider(&host).expect("temperature slider");
+    // Warm on the left, cool on the right.
+    assert_eq!(slider.min(), "2000");
+    assert_eq!(slider.max(), "6540");
+    assert_eq!(slider.value(), "2700");
+    assert!(host.text_content().unwrap().contains("2700\u{a0}K"));
+}
+
+#[wasm_bindgen_test]
+async fn a_light_without_colour_temperature_has_no_temperature_slider() {
+    let mut on_off = light(200);
+    on_off.capabilities.brightness = false;
+    let mut rgb = light(200);
+    rgb.capabilities.color_modes.insert("rgb".into());
+    for entity in [on_off, rgb] {
+        let host = mount(None, move || card_for(entity));
+        tick().await;
+        assert!(temperature_slider(&host).is_none());
+    }
+}
+
+#[wasm_bindgen_test]
+async fn moving_the_temperature_slider_sends_mireds() {
+    let stub = FetchStub::install();
+    let host = mount(None, || card_for(tunable(None)));
+    tick().await;
+    let slider = temperature_slider(&host).expect("temperature slider");
+    slider.set_value("4000");
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    let event = web_sys::Event::new_with_event_init_dict("change", &init).unwrap();
+    slider.dispatch_event(&event).unwrap();
+    let sent = stub.wait_for("POST").await.expect("a command");
+    let body: serde_json::Value = serde_json::from_str(&sent.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"type": "turn_on", "color_temp": 250})
+    );
 }

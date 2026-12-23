@@ -561,6 +561,13 @@ fn cards_that_read_a_math_result_name_it() {
 }
 
 #[test]
+fn a_colour_temperature_reads_in_kelvin() {
+    let warm = r#"{"id":"c","type":"command","params":{"entity":"lux","command":{"type":"turn_on","color_temp":370}}}"#;
+    assert_eq!(text(warm), "Turn on Entrée at 2700\u{a0}K");
+    assert_eq!(text_in(Lang::Fr, warm), "Allumer Entrée à 2700\u{a0}K");
+}
+
+#[test]
 fn device_health_cards_read_as_sentences() {
     let card =
         |params: &str| format!(r#"{{"id":"h","type":"trigger.device_health","params":{params}}}"#);

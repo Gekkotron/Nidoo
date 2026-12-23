@@ -349,6 +349,7 @@ fn member_command(action: &CategoryAction, e: &EntityView) -> Option<Command> {
         brightness: None,
         color: None,
         effect: None,
+        color_temp: None,
     };
     match (action.what, action.to) {
         (Category::Lights | Category::Plugs, Target::Off) => Some(Command::TurnOff),
@@ -361,6 +362,7 @@ fn member_command(action: &CategoryAction, e: &EntityView) -> Option<Command> {
                 brightness,
                 color: None,
                 effect: None,
+                color_temp: None,
             })
         }
         (Category::Plugs, Target::On) => Some(plain_on),
@@ -389,16 +391,25 @@ pub fn already_there(view: &EntityView, cmd: &Command) -> bool {
         Command::TurnOn {
             brightness: None,
             color: None,
+            color_temp: None,
             ..
         } => is_on == Some(true),
-        // A brightness or a colour must match too: a lit lamp asked for red is not there yet.
+        // A brightness, a colour or a white temperature must match too: a lit lamp asked for
+        // red is not there yet.
         Command::TurnOn {
-            brightness, color, ..
+            brightness,
+            color,
+            color_temp,
+            ..
         } => match value {
             StateValue::Light(l) => {
                 l.on && brightness
                     .is_none_or(|b| l.brightness.is_some_and(|cur| cur.abs_diff(b) <= 5))
                     && color.is_none_or(|c| l.hs.is_some_and(|cur| same_colour(cur, c)))
+                    && color_temp.is_none_or(|t| {
+                        l.color_temp
+                            .is_some_and(|cur| cur.abs_diff(u32::from(t)) <= 5)
+                    })
             }
             _ => false,
         },

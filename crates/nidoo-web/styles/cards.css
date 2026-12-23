@@ -162,6 +162,32 @@
   width: 100%;
 }
 
+/* The warm-to-cool slider sits under the brightness row, across the card. */
+.light__level .slider--temperature {
+  grid-column: 1 / -1;
+  height: var(--touch-min);
+  appearance: none;
+  background: linear-gradient(to right, #ff9a3c, #ffe3b8 45%, #fff 65%, #bcd8ff)
+    center / 100% 6px no-repeat;
+}
+
+.slider--temperature::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--chip-border);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.slider--temperature::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--chip-border);
+  border-radius: 50%;
+  background: #fff;
+}
+
 /* The ⋯ button that opens a card's sheet. */
 .card__more {
   min-width: 40px;

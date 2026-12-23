@@ -42,6 +42,7 @@ fn command_labels_follow_the_language() {
         brightness: None,
         color: None,
         effect: None,
+        color_temp: None,
     };
     assert_eq!(command_label(Lang::En, &on), "Turn on");
     assert_eq!(command_label(Lang::Fr, &on), "Allumer");
@@ -86,13 +87,15 @@ fn setting_one_param_keeps_the_others() {
         brightness: Some(100),
         color: Some(SWATCHES[1].1),
         effect: None,
+        color_temp: None,
     };
     assert_eq!(
         with_param(&on, "effect", Some(json!("blink"))),
         Command::TurnOn {
             brightness: Some(100),
             color: Some(SWATCHES[1].1),
-            effect: Some("blink".into())
+            effect: Some("blink".into()),
+            color_temp: None,
         }
     );
     assert_eq!(
@@ -100,10 +103,35 @@ fn setting_one_param_keeps_the_others() {
         Command::TurnOn {
             brightness: Some(100),
             color: None,
-            effect: None
+            effect: None,
+            color_temp: None,
         }
     );
     assert_eq!(param_value(&on, "brightness"), Some(json!(100)));
+}
+
+#[test]
+fn a_colour_and_a_colour_temperature_replace_each_other() {
+    let coloured = Command::TurnOn {
+        brightness: None,
+        color: Some(SWATCHES[1].1),
+        effect: None,
+        color_temp: None,
+    };
+    let warm = with_param(&coloured, "color_temp", Some(json!(370)));
+    assert_eq!(
+        warm,
+        Command::TurnOn {
+            brightness: None,
+            color: None,
+            effect: None,
+            color_temp: Some(370),
+        }
+    );
+    assert_eq!(
+        with_param(&warm, "color", param_value(&coloured, "color")),
+        coloured
+    );
 }
 
 #[test]
@@ -174,12 +202,14 @@ fn retarget_drops_inputs_the_new_entity_lacks() {
         brightness: Some(100),
         color: Some(SWATCHES[1].1),
         effect: Some("blink".into()),
+        color_temp: None,
     };
     let dimmer = vec![Action {
         command: Command::TurnOn {
             brightness: None,
             color: None,
             effect: None,
+            color_temp: None,
         },
         params: vec![Param::Number {
             key: "brightness".into(),
@@ -196,7 +226,8 @@ fn retarget_drops_inputs_the_new_entity_lacks() {
         Command::TurnOn {
             brightness: Some(100),
             color: None,
-            effect: None
+            effect: None,
+            color_temp: None,
         }
     );
 }

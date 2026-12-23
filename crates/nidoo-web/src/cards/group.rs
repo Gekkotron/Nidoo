@@ -369,6 +369,7 @@ pub fn LightGroupEntityCard(entity: EntityView) -> impl IntoView {
                 brightness: Some(value),
                 color: None,
                 effect: None,
+                color_temp: None,
             };
             sender.send(&id, cmd, None);
         };
