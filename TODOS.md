@@ -163,7 +163,7 @@ Found by a read-only review of the hub, the web UI and CI at v0.1.12, filtered a
 - [ ] **P2** Flow nodes: write a virtual entity (variable, counter), an on-error output; check whether `limit` covers debounce and throttle.
 - [ ] **P3** Person and presence model *(unchecked)*: presence is the ping-based network watch only. A "who is home" entity from the phone ping and the app, and a `trigger.presence`.
 - [ ] **P3** Calendar trigger *(unchecked)*: ICS import (school holidays, bin collection), a `trigger.calendar` and an "is a holiday" condition for wake-up and heating.
-- [ ] **P3** More widgets: alarm panel, ambiance button, weather, solar, media player, vacuum, note, clock, gauge.
+- [ ] **P3** More widgets: alarm panel, ambiance button, weather, solar, media player, vacuum, note, clock, gauge. Done: media player; vacuum and switch 2026-12-23.
 - [ ] **P3** Flow canvas *(unchecked)*: multi-select (shift-click or marquee), copy and paste of a group of nodes into another flow, find a node, filter runs (failed only, by node).
 - [x] **P3** Dashboards: duplicate, export and import as JSON, undo while editing. Done 2026-12-17 (T-070): the settings sheet has **Duplicate** and **Export as JSON**, the sidebar **Import a dashboard**, and the edit toolbar undo and redo (`nidoo_core::dashboard::share`, `dashboards/edit.rs`).
 - [ ] **P3** History chart: drag to zoom and pan; event markers (flow runs, door opens, restarts) over a sensor line.

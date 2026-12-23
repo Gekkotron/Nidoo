@@ -134,6 +134,8 @@ fn sections_come_in_display_order() {
         ent("s1", "Temp", Kind::Sensor),
         ent("c1", "Shutter", Kind::Cover),
         ent("l1", "Lamp", Kind::Light),
+        ent("sw1", "Plug", Kind::Switch),
+        ent("v1", "Robot", Kind::Vacuum),
         lock,
     ]);
     let got = entries(
@@ -150,8 +152,10 @@ fn sections_come_in_display_order() {
         sections,
         [
             Section::Lights,
+            Section::Switches,
             Section::Covers,
             Section::Sensors,
+            Section::Vacuums,
             Section::Locks,
             Section::Rooms,
             Section::FlowButtons,
@@ -312,11 +316,43 @@ fn any_entity_with_a_chartable_history_is_offered_as_a_chart() {
         .collect();
     charted.sort();
     assert_eq!(charted, ["b1", "l1", "n1", "sw1"]);
-    // A switch has no card of its own, only the chart.
-    assert!(
-        got.iter()
-            .all(|e| e.section == Section::HistoryCharts || target_id(&e.config) != Some("sw1"))
+}
+
+#[test]
+fn switches_and_vacuums_get_their_own_sections() {
+    let got = run(
+        "",
+        &house(vec![
+            ent("sw1", "Plug", Kind::Switch),
+            ent("v1", "Robot", Kind::Vacuum),
+        ]),
     );
+    for (section, kind, id, span) in [
+        (Section::Switches, WidgetKind::Switch, "sw1", Span::X1x1),
+        (Section::Vacuums, WidgetKind::Vacuum, "v1", Span::X2x1),
+    ] {
+        let rows = of(&got, section);
+        assert_eq!(rows.len(), 1, "{section:?}");
+        assert_eq!(rows[0].kind, kind);
+        assert_eq!(target_id(&rows[0].config), Some(id));
+        assert_eq!(initial_span(kind, &rows[0].config), span);
+    }
+}
+
+#[test]
+fn switch_and_vacuum_widgets_target_only_their_own_kind() {
+    let entities = house(vec![
+        ent("sw1", "Plug", Kind::Switch),
+        ent("v1", "Robot", Kind::Vacuum),
+        ent("l1", "Lamp", Kind::Light),
+    ]);
+    for (kind, id) in [(WidgetKind::Switch, "sw1"), (WidgetKind::Vacuum, "v1")] {
+        let ids: Vec<_> = targets(Lang::En, kind, &entities, &[], &[])
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids, [id], "{kind:?}");
+    }
 }
 
 #[test]

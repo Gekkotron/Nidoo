@@ -9,7 +9,9 @@ use leptos_router::components::{Route, Router, Routes};
 use leptos_router::path;
 use nidoo_api::{DashboardView, EntityView};
 use nidoo_core::dashboard::{Dashboard, Span, Widget, WidgetConfig, WidgetKind};
-use nidoo_core::model::{Capabilities, EntityCategory, EntityState, Kind, UiOverride};
+use nidoo_core::model::{
+    Capabilities, EntityCategory, EntityState, Kind, StateValue, UiOverride, VacuumState,
+};
 use nidoo_web::house::House;
 use nidoo_web::i18n::Lang;
 use nidoo_web::screens::dashboard::DashboardScreen;
@@ -134,7 +136,7 @@ async fn a_dashboard_fetched_after_first_paint_replaces_unknown() {
 }
 
 /// Mounts the dashboard screen at `url` over `house`, in English.
-fn mount_at(url: &str, house: House) -> (web_sys::Element, impl Drop) {
+fn mount_at(url: &str, house: House) -> (web_sys::Element, impl Drop + use<>) {
     let window = web_sys::window().unwrap();
     window
         .history()
@@ -623,4 +625,133 @@ async fn reopening_the_sheet_mid_duplicate_keeps_duplicate_off() {
         .filter(|r| r.method == "PUT")
         .count();
     assert_eq!(puts, 1, "{:?}", stub.requests());
+}
+
+/// An entity of `kind` in the state `value`, under the id `id`.
+fn entity(id: &str, kind: Kind, value: StateValue) -> EntityView {
+    let mut e = light(id);
+    e.name = id.into();
+    e.kind = kind;
+    e.component = kind.component().to_string();
+    e.protocol_kind = kind;
+    e.state.value = value;
+    e
+}
+
+/// A dashboard `d_cards` with one widget of `kind` on `entity_id`, mounted over `entity`.
+fn mount_card(
+    id: &str,
+    kind: WidgetKind,
+    span: Span,
+    entity: EntityView,
+) -> (web_sys::Element, impl Drop + use<>) {
+    let house = House::new();
+    house.dashboards_loaded.set(true);
+    house.dashboards.set(vec![DashboardView {
+        dashboard: Dashboard {
+            id: id.into(),
+            name: "Cards".into(),
+            order: 1,
+            widgets: vec![Widget {
+                id: "w1".into(),
+                kind,
+                span,
+                config: WidgetConfig::Entity {
+                    entity_id: entity.id.clone(),
+                    title: None,
+                },
+                pos: None,
+            }],
+            show_header: false,
+        },
+        synthesized: false,
+    }]);
+    house
+        .entities
+        .set([entity].into_iter().map(|e| (e.id.clone(), e)).collect());
+    mount_at(&format!("/dashboards/{id}"), house)
+}
+
+/// The command bodies posted for `entity_id`, once at least `count` have been seen.
+async fn commands(stub: &FetchStub, entity_id: &str, count: usize) -> Vec<String> {
+    let url = format!("/api/v1/entities/{entity_id}/command");
+    for _ in 0..200 {
+        let got: Vec<String> = stub
+            .requests()
+            .into_iter()
+            .filter(|r| r.method == "POST" && r.url == url)
+            .map(|r| r.body)
+            .collect();
+        if got.len() >= count {
+            return got;
+        }
+        gloo_timers::future::TimeoutFuture::new(10).await;
+    }
+    panic!("fewer than {count} commands: {:?}", stub.requests());
+}
+
+#[wasm_bindgen_test]
+async fn a_switch_widget_shows_its_card_and_toggles() {
+    let stub = FetchStub::install();
+    let plug = entity("switch.plug", Kind::Switch, StateValue::OnOff(false));
+    let (host, _app) = mount_card("d_switch", WidgetKind::Switch, Span::X1x1, plug);
+    settle().await;
+    assert!(
+        host.query_selector(".widget-unavailable")
+            .unwrap()
+            .is_none()
+    );
+
+    click(&host, ".widget [role=\"switch\"]");
+    let sent = commands(&stub, "switch.plug", 1).await;
+    assert!(sent[0].contains("turn_on"), "{sent:?}");
+}
+
+#[wasm_bindgen_test]
+async fn a_vacuum_widget_shows_state_and_battery_and_starts_pauses_and_docks() {
+    let stub = FetchStub::install();
+    let mut robot = entity(
+        "vacuum.robot",
+        Kind::Vacuum,
+        StateValue::Vacuum(VacuumState {
+            state: Some("cleaning".into()),
+            battery: Some(73),
+            fan_speed: None,
+        }),
+    );
+    robot.capabilities.vacuum_actions = ["start", "pause", "return_to_base"]
+        .map(String::from)
+        .to_vec();
+    let (host, _app) = mount_card("d_vacuum", WidgetKind::Vacuum, Span::X2x1, robot);
+    settle().await;
+    assert!(text_of(&host, ".widget .vacuum__battery").contains("73"));
+    assert!(!text_of(&host, ".widget .vacuum__sentence").is_empty());
+
+    // Cleaning: the primary button pauses.
+    click(&host, ".widget .vacuum__primary--pause");
+    let sent = commands(&stub, "vacuum.robot", 1).await;
+    assert!(sent[0].contains("\"pause\""), "{sent:?}");
+    click(&host, ".widget .vacuum__home");
+    let sent = commands(&stub, "vacuum.robot", 2).await;
+    assert!(sent[1].contains("return_to_base"), "{sent:?}");
+}
+
+#[wasm_bindgen_test]
+async fn a_docked_vacuum_widget_starts() {
+    let stub = FetchStub::install();
+    let mut robot = entity(
+        "vacuum.dock",
+        Kind::Vacuum,
+        StateValue::Vacuum(VacuumState {
+            state: Some("docked".into()),
+            battery: Some(100),
+            fan_speed: None,
+        }),
+    );
+    robot.capabilities.vacuum_actions = vec!["start".into()];
+    let (host, _app) = mount_card("d_docked", WidgetKind::Vacuum, Span::X2x1, robot);
+    settle().await;
+    click(&host, ".widget .vacuum__primary");
+    let sent = commands(&stub, "vacuum.dock", 1).await;
+    assert!(sent[0].contains("\"start\""), "{sent:?}");
 }

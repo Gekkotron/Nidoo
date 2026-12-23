@@ -15,6 +15,8 @@ use crate::cards::light::LightCard;
 use crate::cards::lock::LockCard;
 use crate::cards::media_player::MediaPlayerCard;
 use crate::cards::sensor::SensorCard;
+use crate::cards::switch::SwitchCard;
+use crate::cards::vacuum::VacuumCard;
 use crate::cards::water_heater::WaterHeaterCard;
 use crate::house::House;
 use crate::i18n::{use_lang, widget_kind_word, widget_placeholder};
@@ -75,6 +77,8 @@ pub fn WidgetView(
                 WidgetKind::WaterHeater => view! { <WaterHeaterCard entity=entity /> }.into_any(),
                 WidgetKind::Lock => view! { <LockCard entity=entity /> }.into_any(),
                 WidgetKind::MediaPlayer => view! { <MediaPlayerCard entity=entity /> }.into_any(),
+                WidgetKind::Switch => view! { <SwitchCard entity=entity /> }.into_any(),
+                WidgetKind::Vacuum => view! { <VacuumCard entity=entity /> }.into_any(),
                 // A kind that takes no entity (an invalid widget): a labelled placeholder.
                 _ => {
                     let lang = use_lang();
