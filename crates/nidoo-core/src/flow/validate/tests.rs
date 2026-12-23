@@ -1887,6 +1887,31 @@ fn mqtt_publish_refuses_the_push_topics() {
 }
 
 #[test]
+fn mqtt_publish_refuses_the_group_definitions() {
+    refused_topics(&[
+        "nidoo/group/living_lights/definition",
+        "nidoo/group/_migrated",
+        "homeassistant/group/living_lights/definition",
+    ]);
+    // The state topic of a group is its command topic too.
+    assert_eq!(
+        publish_topic_error("nidoo/group/living_lights", &ReservedTopics::default()),
+        None
+    );
+}
+
+#[test]
+fn mqtt_publish_refuses_the_network_weather_and_solar_topics() {
+    refused_topics(&[
+        "nidoo/network/nas/definition",
+        "nidoo/network/nas",
+        "nidoo/weather/temperature",
+        "nidoo/solar/cache",
+        "nidoo/solar/availability",
+    ]);
+}
+
+#[test]
 fn mqtt_publish_refuses_discovery_configs() {
     // A discovery config could name the alarm panel as a command topic.
     refused_topics(&["nidoo/switch/x/config", "homeassistant/button/a/b/config"]);
@@ -1909,7 +1934,13 @@ fn mqtt_publish_checks_the_configured_prefixes() {
         trees: vec!["house/push".into()],
         alarm: "house/alarm".into(),
     };
-    for topic in ["ha/ui/x", "house/push/responses", "house/alarm/panel/set"] {
+    for topic in [
+        "ha/ui/x",
+        "ha/group/x/definition",
+        "ha/network/x/definition",
+        "house/push/responses",
+        "house/alarm/panel/set",
+    ] {
         assert!(publish_topic_error(topic, &reserved).is_some(), "{topic}");
     }
     assert_eq!(publish_topic_error("house/esp", &reserved), None);

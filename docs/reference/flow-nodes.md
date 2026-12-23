@@ -557,7 +557,7 @@ Publishes a message on a raw MQTT topic, for a device or script that is not an e
 
 Placeholders use the same syntax as a [`notify`](#notify) text, but the values are written for a machine: no unit, `.` as the decimal mark, on/off as `ON` / `OFF`, text as the entity holds it. So JSON needs doubled braces: `{{"temp":{sensor_id}}}` sends `{"temp":21.5}`. A value that is unknown when the step runs fails the step and nothing is sent.
 
-**Refused topics.** The hub publishes with its own login, which the broker lets write anywhere, so a flow cannot write: anything starting with `$` (`$SYS`); the alarm's tree (`<alarm prefix>/...`, `panel/set` included); the push tree; the UI, flow and flow label topics; `ui`, `automation`, `virtual` and `push` under a discovery prefix; and any `.../config` under a discovery prefix (a discovery config could name a command topic of the alarm). This holds for the configured prefixes, and is checked again when the step runs.
+**Refused topics.** The hub publishes with its own login, which the broker lets write anywhere, so a flow cannot write: anything starting with `$` (`$SYS`); the alarm's tree (`<alarm prefix>/...`, `panel/set` included); the push tree; the UI, flow and flow label topics; `ui`, `automation`, `virtual`, `push`, `weather`, `solar` and `network` under a discovery prefix; the group definitions (`group/<id>/definition`) and `group/_migrated` there (`group/<id>`, which takes a group's commands, is allowed); and any `.../config` under a discovery prefix (a discovery config could name a command topic of the alarm). This holds for the configured prefixes, and is checked again when the step runs.
 
 Outputs: one. The step detail reads `published to <topic>: <payload>`. The step fails when the broker is offline.
 

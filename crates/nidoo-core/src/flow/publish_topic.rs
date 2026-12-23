@@ -6,8 +6,8 @@
 /// prefixes; the hub passes its configured ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReservedTopics {
-    /// Discovery prefixes: their `ui`, `automation`, `virtual` and `push` sub-trees are
-    /// reserved, and so is every `…/config` under them.
+    /// Discovery prefixes: the [`RESERVED_SUBTREES`] under them are reserved, and so are the
+    /// group definitions, the group migration marker and every `…/config`.
     pub discovery: Vec<String>,
     /// Whole reserved trees (the UI documents, flows, flow labels, push).
     pub trees: Vec<String>,
@@ -32,7 +32,24 @@ impl Default for ReservedTopics {
     }
 }
 
-const RESERVED_SUBTREES: [&str; 4] = ["ui", "automation", "virtual", "push"];
+/// The trees under a discovery prefix that only the hub writes. `network` holds the network
+/// watch definitions and `solar` the forecast cache, which the hub reads back.
+const RESERVED_SUBTREES: [&str; 7] = [
+    "ui",
+    "automation",
+    "virtual",
+    "push",
+    "weather",
+    "solar",
+    "network",
+];
+
+/// Whether `rest` (a topic without its discovery prefix) is a group document the hub reads back:
+/// a definition or the migration marker. `group/<id>` itself takes the group's commands, so the
+/// tree is not reserved as a whole.
+fn is_group_document(rest: &str) -> bool {
+    under(rest, "group").is_some_and(|rest| rest == "_migrated" || rest.ends_with("/definition"))
+}
 
 /// What follows `prefix/` in `topic`: empty for the prefix itself, `None` outside the tree.
 fn under<'a>(topic: &'a str, prefix: &str) -> Option<&'a str> {
@@ -79,6 +96,7 @@ pub fn publish_topic_error(topic: &str, reserved: &ReservedTopics) -> Option<Str
         if RESERVED_SUBTREES
             .iter()
             .any(|tree| under(rest, tree).is_some())
+            || is_group_document(rest)
         {
             return Some(format!("`{topic}` is reserved for the hub"));
         }
