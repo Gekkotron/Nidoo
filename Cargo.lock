@@ -3599,7 +3599,7 @@ dependencies = [
  "nidoo-solcast",
  "nidoo-voice",
  "nidoo-watchdog",
- "pbkdf2 0.12.2",
+ "pbkdf2 0.13.0",
  "percent-encoding",
  "ptts",
  "reqwest",
