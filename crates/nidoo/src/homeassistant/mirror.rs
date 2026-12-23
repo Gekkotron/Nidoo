@@ -27,7 +27,7 @@ const SUFFIXES: [&str; 9] = [
 /// (`hvac_action`, a media player's `supported_features`, nearly all of them while the entity
 /// is unavailable), so the mirror keeps the last value of each: a plain state change then
 /// never republishes the config, and controls do not appear and disappear. Features add up.
-const CAPABILITIES: [&str; 14] = [
+const CAPABILITIES: [&str; 15] = [
     "supported_features",
     "supported_color_modes",
     "min_color_temp_kelvin",
@@ -39,6 +39,7 @@ const CAPABILITIES: [&str; 14] = [
     "max_temp",
     "target_temp_step",
     "preset_modes",
+    "fan_speed_list",
     "device_class",
     "unit_of_measurement",
     "state_class",
@@ -374,7 +375,10 @@ mod tests {
         let mut m = mirror();
         let out = m.load(
             Registries::default(),
-            vec![state("switch.plug", "on"), state("vacuum.robot", "docked")],
+            vec![
+                state("switch.plug", "on"),
+                state("water_heater.tank", "eco"),
+            ],
             &[],
         );
         let t = topics(&out);
@@ -392,7 +396,7 @@ mod tests {
             m.entity_of("ha_switch_plug").as_deref(),
             Some("switch.plug")
         );
-        assert_eq!(m.entity_of("ha_vacuum_robot"), None);
+        assert_eq!(m.entity_of("ha_water_heater_tank"), None);
     }
 
     #[test]
@@ -634,5 +638,21 @@ mod tests {
         m.on_state(&json!({"entity_id": "media_player.tv", "new_state": null}));
         let out = m.on_state(&player("playing", json!({"supported_features": 1})));
         assert!(configs(&out)[0].payload.contains(r#"["pause"]"#));
+    }
+
+    #[test]
+    fn a_vacuum_keeps_its_fan_speed_control_while_unavailable() {
+        let mut m = mirror();
+        let vacuum = |word: &str, attributes: Value| {
+            json!({"entity_id": "vacuum.robot",
+                   "new_state": {"entity_id": "vacuum.robot", "state": word,
+                                 "attributes": attributes}})
+        };
+        m.on_state(&vacuum(
+            "docked",
+            json!({"supported_features": 8192 | 32, "fan_speed_list": ["quiet"]}),
+        ));
+        let out = m.on_state(&vacuum("unavailable", json!({})));
+        assert!(configs(&out).is_empty(), "{:?}", topics(&out));
     }
 }
