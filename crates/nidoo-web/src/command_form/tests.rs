@@ -289,3 +289,26 @@ fn select_options_are_listed_from_core() {
         ]
     );
 }
+
+#[test]
+fn retarget_fits_the_white_temperature_to_the_new_light() {
+    // 4000 K (250 mireds) moved to a 2000–2200 K light, as led_tv and led_ceiling are: the
+    // hub would refuse 250 as out of range and the light would not come on.
+    let white = |color_temp| Command::TurnOn {
+        brightness: None,
+        color: None,
+        effect: None,
+        color_temp,
+    };
+    let warm_only = vec![Action {
+        command: white(None),
+        params: vec![Param::Kelvin {
+            key: "color_temp".into(),
+            min_mireds: 454,
+            max_mireds: 500,
+        }],
+    }];
+    assert_eq!(retarget(&white(Some(250)), &warm_only), white(Some(454)));
+    assert_eq!(retarget(&white(Some(600)), &warm_only), white(Some(500)));
+    assert_eq!(retarget(&white(Some(470)), &warm_only), white(Some(470)));
+}
