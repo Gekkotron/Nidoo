@@ -80,6 +80,8 @@
   /* Shape */
   --radius-card: 20px;
   --radius-nav: 24px;
+  /* Small inset panels and alarm rows; the same in both themes. */
+  --radius-m: 12px;
   --card-padding: 12px;
   --card-min-height: 88px;
   --grid-gap: 8px;
