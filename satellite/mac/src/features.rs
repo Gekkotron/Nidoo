@@ -7,7 +7,10 @@
 use std::collections::VecDeque;
 use std::path::Path;
 
+use std::sync::OnceLock;
+
 use anyhow::Context;
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 
@@ -16,10 +19,27 @@ const CONTEXT: usize = 480;
 const MEL_WINDOW: usize = 76;
 pub const EMB_WINDOW: usize = 16;
 
+/// ort's error type carries the `SessionBuilder` it failed on, which is neither
+/// Send nor Sync, so it cannot go through `?` into anyhow. Keep only the message.
+fn ort_err<R>(err: ort::Error<R>) -> anyhow::Error {
+    anyhow::anyhow!("{err}")
+}
+
+/// ort 2.0.0-rc.15 needs one process-wide environment before any session.
+fn environment() -> anyhow::Result<&'static Environment> {
+    static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+    ENV.get_or_init(|| ort::init().build().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|msg| anyhow::anyhow!("{msg}"))
+}
+
 pub fn session(path: &Path) -> anyhow::Result<Session> {
-    Session::builder()?
-        .with_intra_threads(1)?
+    Session::builder(environment()?)
+        .map_err(ort_err)?
+        .with_intra_threads(1)
+        .map_err(ort_err)?
         .commit_from_file(path)
+        .map_err(ort_err)
         .with_context(|| path.display().to_string())
 }
 
@@ -93,7 +113,7 @@ impl Frontend {
     fn step(&mut self) -> anyhow::Result<Option<Vec<f32>>> {
         let input: Vec<f32> = self.raw.iter().copied().collect();
         let n = input.len();
-        let name = self.mel.inputs[0].name.clone();
+        let name = self.mel.inputs()[0].name().to_owned();
         let out = self
             .mel
             .run(ort::inputs![name => Tensor::from_array(([1usize, n], input))?])?;
@@ -109,7 +129,7 @@ impl Frontend {
             self.mels.pop_front();
         }
         let window: Vec<f32> = self.mels.iter().flatten().copied().collect();
-        let name = self.emb.inputs[0].name.clone();
+        let name = self.emb.inputs()[0].name().to_owned();
         let out = self.emb.run(
             ort::inputs![name => Tensor::from_array(([1usize, MEL_WINDOW, 32, 1], window))?],
         )?;
