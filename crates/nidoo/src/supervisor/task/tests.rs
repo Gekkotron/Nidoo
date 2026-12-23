@@ -355,3 +355,99 @@ fn alert_ids_name_their_sensor() {
     assert_eq!(entity_of_alert("supervisor-stuck-x-abc"), None);
     assert_eq!(entity_of_alert("alarm-x"), None);
 }
+
+/// A Zigbee2MQTT linkquality sensor, the real recorded discovery payload (diagnostic).
+const LINKQUALITY_DISCOVERY: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../nidoo-core/tests/fixtures/discovery/sensor__0x5c0272fffea35cfb__linkquality.json"
+));
+const LINKQUALITY_ID: &str = "0x5c0272fffea35cfb_linkquality_zigbee2mqtt";
+const LINKQUALITY_TOPIC: &str = "zigbee2mqtt/rooms/bedroom2/thermometer";
+/// A plain room temperature sensor (no entity category).
+const TEMPERATURE_DISCOVERY: &str = r#"{"unique_id":"living_temperature","name":"Living temperature","object_id":"living_temperature","state_topic":"nidoo/state/living_temperature","device_class":"temperature","unit_of_measurement":"°C","state_class":"measurement"}"#;
+const TEMPERATURE_ID: &str = "living_temperature";
+
+/// A registry with the two sensors above and a value for each.
+fn sensor_registry() -> nidoo_core::registry::Registry {
+    use nidoo_core::registry::{Registry, RegistryConfig};
+    let mut registry = Registry::new(RegistryConfig {
+        discovery_prefixes: vec!["nidoo".to_owned()],
+        ui_prefix: "nidoo/ui".to_owned(),
+        z2m_base: "zigbee2mqtt".to_owned(),
+        reserved: vec!["ui".to_owned(), "automation".to_owned()],
+    });
+    let messages: [(&str, Vec<u8>); 4] = [
+        (
+            "nidoo/sensor/0x5c0272fffea35cfb/linkquality/config",
+            LINKQUALITY_DISCOVERY.as_bytes().to_vec(),
+        ),
+        (
+            "nidoo/sensor/living/temperature/config",
+            TEMPERATURE_DISCOVERY.as_bytes().to_vec(),
+        ),
+        (LINKQUALITY_TOPIC, br#"{"linkquality":120}"#.to_vec()),
+        ("nidoo/state/living_temperature", b"21.5".to_vec()),
+    ];
+    for (topic, payload) in messages {
+        let inbound = registry.route(topic, payload, NOW);
+        registry.apply(inbound);
+    }
+    registry
+}
+
+#[test]
+fn diagnostic_sensors_are_not_supervised_by_default() {
+    let reg = sensor_registry();
+    let picked = pick_sensors(&reg, &HashSet::new(), &SupervisorSettings::default());
+    let ids: Vec<&str> = picked.iter().map(|s| s.id.as_str()).collect();
+    assert!(
+        ids.contains(&TEMPERATURE_ID),
+        "a room temperature is checked: {ids:?}"
+    );
+    assert!(
+        !ids.contains(&LINKQUALITY_ID),
+        "a diagnostic linkquality is not checked: {ids:?}"
+    );
+}
+
+#[test]
+fn watch_diagnostic_brings_diagnostic_sensors_back() {
+    let reg = sensor_registry();
+    let settings = SupervisorSettings {
+        watch_diagnostic: true,
+        ..SupervisorSettings::default()
+    };
+    let picked = pick_sensors(&reg, &HashSet::new(), &settings);
+    let ids: Vec<&str> = picked.iter().map(|s| s.id.as_str()).collect();
+    assert!(ids.contains(&LINKQUALITY_ID), "opted in: {ids:?}");
+    assert!(ids.contains(&TEMPERATURE_ID));
+}
+
+#[test]
+fn upgrading_with_an_open_diagnostic_problem_closes_it_quietly() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = hub_with(None, tmp.path());
+    loaded(&hub, vec![stuck_problem(LINKQUALITY_ID, NOW - 5 * H)]);
+    let reg = sensor_registry();
+    // The run's known set: the open problem keeps the sensor known, as it does in a run.
+    let known: HashSet<String> = HashSet::from([LINKQUALITY_ID.to_owned()]);
+    let sensors = pick_sensors(&reg, &known, &SupervisorSettings::default());
+    assert!(sensors.iter().all(|s| s.id != LINKQUALITY_ID));
+    // The temperature sensor is healthy: its reading changed a minute ago.
+    let readings: Vec<Reading> = sensors
+        .iter()
+        .map(|s| Reading {
+            last_change: Some(NOW - 60),
+            ..reading(&s.id)
+        })
+        .collect();
+    let (step, sent) = hub.supervisor_step(&readings, &ctx(false));
+    assert!(sent.is_empty(), "no push for a diagnostic sensor: {sent:?}");
+    let closed = step
+        .closed
+        .iter()
+        .find(|c| c.problem.entity_id == LINKQUALITY_ID)
+        .expect("the open problem is closed");
+    assert!(closed.silent, "closed quietly, without a recovered push");
+    assert!(hub.supervisor_view().problems.is_empty());
+}
