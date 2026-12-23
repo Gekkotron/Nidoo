@@ -105,7 +105,7 @@ What a Home Assistant user misses in the first week. Each is its own brainstorm.
 - [x] **P2** Flow triggers: a `for` duration on `trigger.state` ("no motion for 5 min") and numeric above/below crossings. Spec: `docs/superpowers/specs/2026-11-20-state-trigger-hold-crossing-design.md`. Done on branch feat/state-trigger-hold-crossing (2026-11-20).
 - [ ] **P2** Flow triggers: a webhook trigger, a raw MQTT topic trigger.
 - [ ] **P2** Flow actions: an HTTP request, an MQTT publish, reusable scripts (a flow called from flows, with parameters).
-- [ ] **P2** Notification channels beyond Android/FCM: ntfy, Telegram, email (SMTP). Also an iOS answer (ntfy covers it).
+- [ ] **P2** Notification channels beyond Android/FCM: ntfy, Telegram, email (SMTP). Also an iOS answer (ntfy covers it). ntfy done 2026-12-23 (T-802): a second channel beside FCM, set up under Settings → Notifications. Telegram and SMTP are still to do.
 - [ ] **P2** Users and login, with long-lived tokens for MCP and scripts (the fix behind most of the security list).
 - [x] **P3** Flows as files: export and import a flow (or all) as JSON, so they live in git like HA's YAML. Done 2026-12-17 (T-043): `GET /api/v1/flow-files/export`, `POST /api/v1/flow-files/import`, Export and Import on the Flows page. A shared catalogue (HA blueprints) is still to do.
 - [x] **P3** English sentences for the Assistant (French only today). Done 2026-12-10 (T-460): English sentences had shipped with the screen's language; now a sentence is read and answered in the language it is written in, whatever the screen's (`nidoo-assist` `sentence_lang`), and a satellite speaks an English answer with the English voice when there is one.

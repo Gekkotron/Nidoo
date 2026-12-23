@@ -24,6 +24,7 @@ use nidoo_core::model::{PatchError, UiOverride};
 use nidoo_core::registry::{Registry, RegistryConfig};
 use nidoo_push::PushService;
 use nidoo_push::fcm::{FcmError, FcmTransport, HttpFcm, ServiceAccount};
+use nidoo_push::ntfy::{self, Ntfy};
 use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::alarm::AlarmHub;
@@ -137,6 +138,20 @@ fn push_transport(cfg: &crate::config::PushConfig) -> Option<Arc<dyn FcmTranspor
     };
     let base = url::Url::parse(FCM_BASE).expect("FCM base URL parses");
     Some(Arc::new(HttpFcm::new(account, base)))
+}
+
+/// The ntfy sender for `[push.ntfy]`, `None` until a server and a topic are set. A camera
+/// snapshot is offered only through the hub's own media proxy (`media_origin`, Frigate's).
+fn push_ntfy(cfg: &crate::config::NtfyConfig, media_origin: Option<&str>) -> Option<Ntfy> {
+    let ntfy = Ntfy::new(cfg.settings(), ntfy::TIMEOUT)?;
+    let Some(origin) = media_origin.map(str::to_owned) else {
+        return Some(ntfy);
+    };
+    Some(ntfy.with_media(Box::new(move |url| {
+        crate::media::is_event_media(url)
+            .then(|| crate::media::proxied(url, &origin))
+            .flatten()
+    })))
 }
 
 /// The `install_id` the web sends in a reply; the app sends its own install id.
@@ -412,10 +427,11 @@ impl Hub {
         let alerts = AlertStore::with_media_origin(media.as_ref().map(|m| m.origin().to_owned()));
         let (engine_tx, engine_rx) = mpsc::unbounded_channel();
         let (ha_command_tx, ha_command_rx) = mpsc::channel(crate::homeassistant::COMMAND_QUEUE);
-        let push = PushService::new(
+        let push = PushService::with_ntfy(
             cfg.push.settings(),
             publisher.clone(),
             push_transport(&cfg.push),
+            push_ntfy(&cfg.push.ntfy, media.as_ref().map(|m| m.origin())),
             clock::now,
         );
         Arc::new_cyclic(|me| Hub {

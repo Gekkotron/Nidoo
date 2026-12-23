@@ -1591,3 +1591,111 @@ async fn phone_answering_home_during_the_entry_delay_disarms() {
     assert_eq!(rig.state(), "disarmed");
     assert!(rig.trigger_alerts().is_empty());
 }
+
+/// Acceptance: with ntfy set and FCM not, a flow `notify` and a triggered alarm both reach the
+/// ntfy server. Real time: the publish is real HTTP, which a paused clock would time out.
+#[tokio::test]
+async fn a_flow_notify_and_a_triggered_alarm_reach_ntfy() {
+    use axum::http::{HeaderMap, Uri};
+    use nidoo_core::model::AlarmMode;
+
+    type Posts = Arc<std::sync::Mutex<Vec<(String, HeaderMap, String)>>>;
+    let posts = Posts::default();
+    let seen = posts.clone();
+    let app = axum::Router::new().fallback(move |uri: Uri, headers: HeaderMap, body: String| {
+        let seen = seen.clone();
+        async move {
+            seen.lock()
+                .unwrap()
+                .push((uri.path().to_owned(), headers, body));
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let mut cfg = Config::default();
+    cfg.topics.discovery_prefixes = vec!["nidoo".to_owned()];
+    cfg.push.ntfy.url = Some(url);
+    cfg.push.ntfy.topic = "house".to_owned();
+    cfg.push.ntfy.token = Some("tk_secret".to_owned());
+    let (tx, mut rx) = mpsc::channel(256);
+    let hub = Hub::new(&cfg, tx);
+    hub.set_connection(ConnectionStatus::Online);
+    house(&hub);
+    let door = entity_id(&hub, "front_door");
+    hub.ingest("fx/front_door", b"closed");
+    hub.set_alarm_settings(AlarmSettings {
+        exit_delay_s: 0,
+        ..enabled_with(&door)
+    })
+    .await
+    .unwrap();
+    let engine = hub.start_engine();
+    let alarm = hub.start_alarm();
+
+    hub.ingest(
+        "nidoo/automation/washer",
+        json!({
+            "id": "washer", "name": "washer", "enabled": true, "mode": "single",
+            "nodes": [
+                { "id": "t", "type": "trigger.manual", "params": {} },
+                { "id": "n", "type": "notify",
+                  "params": { "title": "Washer", "body": "Done" } }
+            ],
+            "edges": [{ "from": "t", "to": "n" }]
+        })
+        .to_string()
+        .as_bytes(),
+    );
+
+    let find = |title: &str, body: &str| {
+        posts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, h, b)| h["x-title"] == title && b.contains(body))
+            .cloned()
+    };
+    let (mut ran, mut armed, mut opened) = (false, false, false);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let (flow, trigger) = loop {
+        // Play the broker: the hub's own publishes come back to it.
+        for p in drain(&mut rx) {
+            hub.ingest_message(&p.topic, p.payload.as_bytes(), p.retain);
+        }
+        ran = ran || hub.run_flow("washer").is_ok();
+        if !armed {
+            let arm = nidoo_core::model::Command::Arm {
+                mode: AlarmMode::Away,
+                code: None,
+            };
+            armed = hub
+                .send_command("nidoo_alarm_house", arm)
+                .await
+                .is_ok_and(|r| r.accepted);
+        }
+        if !opened && hub.alarm_view().state == "armed_away" {
+            opened = true;
+            hub.ingest_message("fx/front_door", b"open", false);
+        }
+        // The arming note has no door in it; the trigger alert names the sensor.
+        if let (Some(flow), Some(trigger)) = (find("Washer", "Done"), find("Alarm", "front_door")) {
+            break (flow, trigger);
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "alarm {}, posts {:?}",
+            hub.alarm_view().state,
+            posts.lock().unwrap()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    for ((path, headers, _), priority) in [(flow, "3"), (trigger, "5")] {
+        assert_eq!(path, "/house");
+        assert_eq!(headers["x-priority"], priority);
+        assert_eq!(headers["authorization"], "Bearer tk_secret");
+    }
+    engine.abort();
+    alarm.abort();
+}

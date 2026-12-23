@@ -291,6 +291,54 @@ pub struct PushConfig {
     pub history_size: usize,
     /// Days an alert stays in the history.
     pub history_days: u64,
+    /// The second push channel.
+    pub ntfy: NtfyConfig,
+}
+
+/// Alerts published to an ntfy server, beside FCM. Off until `url` and `topic` are both set.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct NtfyConfig {
+    /// The ntfy server, `http(s)://…`.
+    pub url: Option<String>,
+    pub topic: String,
+    /// The access token of a protected topic.
+    pub token: Option<String>,
+    /// The address phones reach this hub at; only then does a notification link to it and
+    /// carry a camera snapshot.
+    pub hub_url: Option<String>,
+    pub sends: nidoo_api::NtfySends,
+}
+
+impl fmt::Debug for NtfyConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The topic is all that protects a topic on a public server.
+        let topic = (!self.topic.is_empty()).then_some("***");
+        let token = self.token.as_ref().map(|_| "***");
+        f.debug_struct("NtfyConfig")
+            .field("url", &self.url)
+            .field("topic", &topic)
+            .field("token", &token)
+            .field("hub_url", &self.hub_url)
+            .field("sends", &self.sends)
+            .finish()
+    }
+}
+
+impl NtfyConfig {
+    /// What the sender needs.
+    pub fn settings(&self) -> nidoo_push::ntfy::NtfySettings {
+        nidoo_push::ntfy::NtfySettings {
+            url: self.url.clone().unwrap_or_default(),
+            topic: self.topic.clone(),
+            token: self.token.clone(),
+            hub_url: self.hub_url.clone(),
+            alarm: self.sends.alarm,
+            camera: self.sends.camera,
+            flow: self.sends.flow,
+            device_health: self.sends.device_health,
+        }
+    }
 }
 
 impl Default for PushConfig {
@@ -303,6 +351,7 @@ impl Default for PushConfig {
             max_retries: 10,
             history_size: 100,
             history_days: 7,
+            ntfy: NtfyConfig::default(),
         }
     }
 }
@@ -318,6 +367,7 @@ impl fmt::Debug for PushConfig {
             .field("max_retries", &self.max_retries)
             .field("history_size", &self.history_size)
             .field("history_days", &self.history_days)
+            .field("ntfy", &self.ntfy)
             .finish()
     }
 }
