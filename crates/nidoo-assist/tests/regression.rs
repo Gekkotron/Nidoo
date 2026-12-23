@@ -77,6 +77,7 @@ const ROWS: &[(&str, Expect)] = &[
                 brightness: Some(255),
                 color: Some(Hs { h: 225.0, s: 100.0 }),
                 effect: None,
+                color_temp: None,
             },
             &["light_led"],
         ),
@@ -88,6 +89,7 @@ const ROWS: &[(&str, Expect)] = &[
                 brightness: Some(128),
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             &["light_led"],
         ),
@@ -99,6 +101,7 @@ const ROWS: &[(&str, Expect)] = &[
                 brightness: Some(128),
                 color: Some(Hs { h: 0.0, s: 100.0 }),
                 effect: None,
+                color_temp: None,
             },
             &["light_led"],
         ),
@@ -209,6 +212,7 @@ const ROWS: &[(&str, Expect)] = &[
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             &["switch_tv"],
         ),
@@ -276,6 +280,7 @@ const ROWS: &[(&str, Expect)] = &[
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )]),
     ),
@@ -366,6 +371,7 @@ fn regression_table() {
                         brightness: None,
                         color: None,
                         effect: None,
+                        color_temp: None,
                     }
                 } else {
                     Command::TurnOff

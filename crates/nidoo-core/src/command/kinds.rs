@@ -34,6 +34,7 @@ const PLAIN_ON: Command = Command::TurnOn {
     brightness: None,
     color: None,
     effect: None,
+    color_temp: None,
 };
 
 /// `Toggle` resolved against the current value and `TurnOn` at brightness 0 turned into
@@ -104,14 +105,43 @@ fn current_brightness(m: &Mapper<'_>) -> Option<u8> {
     }
 }
 
+/// The mireds, checked against the range the light advertises.
+fn checked_mireds(m: &Mapper<'_>, mireds: u16) -> Result<u16, CommandError> {
+    let caps = &m.entity.capabilities;
+    let (Some(min), Some(max)) = (caps.min_mireds, caps.max_mireds) else {
+        return Err(CommandError::OutOfRange(
+            "color_temp: this light has no colour temperature".to_owned(),
+        ));
+    };
+    if !(min..=max).contains(&mireds) {
+        return Err(CommandError::OutOfRange(format!(
+            "color_temp {mireds} is outside this light's {min}..={max} mireds"
+        )));
+    }
+    Ok(mireds)
+}
+
+/// The value the device takes: mireds, or Kelvin (rounded down, as Home Assistant does, and
+/// kept inside the published Kelvin range) for a `color_temp_kelvin` light.
+fn device_color_temp(config: &Value, mireds: u16) -> u64 {
+    if config.get("color_temp_kelvin").and_then(Value::as_bool) != Some(true) {
+        return u64::from(mireds);
+    }
+    let kelvin = 1_000_000 / u64::from(mireds.max(1));
+    let bound = |key: &str| config.get(key).and_then(Value::as_u64);
+    let kelvin = bound("min_kelvin").map_or(kelvin, |min| kelvin.max(min));
+    bound("max_kelvin").map_or(kelvin, |max| kelvin.min(max))
+}
+
 fn light(m: &Mapper<'_>) -> Result<Vec<Publish>, CommandError> {
     let json_schema = m.config.get("schema").and_then(Value::as_str) == Some("json");
-    let (brightness, color, effect) = match resolve_on_off(m) {
+    let (brightness, color, effect, color_temp) = match resolve_on_off(m) {
         Command::TurnOn {
             brightness,
             color,
             effect,
-        } => (*brightness, *color, effect.as_deref()),
+            color_temp,
+        } => (*brightness, *color, effect.as_deref(), *color_temp),
         Command::TurnOff => {
             let publish = if json_schema {
                 m.publish(
@@ -132,6 +162,15 @@ fn light(m: &Mapper<'_>) -> Result<Vec<Publish>, CommandError> {
         listed(effect, &m.entity.capabilities.effects, "effect")?;
     }
     let color = color.map(checked_hs).transpose()?;
+    if color.is_some() && color_temp.is_some() {
+        return Err(CommandError::OutOfRange(
+            "give a color or a color_temp, not both".to_owned(),
+        ));
+    }
+    let color_temp = color_temp
+        .map(|mireds| checked_mireds(m, mireds))
+        .transpose()?
+        .map(|mireds| device_color_temp(m.config, mireds));
     let scale = config::brightness_scale(m.config);
     let brightness = brightness.map(|b| device_brightness(b, scale));
     if json_schema {
@@ -144,9 +183,9 @@ fn light(m: &Mapper<'_>) -> Result<Vec<Publish>, CommandError> {
                 .is_none()
                 .then(|| device_brightness(255, scale))
         });
-        return light_json(m, brightness, color, effect);
+        return light_json(m, brightness, color, effect, color_temp);
     }
-    light_default(m, brightness, color, effect, scale)
+    light_default(m, brightness, color, effect, color_temp, scale)
 }
 
 /// JSON schema: one object on `command_topic`.
@@ -155,6 +194,7 @@ fn light_json(
     brightness: Option<u64>,
     color: Option<Hs>,
     effect: Option<&str>,
+    color_temp: Option<u64>,
 ) -> Result<Vec<Publish>, CommandError> {
     let mut object = Map::new();
     object.insert("state".to_owned(), Value::from("ON"));
@@ -163,6 +203,9 @@ fn light_json(
     }
     if let Some(hs) = color {
         object.insert("color".to_owned(), json!({"h": hs.h, "s": hs.s}));
+    }
+    if let Some(color_temp) = color_temp {
+        object.insert("color_temp".to_owned(), Value::from(color_temp));
     }
     if let Some(effect) = effect {
         object.insert("effect".to_owned(), Value::from(effect));
@@ -178,6 +221,7 @@ fn light_default(
     brightness: Option<u64>,
     color: Option<Hs>,
     effect: Option<&str>,
+    color_temp: Option<u64>,
     scale: f64,
 ) -> Result<Vec<Publish>, CommandError> {
     let on_type = m.word("on_command_type", "last");
@@ -207,6 +251,14 @@ fn light_default(
             Some("hs_command_template"),
             &payload,
             &extra,
+        )?);
+    }
+    if let Some(color_temp) = color_temp {
+        out.push(m.publish(
+            "color_temp_command_topic",
+            Some("color_temp_command_template"),
+            &color_temp.to_string(),
+            &[],
         )?);
     }
     if let Some(brightness) = brightness {

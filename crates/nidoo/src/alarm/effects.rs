@@ -153,6 +153,7 @@ impl Hub {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             (true, false) => Command::TurnOff,
             (false, on) => Command::Control {

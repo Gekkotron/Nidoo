@@ -27,7 +27,8 @@ pub enum AlarmMode {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
-    /// `brightness` is 0..=255; `color` carries no brightness; `effect` is one of the light's effects.
+    /// `brightness` is 0..=255; `color` carries no brightness; `effect` is one of the light's
+    /// effects; `color_temp` is in mireds, within the light's range, and excludes `color`.
     TurnOn {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         brightness: Option<u8>,
@@ -35,6 +36,8 @@ pub enum Command {
         color: Option<Hs>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effect: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color_temp: Option<u16>,
     },
     TurnOff,
     Toggle,
@@ -153,6 +156,7 @@ mod tests {
                 brightness: Some(255),
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             Command::TurnOff,
             Command::SetPosition { position: 40 },
