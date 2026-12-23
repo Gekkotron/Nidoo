@@ -22,6 +22,7 @@ fn sensor(id: &str, name: &str) -> Reading {
             changes: 400,
             rest: None,
         }),
+        diagnostic: false,
     }
 }
 

@@ -45,6 +45,7 @@ fn reading(id: &str) -> Reading {
             changes: 400,
             rest: None,
         }),
+        diagnostic: false,
     }
 }
 
@@ -216,7 +217,7 @@ fn ignored_sensors_are_not_supervised() {
         ..SupervisorSettings::default()
     };
     let readings = vec![reading("sensor.a"), reading("sensor.b")];
-    let kept = without_ignored(readings, &settings);
+    let kept = watched(readings, &settings);
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].entity_id, "sensor.a");
 }
@@ -478,6 +479,10 @@ fn watch_diagnostic_brings_diagnostic_sensors_back() {
     let ids: Vec<&str> = picked.iter().map(|s| s.id.as_str()).collect();
     assert!(ids.contains(&LINKQUALITY_ID), "opted in: {ids:?}");
     assert!(ids.contains(&TEMPERATURE_ID));
+    // Each sensor carries its category, so a later switch-off can still drop it.
+    let diagnostic = |id: &str| picked.iter().find(|s| s.id == id).map(|s| s.diagnostic);
+    assert_eq!(diagnostic(LINKQUALITY_ID), Some(true));
+    assert_eq!(diagnostic(TEMPERATURE_ID), Some(false));
 }
 
 #[test]
@@ -507,4 +512,31 @@ fn upgrading_with_an_open_diagnostic_problem_closes_it_quietly() {
         .expect("the open problem is closed");
     assert!(closed.silent, "closed quietly, without a recovered push");
     assert!(hub.supervisor_view().problems.is_empty());
+}
+
+#[tokio::test]
+async fn watch_diagnostic_turned_off_mid_run_stands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = hub_with(None, tmp.path());
+    loaded(&hub, Vec::new());
+    // The run read its sensors while the option was on: a stuck link quality is among them.
+    let stuck = Reading {
+        diagnostic: true,
+        ..reading(LINKQUALITY_ID)
+    };
+    // The option was turned off while the run waited on the database.
+    hub.supervisor_state().settings.watch_diagnostic = false;
+    let (step, sent) = hub.supervisor_step(std::slice::from_ref(&stuck), &ctx(false));
+    assert!(
+        step.opened.is_empty(),
+        "no problem opened: {:?}",
+        step.opened
+    );
+    assert!(sent.is_empty(), "no push: {sent:?}");
+
+    // With the option on, the same reading does open a problem.
+    hub.supervisor_state().settings.watch_diagnostic = true;
+    let (step, sent) = hub.supervisor_step(&[stuck], &ctx(false));
+    assert_eq!(step.opened.len(), 1);
+    assert_eq!(sent.len(), 1);
 }

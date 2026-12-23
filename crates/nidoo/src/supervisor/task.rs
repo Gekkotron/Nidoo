@@ -32,11 +32,13 @@ pub fn silent_paused(link: &ConnectionStatus, bridge: Availability) -> bool {
     !matches!(link, ConnectionStatus::Online) || bridge == Availability::Offline
 }
 
-/// `readings` without the ignored sensors.
-pub(crate) fn without_ignored(readings: Vec<Reading>, s: &SupervisorSettings) -> Vec<Reading> {
+/// `readings` the settings `s` let through: not the ignored sensors, and not the diagnostic
+/// ones unless `watch_diagnostic` is on.
+pub(crate) fn watched(readings: Vec<Reading>, s: &SupervisorSettings) -> Vec<Reading> {
     readings
         .into_iter()
         .filter(|r| !s.ignored.contains(&r.entity_id))
+        .filter(|r| s.watch_diagnostic || !r.diagnostic)
         .collect()
 }
 
@@ -48,6 +50,8 @@ struct Sensor {
     unit: Option<String>,
     value: Option<f64>,
     offline: bool,
+    /// Diagnostic or config, not primary.
+    diagnostic: bool,
 }
 
 impl Hub {
@@ -199,6 +203,7 @@ impl Hub {
                     device_class: s.device_class,
                     unit: s.unit,
                     value: s.value,
+                    diagnostic: s.diagnostic,
                 })
                 .collect();
             rt.observe_bridge(bridge, now);
@@ -208,7 +213,7 @@ impl Hub {
                 factor: sensitivity(settings.sensitivity).factor(),
                 silent_paused: silent_paused(&link, bridge),
             };
-            (without_ignored(readings, &settings), ctx)
+            (watched(readings, &settings), ctx)
         };
 
         let (step, _) = self.supervisor_step(&readings, &ctx);
@@ -270,12 +275,12 @@ impl Hub {
         let rooms = self.supervisor_rooms();
         let (step, sent) = {
             let mut rt = self.supervisor_state();
-            // The settings now, not the ones the run read before its database round: a Mute
-            // or a switch-off meanwhile stands.
+            // The settings now, not the ones the run read before its database round: a Mute,
+            // a switch-off or Watch diagnostic sensors turned off meanwhile stands.
             if !rt.settings.enabled {
                 return (Step::default(), Vec::new());
             }
-            let readings = without_ignored(readings.to_vec(), &rt.settings);
+            let readings = watched(readings.to_vec(), &rt.settings);
             let mut step = rt.engine.step(&readings, ctx);
             let sent = alerts(
                 &mut step,
@@ -340,6 +345,7 @@ fn pick_sensors(
                 unit: e.unit.clone(),
                 value,
                 offline: state.is_some_and(|s| s.availability == Availability::Offline),
+                diagnostic: e.category != EntityCategory::Primary,
             })
         })
         .collect()
