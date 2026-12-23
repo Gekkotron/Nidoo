@@ -210,6 +210,7 @@ impl Hub {
             topic: topic.clone(),
             payload,
             retain: true,
+            qos: 1,
         }) {
             tracing::warn!(%topic, %err, "group publish refused");
         }
@@ -270,17 +271,20 @@ impl Hub {
             topic: config_topic.clone(),
             payload: config.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.publish(Publish {
             topic: groups::topics::availability_topic(prefix, id),
             payload: "online".to_owned(),
             retain: true,
+            qos: 1,
         })?;
         let definition_topic = groups::topics::definition_topic(prefix, id);
         self.publish(Publish {
             topic: definition_topic.clone(),
             payload: definition.clone(),
             retain: true,
+            qos: 1,
         })?;
         match &previous {
             None => {
@@ -291,6 +295,7 @@ impl Hub {
                     topic: groups::topics::state_topic(prefix, id),
                     payload,
                     retain: true,
+                    qos: 1,
                 })?;
             }
             Some(old) if old.kind != spec.kind => {
@@ -298,6 +303,7 @@ impl Hub {
                     topic: groups::topics::config_topic(prefix, old.kind, id),
                     payload: String::new(),
                     retain: true,
+                    qos: 1,
                 })?;
             }
             Some(_) => {}
@@ -329,6 +335,7 @@ impl Hub {
                 topic,
                 payload: String::new(),
                 retain: true,
+                qos: 1,
             })?;
         }
         self.ingest(&definition_topic, b"");
@@ -373,6 +380,7 @@ impl Hub {
             topic: groups::topics::migration_marker_topic(&self.discovery_prefix),
             payload: "1".to_owned(),
             retain: true,
+            qos: 1,
         };
         if let Err(err) = self.publish(marker) {
             tracing::warn!(%err, "group migration marker not published; it will run again");
@@ -425,6 +433,7 @@ impl Hub {
             topic: crate::shutter_mark::marker_topic(&self.ui_prefix),
             payload: "1".to_owned(),
             retain: true,
+            qos: 1,
         };
         if let Err(err) = self.publish(marker) {
             tracing::warn!(%err, "shutter mark marker not published; it will run again");

@@ -29,6 +29,7 @@ impl Hub {
             topic: self.ambiance_topic(&a.id),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_ambiance(&a.id, payload.as_bytes());
         Ok(AmbianceView {
@@ -47,6 +48,7 @@ impl Hub {
             topic: self.ambiance_topic(id),
             payload: String::new(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_ambiance(id, b"");
         Ok(())
