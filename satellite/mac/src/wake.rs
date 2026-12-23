@@ -101,7 +101,7 @@ impl Detector {
         if let Some(head) = &engine.head {
             return Ok(head.prob(&features));
         }
-        let name = engine.cls.inputs()[0].name().to_owned();
+        let name = engine.cls.inputs[0].name.clone();
         let out = engine
             .cls
             .run(ort::inputs![name => Tensor::from_array(([1usize, EMB_WINDOW, 96], features))?])?;
