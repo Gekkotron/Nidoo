@@ -7906,6 +7906,8 @@ html:has(.flow-canvas-screen) {
 
 .dashboard-library__header--lights,
 .dashboard-library__item--lights,
+.dashboard-library__header--switches,
+.dashboard-library__item--switches,
 .dashboard-library__header--flows,
 .dashboard-library__item--flows {
   --node-accent: var(--accent-amber);
@@ -7928,7 +7930,9 @@ html:has(.flow-canvas-screen) {
 }
 
 .dashboard-library__header--media,
-.dashboard-library__item--media {
+.dashboard-library__item--media,
+.dashboard-library__header--vacuums,
+.dashboard-library__item--vacuums {
   --node-accent: var(--accent-violet);
 }
 
