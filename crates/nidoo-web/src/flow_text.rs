@@ -12,6 +12,7 @@ use nidoo_core::model::{Command, Hs, Kind};
 use nidoo_core::vocabulary::Reports;
 use serde_json::Value;
 
+use crate::cards::light::kelvin_of;
 use crate::flows::{humanise, value_text};
 use crate::format::{entity_title, shown_as_light};
 use crate::i18n::Lang;
@@ -227,6 +228,7 @@ fn turn_on_sentence(
     brightness: Option<u8>,
     color: Option<Hs>,
     effect: Option<&str>,
+    color_temp: Option<u16>,
 ) -> String {
     let mut s = format!("{} {e}", flow_text(lang, FlowText::TurnOn));
     if let Some(b) = brightness {
@@ -234,6 +236,9 @@ fn turn_on_sentence(
     }
     if let Some(c) = color {
         s += &t::in_colour(lang, colour_name(c));
+    }
+    if let Some(mireds) = color_temp {
+        s += &t::at_kelvin(lang, kelvin_of(mireds));
     }
     if let Some(fx) = effect {
         s += &t::with_effect(lang, &fx.replace('_', " "));
@@ -250,7 +255,15 @@ fn command_sentence(command: &Command, entity: &str, ctx: &Ctx) -> String {
             brightness,
             color,
             effect,
-        } => turn_on_sentence(lang, &e, *brightness, *color, effect.as_deref()),
+            color_temp,
+        } => turn_on_sentence(
+            lang,
+            &e,
+            *brightness,
+            *color,
+            effect.as_deref(),
+            *color_temp,
+        ),
         Command::TurnOff => verb(FlowText::TurnOff),
         Command::Toggle => verb(FlowText::Toggle),
         Command::Open => verb(FlowText::Open),

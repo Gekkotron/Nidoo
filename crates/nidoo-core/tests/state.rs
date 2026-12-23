@@ -1518,3 +1518,33 @@ fn media_player_color_is_lowercased() {
     );
     assert_eq!(media(&state).color.as_deref(), Some("#3d2466"));
 }
+
+/// A `color_temp_kelvin` light reports Kelvin; the hub keeps mireds.
+#[test]
+fn a_kelvin_light_reports_are_kept_in_mireds() {
+    let json_light = common::entity(
+        "light",
+        json!({
+            "schema": "json", "command_topic": "k/set", "state_topic": "k",
+            "supported_color_modes": ["color_temp"], "color_temp_kelvin": true
+        }),
+    );
+    let default_light = common::entity(
+        "light",
+        json!({
+            "command_topic": "k2/set", "color_temp_state_topic": "k2/ct",
+            "color_temp_command_topic": "k2/ct/set", "color_temp_kelvin": true
+        }),
+    );
+    for (light, topic, payload) in [
+        (&json_light, "k", r#"{"state":"ON","color_temp":2702}"#),
+        (&default_light, "k2/ct", "2702"),
+    ] {
+        let mut state = EntityState::default();
+        assert_eq!(apply(light, &mut state, topic, payload), Applied::Changed);
+        let StateValue::Light(l) = &state.value else {
+            panic!("not a light: {:?}", state.value);
+        };
+        assert_eq!(l.color_temp, Some(370));
+    }
+}

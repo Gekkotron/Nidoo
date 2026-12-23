@@ -196,6 +196,7 @@ pub fn to_flow(id: &str, name: &str, enabled: bool, w: &WakeUp) -> Flow {
                     brightness: None,
                     color: None,
                     effect: None,
+                    color_temp: None,
                 },
             ),
         );

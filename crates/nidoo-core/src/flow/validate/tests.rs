@@ -1673,14 +1673,16 @@ fn command_with_number_cases() {
             &Command::TurnOn {
                 brightness: None,
                 color: Some(colour),
-                effect: None
+                effect: None,
+                color_temp: None,
             },
             127.5
         ),
         Some(Command::TurnOn {
             brightness: Some(128),
             color: Some(colour),
-            effect: None
+            effect: None,
+            color_temp: None,
         })
     );
     assert_eq!(command_with_number(&Command::Toggle, 1.0), None);

@@ -28,6 +28,7 @@ fn switch_on(entity: &str) -> Action {
             brightness: None,
             color: None,
             effect: None,
+            color_temp: None,
         },
     }
 }

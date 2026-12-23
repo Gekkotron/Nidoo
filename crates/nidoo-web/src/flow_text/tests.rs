@@ -559,3 +559,10 @@ fn cards_that_read_a_math_result_name_it() {
     let off = r#"{"id":"a","type":"command","params":{"entity":"led","command":{"type":"turn_off"},"value_from":"half"}}"#;
     assert_eq!(text(off), "Turn off LED");
 }
+
+#[test]
+fn a_colour_temperature_reads_in_kelvin() {
+    let warm = r#"{"id":"c","type":"command","params":{"entity":"lux","command":{"type":"turn_on","color_temp":370}}}"#;
+    assert_eq!(text(warm), "Turn on Entrée at 2700\u{a0}K");
+    assert_eq!(text_in(Lang::Fr, warm), "Allumer Entrée à 2700\u{a0}K");
+}

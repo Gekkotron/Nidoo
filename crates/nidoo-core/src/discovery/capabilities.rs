@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use crate::model::{AlarmMode, Capabilities, CodeFormat, Kind};
 
+/// Home Assistant's default light colour temperature range, in mireds (6535..2000 K).
+const DEFAULT_MIREDS: (u16, u16) = (153, 500);
+
 /// Home Assistant's default climate modes when `modes` is not published.
 const DEFAULT_CLIMATE_MODES: &[&str] = &["auto", "off", "cool", "heat", "dry", "fan_only"];
 /// Home Assistant's default climate fan modes when `fan_modes` is not published.
@@ -118,7 +121,7 @@ fn by_kind(kind: Kind, cfg: &Value) -> Capabilities {
 
 fn light(cfg: &Value) -> Capabilities {
     let json_schema = cfg.get("schema").and_then(Value::as_str) == Some("json");
-    if json_schema {
+    let mut caps = if json_schema {
         Capabilities {
             brightness: boolean(cfg, "brightness", false),
             color_modes: str_list(cfg, "supported_color_modes")
@@ -133,13 +136,16 @@ fn light(cfg: &Value) -> Capabilities {
             ..Capabilities::default()
         }
     } else {
+        let mut color_modes = BTreeSet::new();
+        if has_str(cfg, "rgb_command_topic") {
+            color_modes.insert("rgb".to_owned());
+        }
+        if has_str(cfg, "color_temp_command_topic") {
+            color_modes.insert("color_temp".to_owned());
+        }
         Capabilities {
             brightness: has_str(cfg, "brightness_command_topic"),
-            color_modes: if has_str(cfg, "rgb_command_topic") {
-                BTreeSet::from(["rgb".to_owned()])
-            } else {
-                BTreeSet::new()
-            },
+            color_modes,
             effects: if has_str(cfg, "effect_command_topic") {
                 str_list(cfg, "effect_list").unwrap_or_default()
             } else {
@@ -147,6 +153,37 @@ fn light(cfg: &Value) -> Capabilities {
             },
             ..Capabilities::default()
         }
+    };
+    if caps.color_modes.contains("color_temp") {
+        let (min, max) = mired_range(cfg);
+        caps.min_mireds = Some(min);
+        caps.max_mireds = Some(max);
+    }
+    caps
+}
+
+/// The light's range in mireds from `min_mireds`/`max_mireds` or `min_kelvin`/`max_kelvin`
+/// (the ends swap), preferring the unit `color_temp_kelvin` names.
+fn mired_range(cfg: &Value) -> (u16, u16) {
+    let kelvin = boolean(cfg, "color_temp_kelvin", false);
+    let positive = |key: &str| number(cfg, key).filter(|v| *v >= 1.0);
+    let pick = |mireds: &str, kelvin_key: &str| {
+        let from_mireds = positive(mireds);
+        let from_kelvin = positive(kelvin_key).map(|k| (1_000_000.0 / k).floor());
+        let (first, second) = if kelvin {
+            (from_kelvin, from_mireds)
+        } else {
+            (from_mireds, from_kelvin)
+        };
+        // Saturates: an absurd published value stays a u16.
+        first.or(second).map(|v| v as u16)
+    };
+    let min = pick("min_mireds", "max_kelvin").unwrap_or(DEFAULT_MIREDS.0);
+    let max = pick("max_mireds", "min_kelvin").unwrap_or(DEFAULT_MIREDS.1);
+    if min <= max {
+        (min, max)
+    } else {
+        DEFAULT_MIREDS
     }
 }
 
