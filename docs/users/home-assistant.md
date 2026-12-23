@@ -35,7 +35,7 @@ See the [Settings reference](../reference/configuration.md#home-assistant) for t
 
 ## What shows up
 
-Entities of these kinds come in: lights, switches, `input_boolean` helpers, covers, climate, sensors, binary sensors, locks, fans, media players, scenes and buttons. Other kinds are left out for now.
+Entities of these kinds come in: lights, switches, `input_boolean` helpers, covers, climate, sensors, binary sensors, locks, fans, media players, scenes, buttons and vacuums. Other kinds are left out for now.
 
 Within those, the bridge skips:
 
@@ -46,6 +46,8 @@ Within those, the bridge skips:
 Each entity keeps its Home Assistant device, so the device's name, maker, model and room carry over, and its entities sit together in Nidoo. The room is the device's: an entity you moved to another room in Home Assistant stays with its device in Nidoo. An entity with no device gets a device of its own, in the entity's room. Entity ids in Nidoo start with `ha_`, for example `ha_light_kitchen` for `light.kitchen`.
 
 What each kind can do follows what the entity supports in Home Assistant: a cover without a position only opens, closes and stops; a light shows brightness, colour temperature or colour when it has them; a media player shows only the controls it accepts.
+
+A robot vacuum shows its activity (cleaning, docked, paused, idle, returning or error), with start, pause, stop, return to base, locate and fan speed as far as Home Assistant offers them. The battery level shows when the vacuum entity itself reports it; recent Home Assistant versions give it as a separate battery sensor instead, which comes in like any other sensor. Room and segment cleaning are left out: each maker has its own service for them.
 
 The list follows Home Assistant while the link is up: a new entity appears, a removed or newly disabled one goes away, and a renamed device or a moved device is updated. A new entity that Home Assistant reads from MQTT, or creates hidden or disabled, never comes in, not even for a moment.
 

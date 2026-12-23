@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nidoo_api::{ConnectionStatus, SupervisorSettings};
-use nidoo_core::model::{Availability, Kind, StateValue};
+use nidoo_core::model::{Availability, EntityCategory, Kind, StateValue};
+use nidoo_core::registry::Registry;
 use nidoo_watchdog::supervisor::{Baseline, Ctx, Reading, Step, Supervisor, alerts, baseline};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
@@ -289,43 +290,57 @@ impl Hub {
         (step, sent)
     }
 
-    /// The registry's numeric sensors (secret ones never). A sensor whose value is no longer
-    /// a number stays supervised while it has a baseline or an open problem, so a sensor
-    /// sending garbage is not dropped from its own checks.
-    fn supervised_sensors(&self, settings: &SupervisorSettings) -> Vec<Sensor> {
-        let known: HashSet<String> = {
-            let rt = self.supervisor_state();
-            rt.baselines
-                .keys()
-                .cloned()
-                .chain(rt.engine.open().map(|p| p.entity_id.clone()))
-                .collect()
-        };
-        let reg = self.read();
-        reg.entities()
-            .filter(|e| e.kind == Kind::Sensor)
-            .filter(|e| !e.capabilities.generic.as_ref().is_some_and(|g| g.secret))
-            .filter(|e| !settings.ignored.contains(&e.unique_id))
-            .filter_map(|e| {
-                let state = reg.state(&e.unique_id);
-                let value = state.and_then(|s| match s.value {
-                    StateValue::Number(x) if x.is_finite() => Some(x),
-                    _ => None,
-                });
-                if value.is_none() && !known.contains(&e.unique_id) {
-                    return None;
-                }
-                Some(Sensor {
-                    id: e.unique_id.clone(),
-                    name: e.name.clone(),
-                    device_class: e.device_class.clone(),
-                    unit: e.unit.clone(),
-                    value,
-                    offline: state.is_some_and(|s| s.availability == Availability::Offline),
-                })
-            })
+    /// The entities the supervisor knows: a baseline or an open problem.
+    fn supervised_known(&self) -> HashSet<String> {
+        let rt = self.supervisor_state();
+        rt.baselines
+            .keys()
+            .cloned()
+            .chain(rt.engine.open().map(|p| p.entity_id.clone()))
             .collect()
     }
+
+    /// The registry's numeric sensors that the supervisor checks, see [`pick_sensors`].
+    fn supervised_sensors(&self, settings: &SupervisorSettings) -> Vec<Sensor> {
+        let known = self.supervised_known();
+        pick_sensors(&self.read(), &known, settings)
+    }
+}
+
+/// The registry's numeric sensors the supervisor checks: not secret, not ignored, and not
+/// diagnostic or config unless `watch_diagnostic` is on. A sensor whose value is no longer a
+/// number stays supervised while it is `known` (has a baseline or an open problem), so a
+/// sensor sending garbage is not dropped from its own checks. A diagnostic sensor left out
+/// drops out of the readings, so its open problem closes silently, with no push.
+fn pick_sensors(
+    reg: &Registry,
+    known: &HashSet<String>,
+    settings: &SupervisorSettings,
+) -> Vec<Sensor> {
+    reg.entities()
+        .filter(|e| e.kind == Kind::Sensor)
+        .filter(|e| !e.capabilities.generic.as_ref().is_some_and(|g| g.secret))
+        .filter(|e| !settings.ignored.contains(&e.unique_id))
+        .filter(|e| settings.watch_diagnostic || e.category == EntityCategory::Primary)
+        .filter_map(|e| {
+            let state = reg.state(&e.unique_id);
+            let value = state.and_then(|s| match s.value {
+                StateValue::Number(x) if x.is_finite() => Some(x),
+                _ => None,
+            });
+            if value.is_none() && !known.contains(&e.unique_id) {
+                return None;
+            }
+            Some(Sensor {
+                id: e.unique_id.clone(),
+                name: e.name.clone(),
+                device_class: e.device_class.clone(),
+                unit: e.unit.clone(),
+                value,
+                offline: state.is_some_and(|s| s.availability == Availability::Offline),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
