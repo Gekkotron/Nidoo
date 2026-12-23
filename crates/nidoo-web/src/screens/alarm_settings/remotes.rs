@@ -1,5 +1,6 @@
 use super::fields::EntityName;
 use super::{ACTIONS, Draft, action_from_key, action_text, next_signal};
+use crate::components::state::EmptyState;
 use crate::entity_picker::EntityAddButton;
 use crate::entity_picker::needs::{is_remote, keep};
 use crate::house::House;
@@ -33,7 +34,7 @@ pub(super) fn RemotesSection(draft: Draft, house: House) -> impl IntoView {
         <section class="sheet__panel alarm-section">
             <h2 class="sheet__heading">{move || t(AlarmText::RemotesTitle)}</h2>
             <Show when=move || !any_remote.get()>
-                <p class="settings__hint">{move || t(AlarmText::RemotesEmpty)}</p>
+                <EmptyState title=move || t(AlarmText::RemotesEmpty) />
             </Show>
             <ul class="alarm-rows">
                 {move || {

@@ -4,6 +4,7 @@
 //! left to fix comes back running, which sends the browser home. A section whose problems no form
 //! reaches (advanced, climate) opens as JSON.
 
+use crate::components::state::ErrorLine;
 use leptos::prelude::*;
 use nidoo_api::{ConfigProblem, SetupStatus};
 use serde_json::Value;
@@ -253,9 +254,7 @@ pub fn JsonSectionForm(
             }
             .into_any(),
             Err(e) => view! {
-                <p class="settings__empty" role="alert">
-                    {format!("{} {e}", st(SetupText::LoadFailed))}
-                </p>
+                <ErrorLine message=format!("{} {e}", st(SetupText::LoadFailed)) />
             }
             .into_any(),
         })

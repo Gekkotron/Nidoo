@@ -3,6 +3,7 @@
 //! it (after an inline "are you sure?") and, once allowed, a button that says a test sentence on
 //! that satellite alone.
 
+use crate::components::state::{EmptyState, ErrorLine};
 use std::collections::BTreeMap;
 
 use gloo_timers::future::TimeoutFuture;
@@ -547,7 +548,7 @@ fn SatelliteRow(
             </div>
             {asking}
             <div class="alarm-row__body">{allowed} {mute} {music} {speech} {room_picker}</div>
-            {move || failed().map(|e| view! { <p class="satellite__error" role="alert">{e}</p> })}
+            {move || failed().map(|e| view! { <ErrorLine message=e /> })}
         </li>
     }
 }
@@ -642,7 +643,7 @@ fn SayBox(satellites: Memo<Vec<Satellite>>) -> impl IntoView {
                     view! { <p class="settings__hint say-box__done" role="status">{said_on(lang(), n)}</p> }
                         .into_any()
                 }
-                Some(Err(e)) => view! { <p class="say-box__error" role="alert">{e}</p> }.into_any(),
+                Some(Err(e)) => view! { <ErrorLine message=e /> }.into_any(),
                 None => ().into_any(),
             }}
         </section>
@@ -676,8 +677,10 @@ pub fn SoundSettingsPage() -> impl IntoView {
                     when=move || list.with(|l| !l.is_empty())
                     fallback=move || {
                         view! {
-                            <p class="settings__empty">{move || t(SoundText::Empty)}</p>
-                            <p class="settings__hint">{move || t(SoundText::EmptyHint)}</p>
+                            <EmptyState
+                                title=move || t(SoundText::Empty)
+                                hint=move || t(SoundText::EmptyHint)
+                            />
                         }
                     }
                 >

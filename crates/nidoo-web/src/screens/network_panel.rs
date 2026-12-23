@@ -1,5 +1,6 @@
 //! The Network panel of a device's sheet: watch the device by ping from its own page.
 
+use crate::components::state::ErrorLine;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -276,7 +277,7 @@ fn PanelBody(device_id: String, device_name: String) -> impl IntoView {
                     </label>
                 </div>
                 <p class="settings__hint">{hint}</p>
-                {move || error.get().map(|e| view! { <p class="home-settings__error">{e}</p> })}
+                {move || error.get().map(|e| view! { <ErrorLine message=e /> })}
                 <Show when=move || {
                     watch.with(|w| w.as_ref().is_some_and(|w| w.status.state == WatchState::CannotPing))
                 }>

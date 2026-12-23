@@ -1,6 +1,7 @@
 //! The Home panel in Settings: the five home-header settings and the off-peak hours behind one
 //! Save.
 
+use crate::components::state::ErrorLine;
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::task::spawn_local;
@@ -609,7 +610,7 @@ pub fn HomeSettingsPanel() -> impl IntoView {
                         Message::Key(k) => t(*k).to_owned(),
                         Message::Raw(raw) => raw.clone(),
                     };
-                    view! { <p class="home-settings__error">{text}</p> }
+                    view! { <ErrorLine message=text /> }
                 })
             })
         }

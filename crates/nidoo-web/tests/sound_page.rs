@@ -488,7 +488,7 @@ async fn the_say_box_shows_why_it_failed() {
     all(&m.host, ".say-box__send").remove(0).click();
     settle().await;
     assert_eq!(
-        texts(&m.host, ".say-box__error"),
+        texts(&m.host, ".say-box .error-line"),
         ["no satellite can speak in this room"]
     );
     assert_eq!(input.value(), "Hello", "the text stays to try again");
@@ -553,7 +553,7 @@ async fn a_failed_row_test_shows_the_reason_under_that_row() {
     settle().await;
     let rows = all(&m.host, ".sound-row");
     let reason = |row: &web_sys::HtmlElement| {
-        row.query_selector(".satellite__error")
+        row.query_selector(".error-line")
             .unwrap()
             .and_then(|e| e.text_content())
     };
@@ -618,12 +618,7 @@ async fn confirming_remove_asks_the_hub_to_forget_that_satellite() {
     settle().await;
     assert_eq!(removes(&stub), [REMOVE_BEDROOM]);
     assert!(m.host.query_selector(".confirm").unwrap().is_none());
-    assert!(
-        m.host
-            .query_selector(".satellite__error")
-            .unwrap()
-            .is_none()
-    );
+    assert!(m.host.query_selector(".error-line").unwrap().is_none());
 }
 
 #[wasm_bindgen_test]
@@ -644,7 +639,7 @@ async fn a_failed_remove_shows_the_reason_under_that_row() {
     settle().await;
     let rows = all(&m.host, ".sound-row");
     let reason = rows[0]
-        .query_selector(".satellite__error")
+        .query_selector(".error-line")
         .unwrap()
         .and_then(|e| e.text_content());
     assert_eq!(reason.as_deref(), Some("the sound service is offline"));
