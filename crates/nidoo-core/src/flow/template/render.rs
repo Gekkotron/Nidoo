@@ -103,6 +103,47 @@ impl Template {
         out
     }
 
+    /// The text with every placeholder written for a machine: numbers with a `.` and no unit,
+    /// on/off as `ON`/`OFF`, text as it is. A missing value is an error, not a `?` a device
+    /// would take for data.
+    pub fn render_raw(
+        &self,
+        lookup: &dyn Fn(&str) -> Option<Reading>,
+        trigger: Option<&Reading>,
+    ) -> Result<String, TemplateError> {
+        let read = |expr: &Expr| match expr {
+            Expr::Entity(id) => lookup(id),
+            Expr::Trigger => trigger.cloned(),
+            _ => None,
+        };
+        let mut out = String::new();
+        for part in &self.parts {
+            let (expr, decimals) = match part {
+                Part::Text(text) => {
+                    out.push_str(text);
+                    continue;
+                }
+                Part::Value { expr, decimals } => (expr, *decimals),
+            };
+            let number = |n: f64| format_number(n, decimals, Lang::En);
+            let value = match expr {
+                Expr::Entity(_) | Expr::Trigger => read(expr).and_then(|r| match r.value {
+                    Scalar::Bool(on) => Some(if on { "ON" } else { "OFF" }.to_owned()),
+                    Scalar::Text(text) => Some(text),
+                    Scalar::Number(n) => n.is_finite().then(|| number(n)),
+                }),
+                _ => eval(expr, &read).map(|(n, _)| number(n)),
+            };
+            let value = value.ok_or_else(|| {
+                let mut name = String::new();
+                label_expr(expr, &|_| None, &mut name);
+                TemplateError::new(format!("no value for `{name}`"))
+            })?;
+            out.push_str(&value);
+        }
+        Ok(out)
+    }
+
     /// The template as typed, with each entity id replaced by `name(id)` (the id when `None`).
     pub fn label(&self, name: &dyn Fn(&str) -> Option<String>) -> String {
         let mut out = String::new();
@@ -296,6 +337,32 @@ mod tests {
     #[test]
     fn escaped_braces_render_literally() {
         assert_eq!(en("{{t}} {t:0}"), "{t} 10\u{a0}°C");
+    }
+
+    #[test]
+    fn raw_values_are_for_machines() {
+        let raw = |text: &str| parse(text).unwrap().render_raw(&house, None);
+        assert_eq!(
+            raw("{{\"t\":{t},\"h\":{hum}}}").unwrap(),
+            "{\"t\":10.1,\"h\":77}"
+        );
+        assert_eq!(
+            raw("{door} {cond} {mode}").unwrap(),
+            "ON partly_cloudy eco_mode"
+        );
+        assert_eq!(raw("{max - min:2}").unwrap(), "5.40");
+        assert_eq!(raw("{1 / 3}").unwrap(), "0.33");
+    }
+
+    #[test]
+    fn raw_values_name_what_is_missing() {
+        let raw = |text: &str| parse(text).unwrap().render_raw(&house, None);
+        assert_eq!(raw("{gone}").unwrap_err().reason, "no value for `gone`");
+        assert_eq!(
+            raw("{trigger}").unwrap_err().reason,
+            "no value for `trigger`"
+        );
+        assert_eq!(raw("{t / 0}").unwrap_err().reason, "no value for `t / 0`");
     }
 
     #[test]

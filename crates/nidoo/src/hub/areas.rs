@@ -72,6 +72,7 @@ impl Hub {
             topic: topic.clone(),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest(&topic, payload.as_bytes());
         Ok(area_views(&self.read()))
@@ -83,6 +84,7 @@ impl Hub {
             topic: format!("{}/_types", self.ui_prefix),
             payload: nidoo_core::types::table_json().to_owned(),
             retain: true,
+            qos: 1,
         })
     }
 
@@ -242,6 +244,7 @@ impl Hub {
             topic: config_topic.clone(),
             payload: config.clone(),
             retain: true,
+            qos: 1,
         })?;
         if let Some(old) = previous.as_deref().filter(|old| {
             *old != config_topic && virtuals::is_config_topic(&self.discovery_prefix, id, old)
@@ -250,6 +253,7 @@ impl Hub {
                 topic: old.to_owned(),
                 payload: String::new(),
                 retain: true,
+                qos: 1,
             })?;
         }
         self.ingest(&config_topic, config.as_bytes());
@@ -276,6 +280,7 @@ impl Hub {
                 topic: topic.clone(),
                 payload: state.clone(),
                 retain: true,
+                qos: 1,
             })?;
             self.ingest(&topic, state.as_bytes());
         }
@@ -297,11 +302,13 @@ impl Hub {
             topic: config_topic.clone(),
             payload: String::new(),
             retain: true,
+            qos: 1,
         })?;
         self.publish(Publish {
             topic: virtuals::state_topic(&self.discovery_prefix, id),
             payload: String::new(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest(&config_topic, b"");
         Ok(())
@@ -318,6 +325,7 @@ impl Hub {
             topic: topic.clone(),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest(&topic, payload.as_bytes());
         self.entity_view(id)

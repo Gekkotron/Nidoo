@@ -7,6 +7,7 @@ mod command;
 mod fields;
 mod flow_ops;
 mod if_node;
+mod mqtt;
 mod notify;
 mod switch;
 mod trigger;
@@ -31,6 +32,7 @@ use command::{command_fields, delay_fields, limit_fields};
 use fields::TextField;
 use flow_ops::{backup_run_fields, flow_enable_fields, flow_label_fields};
 use if_node::if_fields;
+use mqtt::mqtt_fields;
 use notify::{notify_fields, speak_fields};
 use switch::switch_fields;
 use trigger::{
@@ -187,6 +189,7 @@ fn node_editor_body(
         NodeKind::Ask(_) => FlowText::Ask,
         NodeKind::Switch(_) => FlowText::SwitchCard,
         NodeKind::TimeBetween(_) => FlowText::TimeCard,
+        NodeKind::MqttPublish(_) => FlowText::NodeMqtt,
         NodeKind::Math(_) => FlowText::MathCard,
     };
     let id_display = id.clone();
@@ -320,6 +323,7 @@ fn kind_fields(form: Form, id: String, kind: NodeKind) -> impl IntoView {
         NodeKind::FlowEnable(p) => flow_enable_fields(form, id, p).into_any(),
         NodeKind::FlowLabel(p) => flow_label_fields(form, id, p).into_any(),
         NodeKind::BackupRun(p) => backup_run_fields(form, id, p).into_any(),
+        NodeKind::MqttPublish(p) => mqtt_fields(form, id, p).into_any(),
         NodeKind::Notify(p) => notify_fields(form, id, p).into_any(),
         NodeKind::Speak(p) => speak_fields(form, id, p).into_any(),
         NodeKind::Ask(p) => ask_fields(form, id, p).into_any(),
