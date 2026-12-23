@@ -58,11 +58,14 @@ pub enum WidgetKind {
     WaterHeater,
     /// A media player card: two columns wide.
     MediaPlayer,
+    Switch,
+    /// A vacuum card: two columns wide, for its drawing beside the buttons.
+    Vacuum,
 }
 
 impl WidgetKind {
     /// Every kind, in declaration order. `all_kinds_listed` fails to build when a kind is missing.
-    pub const ALL: [WidgetKind; 12] = [
+    pub const ALL: [WidgetKind; 14] = [
         WidgetKind::Light,
         WidgetKind::Cover,
         WidgetKind::Climate,
@@ -75,6 +78,8 @@ impl WidgetKind {
         WidgetKind::Camera,
         WidgetKind::WaterHeater,
         WidgetKind::MediaPlayer,
+        WidgetKind::Switch,
+        WidgetKind::Vacuum,
     ];
 }
 
@@ -199,11 +204,12 @@ pub fn allowed_spans(kind: WidgetKind) -> &'static [Span] {
         | WidgetKind::Sensor
         | WidgetKind::FlowButton
         | WidgetKind::WaterHeater
+        | WidgetKind::Switch
         | WidgetKind::EnergyStat => &[X1x1, X2x1],
         WidgetKind::RoomGroup => &[X1x1, X2x1, X2x2],
         WidgetKind::HistoryChart => &[X2x1, X2x2, X1x2],
         WidgetKind::Camera => &[X2x1, X2x2, X1x2, X4x2, X6x3],
-        WidgetKind::MediaPlayer => &[X2x1, X2x2],
+        WidgetKind::MediaPlayer | WidgetKind::Vacuum => &[X2x1, X2x2],
     }
 }
 
@@ -256,6 +262,8 @@ mod tests {
                 WidgetKind::Camera => 9,
                 WidgetKind::WaterHeater => 10,
                 WidgetKind::MediaPlayer => 11,
+                WidgetKind::Switch => 12,
+                WidgetKind::Vacuum => 13,
             };
             assert_eq!(i, index, "{kind:?}");
         }
@@ -292,6 +300,20 @@ mod tests {
             allowed_spans(WidgetKind::Camera),
             &[Span::X2x1, Span::X2x2, Span::X1x2, Span::X4x2, Span::X6x3]
         );
+        assert_eq!(allowed_spans(WidgetKind::Switch), &[Span::X1x1, Span::X2x1]);
+        assert_eq!(allowed_spans(WidgetKind::Vacuum), &[Span::X2x1, Span::X2x2]);
+    }
+
+    #[test]
+    fn switch_and_vacuum_wire_names() {
+        for (kind, wire) in [
+            (WidgetKind::Switch, "switch"),
+            (WidgetKind::Vacuum, "vacuum"),
+        ] {
+            let json = format!("\"{wire}\"");
+            assert_eq!(serde_json::to_string(&kind).unwrap(), json);
+            assert_eq!(serde_json::from_str::<WidgetKind>(&json).unwrap(), kind);
+        }
     }
 
     #[test]

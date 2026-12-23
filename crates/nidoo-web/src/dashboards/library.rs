@@ -64,11 +64,13 @@ fn make_widget(kind: WidgetKind, config: WidgetConfig) -> Widget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Section {
     Lights,
+    Switches,
     Covers,
     Climates,
     Sensors,
     WaterHeaters,
     MediaPlayers,
+    Vacuums,
     Locks,
     Cameras,
     Rooms,
@@ -83,6 +85,8 @@ impl Section {
             lang,
             match self {
                 Self::Lights => DashText::SectionLights,
+                Self::Switches => DashText::SectionSwitches,
+                Self::Vacuums => DashText::SectionVacuums,
                 Self::Covers => DashText::SectionCovers,
                 Self::Climates => DashText::SectionClimate,
                 Self::Sensors => DashText::SectionSensors,
@@ -102,6 +106,8 @@ impl Section {
     fn suffix(self) -> &'static str {
         match self {
             Self::Lights => "lights",
+            Self::Switches => "switches",
+            Self::Vacuums => "vacuums",
             Self::Covers => "covers",
             Self::Climates => "climates",
             Self::Sensors => "sensors",
@@ -235,6 +241,8 @@ pub fn entries(
     for e in entities.values().filter(|e| e.is_primary()) {
         let card = match e.kind {
             Kind::Light => Some((Section::Lights, WidgetKind::Light)),
+            Kind::Switch => Some((Section::Switches, WidgetKind::Switch)),
+            Kind::Vacuum => Some((Section::Vacuums, WidgetKind::Vacuum)),
             Kind::Cover => Some((Section::Covers, WidgetKind::Cover)),
             Kind::Climate => Some((Section::Climates, WidgetKind::Climate)),
             Kind::Sensor => Some((Section::Sensors, WidgetKind::Sensor)),

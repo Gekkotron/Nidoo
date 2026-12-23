@@ -171,7 +171,9 @@ pub fn validate_widget(w: &Widget) -> Result<(), String> {
         | WidgetKind::Lock
         | WidgetKind::Sensor
         | WidgetKind::WaterHeater
-        | WidgetKind::MediaPlayer => matches!(w.config, WidgetConfig::Entity { .. }),
+        | WidgetKind::MediaPlayer
+        | WidgetKind::Switch
+        | WidgetKind::Vacuum => matches!(w.config, WidgetConfig::Entity { .. }),
         WidgetKind::Camera => match &w.config {
             WidgetConfig::Cameras { cameras, .. } => return validate_cameras(cameras),
             _ => false,

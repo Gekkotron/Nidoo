@@ -127,6 +127,23 @@ fn flow_button_requires_flow_config() {
 }
 
 #[test]
+fn switch_and_vacuum_take_an_entity() {
+    for (kind, span) in [
+        (WidgetKind::Switch, Span::X1x1),
+        (WidgetKind::Vacuum, Span::X2x1),
+    ] {
+        assert!(validate_widget(&widget(kind, span, entity_config())).is_ok());
+        let area = WidgetConfig::Area {
+            area_id: "salon".into(),
+            title: None,
+        };
+        assert!(validate_widget(&widget(kind, span, area)).is_err());
+    }
+    assert!(validate_widget(&widget(WidgetKind::Vacuum, Span::X1x1, entity_config())).is_err());
+    assert!(validate_widget(&widget(WidgetKind::Switch, Span::X2x2, entity_config())).is_err());
+}
+
+#[test]
 fn list_sorted_by_order() {
     let mut store = DashboardStore::new();
     store.apply("c", &payload("c", 3));
