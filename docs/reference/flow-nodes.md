@@ -545,7 +545,7 @@ Publishes a message on a raw MQTT topic, for a device or script that is not an e
 
 | Param | Type | Description |
 | --- | --- | --- |
-| `topic` | string | Required. The exact topic, without `+` or `#`. Placeholders are not filled here. |
+| `topic` | string | Required. The exact topic, without `+` or `#`, at most 65535 bytes. Placeholders are not filled here. |
 | `payload` | string, optional | The message; may be empty (with `retain`, an empty message clears a retained one). Takes `{entity_id}` and `{trigger}` placeholders. |
 | `qos` | 0 or 1, optional | 0 (at most once, the default) or 1 (at least once). |
 | `retain` | bool, optional | Whether the broker keeps the message for later subscribers. Default `false`. |
@@ -555,9 +555,9 @@ Publishes a message on a raw MQTT topic, for a device or script that is not an e
     "topic": "cmnd/kettle/POWER", "payload": "ON", "qos": 1 } }
 ```
 
-Placeholders use the same syntax as a [`notify`](#notify) text, but the values are written for a machine: no unit, `.` as the decimal mark, on/off as `ON` / `OFF`, text as the entity holds it. So JSON needs doubled braces: `{{"temp":{sensor_id}}}` sends `{"temp":21.5}`. A value that is unknown when the step runs fails the step and nothing is sent.
+Placeholders use the same syntax as a [`notify`](#notify) text, but the values are written for a machine: no unit, `.` as the decimal mark, a number at its full value (up to 15 significant digits) unless `:N` asks for `N` decimals, on/off as `ON` / `OFF`, text as the entity holds it. So JSON needs doubled braces: `{{"temp":{sensor_id}}}` sends `{"temp":21.5}`. A value that is unknown when the step runs fails the step and nothing is sent.
 
-**Refused topics.** The hub publishes with its own login, which the broker lets write anywhere, so a flow cannot write: anything starting with `$` (`$SYS`); the alarm's tree (`<alarm prefix>/...`, `panel/set` included); the push tree; the UI, flow and flow label topics; `ui`, `automation`, `virtual`, `push`, `weather`, `solar` and `network` under a discovery prefix; the group definitions (`group/<id>/definition`) and `group/_migrated` there (`group/<id>`, which takes a group's commands, is allowed); and any `.../config` under a discovery prefix (a discovery config could name a command topic of the alarm). This holds for the configured prefixes, and is checked again when the step runs.
+**Refused topics.** The hub publishes with its own login, which the broker lets write anywhere, so a flow cannot write: anything starting with `$` (`$SYS`); the alarm's tree (`<alarm prefix>/...`, `panel/set` included); the push tree; the UI, flow and flow label topics; `ui`, `automation`, `virtual`, `push`, `weather`, `solar` and `network` under a discovery prefix; the group definitions (`group/<id>/definition`) and `group/_migrated` there (`group/<id>`, which takes a group's commands, is allowed); the mirrored [Home Assistant](../users/home-assistant.md) entities under `ha/` there, their state and availability and the bridge's (`ha/<object id>/set` and `ha/<object id>/<field>/set`, which send a command to the entity, are allowed); and any `.../config` under a discovery prefix (a discovery config could name a command topic of the alarm). This holds for the configured prefixes, and is checked again when the step runs.
 
 Outputs: one. The step detail reads `published to <topic>: <payload>`. The step fails when the broker is offline.
 

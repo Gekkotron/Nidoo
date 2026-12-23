@@ -125,7 +125,10 @@ impl Template {
                 }
                 Part::Value { expr, decimals } => (expr, *decimals),
             };
-            let number = |n: f64| format_number(n, decimals, Lang::En);
+            let number = |n: f64| match decimals {
+                Some(_) => format_number(n, decimals, Lang::En),
+                None => raw_number(n),
+            };
             let value = match expr {
                 Expr::Entity(_) | Expr::Trigger => read(expr).and_then(|r| match r.value {
                     Scalar::Bool(on) => Some(if on { "ON" } else { "OFF" }.to_owned()),
@@ -161,6 +164,17 @@ impl Template {
             }
         }
         out
+    }
+}
+
+/// A number written for a machine when no decimals are asked: its full value, cut to 15
+/// significant digits so arithmetic noise (`30.299999999999997`) is not sent; never `-0`.
+fn raw_number(n: f64) -> String {
+    let n: f64 = format!("{n:.14e}").parse().unwrap_or(n);
+    if n == 0.0 {
+        "0".to_owned()
+    } else {
+        format!("{n}")
     }
 }
 
@@ -351,7 +365,19 @@ mod tests {
             "ON partly_cloudy eco_mode"
         );
         assert_eq!(raw("{max - min:2}").unwrap(), "5.40");
-        assert_eq!(raw("{1 / 3}").unwrap(), "0.33");
+        assert_eq!(raw("{1 / 3:2}").unwrap(), "0.33");
+    }
+
+    #[test]
+    fn raw_values_keep_their_precision_unless_decimals_are_asked() {
+        let raw = |text: &str| parse(text).unwrap().render_raw(&house, None);
+        assert_eq!(raw("{48.8566 * 1}").unwrap(), "48.8566");
+        assert_eq!(raw("{0.004 * 1}").unwrap(), "0.004");
+        assert_eq!(raw("{1 / 3}").unwrap(), "0.333333333333333");
+        // Float noise from the arithmetic is not sent: 10.1 * 3 is 30.299999999999997.
+        assert_eq!(raw("{t * 3}").unwrap(), "30.3");
+        assert_eq!(raw("{0 * -1}").unwrap(), "0");
+        assert_eq!(raw("{0.004:2}").unwrap(), "0.00");
     }
 
     #[test]
