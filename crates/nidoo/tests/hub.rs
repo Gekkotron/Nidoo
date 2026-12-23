@@ -148,6 +148,7 @@ async fn set_override_publishes_retained_and_applies() {
             topic: format!("nidoo/ui/{SWITCH_ID}"),
             payload: r#"{"asLight":true,"showAs":"light"}"#.to_owned(),
             retain: true,
+            qos: 1,
         }
     );
     assert_eq!(
@@ -166,6 +167,7 @@ async fn set_override_publishes_retained_and_applies() {
             topic: format!("nidoo/ui/{SWITCH_ID}"),
             payload: String::new(),
             retain: true,
+            qos: 1,
         }
     );
 

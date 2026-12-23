@@ -20,6 +20,7 @@ use crate::network::NetworkStore;
 use crate::pictures::Pictures;
 use nidoo_api::{ConnectionStatus, EntityView, Snapshot, WatchStatus, WsEvent, snapshot};
 use nidoo_core::command::{CommandError, Publish};
+use nidoo_core::flow::ReservedTopics;
 use nidoo_core::model::{PatchError, UiOverride};
 use nidoo_core::registry::{Registry, RegistryConfig};
 use nidoo_push::PushService;
@@ -227,6 +228,8 @@ pub struct Hub {
     pub(crate) ui_prefix: String,
     /// The first discovery prefix: virtual entities are published under it.
     pub(crate) discovery_prefix: String,
+    /// The configured topics an `action.mqtt_publish` node may not write.
+    pub(crate) reserved_topics: ReservedTopics,
     /// Push notifications: the service owns `<prefix>/history`; the alert store decodes the
     /// broker's echo of it for the web and the API.
     push: Arc<PushService>,
@@ -418,6 +421,16 @@ impl Hub {
             push_transport(&cfg.push),
             clock::now,
         );
+        let reserved_topics = ReservedTopics {
+            discovery: cfg.topics.discovery_prefixes.clone(),
+            trees: vec![
+                cfg.topics.ui_prefix.clone(),
+                cfg.topics.automation_prefix.clone(),
+                cfg.topics.flow_labels.clone(),
+                cfg.push.prefix.clone(),
+            ],
+            alarm: cfg.alarm.prefix.clone(),
+        };
         Arc::new_cyclic(|me| Hub {
             me: me.clone(),
             registry: RwLock::new(registry),
@@ -435,6 +448,7 @@ impl Hub {
                 .first()
                 .cloned()
                 .unwrap_or_else(|| "nidoo".to_owned()),
+            reserved_topics,
             push,
             alerts: Mutex::new(alerts),
             frigate: cfg.frigate.bridge_settings().map(|settings| {

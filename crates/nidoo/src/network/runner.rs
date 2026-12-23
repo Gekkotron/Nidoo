@@ -196,6 +196,7 @@ impl Hub {
             topic,
             payload: payload.to_owned(),
             retain: true,
+            qos: 1,
         })
         .is_ok()
     }

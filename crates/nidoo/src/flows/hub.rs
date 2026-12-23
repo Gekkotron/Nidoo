@@ -17,7 +17,8 @@ use nidoo_core::flow::template::parse;
 use nidoo_core::flow::wake_up;
 use nidoo_core::flow::{
     ClimateSetpoint, Flow, FlowMode, LabelAction, LabelError, NodeKind, Reading, Scalar,
-    field_scalar, fields, headline_scalar, math_names, uses_sun_or_is_dark, validate,
+    field_scalar, fields, headline_scalar, math_names, publish_topic_error, uses_sun_or_is_dark,
+    validate,
 };
 use nidoo_core::model::{Command, Kind, UNASSIGNED_AREA};
 use nidoo_core::types::{Placement, type_def};
@@ -65,6 +66,7 @@ impl Hub {
                     topic: self.flow_topic(id),
                     payload: String::new(),
                     retain: true,
+                    qos: 1,
                 }) {
                     tracing::warn!(flow = id, %err, "cannot clear the refused flow");
                 }
@@ -242,6 +244,7 @@ impl Hub {
             topic: topic.clone(),
             payload: String::new(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_flow(id, b"");
         self.clear_fired(id, &BTreeSet::new());
@@ -729,6 +732,15 @@ impl Hub {
                         HubError::InvalidFlow(format!("node `{}`: hold setpoint: {e}", node.id))
                     })?;
             }
+            // `validate` refused the default reserved topics; these are the configured ones.
+            if let NodeKind::MqttPublish(params) = &node.kind
+                && let Some(reason) = publish_topic_error(&params.topic, &self.reserved_topics)
+            {
+                return Err(HubError::InvalidFlow(format!(
+                    "node `{}`: {reason}",
+                    node.id
+                )));
+            }
             if let NodeKind::Math(params) = &node.kind {
                 if reg.entity(&params.name).is_some() {
                     return Err(HubError::InvalidFlow(format!(
@@ -767,6 +779,7 @@ impl Hub {
                 NodeKind::Notify(params) => vec![Some(&params.title), params.body.as_ref()],
                 NodeKind::Speak(params) => vec![Some(&params.text)],
                 NodeKind::Ask(params) => vec![Some(&params.text)],
+                NodeKind::MqttPublish(params) => vec![Some(&params.payload)],
                 _ => Vec::new(),
             };
             // `validate` already refused a text that does not parse.
@@ -808,6 +821,7 @@ impl Hub {
                 | NodeKind::Notify(_)
                 | NodeKind::Speak(_)
                 | NodeKind::Ask(_)
+                | NodeKind::MqttPublish(_)
                 | NodeKind::TimeBetween(_)
                 | NodeKind::TriggerSchedule(_)
                 | NodeKind::TriggerSun(_)
@@ -937,6 +951,7 @@ impl Hub {
             topic: self.flow_topic(&flow.id),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_flow(&flow.id, payload.as_bytes());
         if flow.enabled && !was_enabled {
@@ -968,6 +983,7 @@ impl Hub {
                 topic: self.fired_topic(flow, node),
                 payload: String::new(),
                 retain: true,
+                qos: 1,
             });
             if let Err(err) = cleared {
                 tracing::warn!(flow, node, error = %err, "could not clear a catch-up marker");
@@ -1003,6 +1019,7 @@ impl Hub {
             topic: self.fired_topic(flow, node),
             payload: serde_json::json!({ "due": due }).to_string(),
             retain: true,
+            qos: 1,
         });
         if let Err(err) = published {
             tracing::warn!(flow, node, error = %err, "could not publish a catch-up marker");
@@ -1042,6 +1059,7 @@ impl Hub {
                 topic: self.fired_topic(flow, &node),
                 payload: String::new(),
                 retain: true,
+                qos: 1,
             });
             if let Err(err) = cleared {
                 tracing::warn!(flow, node = %node, error = %err, "could not clear a catch-up marker");

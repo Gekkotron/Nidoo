@@ -2,6 +2,7 @@ use super::*;
 use crate::flow::{
     AskAnswer, AskParams, Edge, FlowLabelParams, MathParams, Node, NodeKind, reference_flow,
 };
+use crate::flow::{ReservedTopics, publish_topic_error};
 use crate::flow::{command_with_number, parse_formula};
 
 fn edge(from: &str, to: &str, port: Option<&str>) -> Edge {
@@ -1794,4 +1795,122 @@ fn if_without_entity_after_wake_up_is_refused() {
         validate(&f),
         Err(FlowError::IfNeedsEntity { node: "i".into() })
     );
+}
+
+fn mqtt_flow(params: serde_json::Value) -> Flow {
+    let mut f = schedule_flow("*/10 * * * *", "act");
+    f.nodes.push(
+        serde_json::from_value(serde_json::json!(
+            { "id": "p", "type": "action.mqtt_publish", "params": params }
+        ))
+        .unwrap(),
+    );
+    f
+}
+
+fn refused(params: serde_json::Value) -> String {
+    match validate(&mqtt_flow(params)) {
+        Err(FlowError::BadMqtt { node, reason }) => {
+            assert_eq!(node, "p");
+            reason
+        }
+        other => panic!("expected BadMqtt, got {other:?}"),
+    }
+}
+
+#[track_caller]
+fn refused_topics(topics: &[&str]) {
+    for topic in topics {
+        let reason = refused(serde_json::json!({ "topic": topic, "payload": "x" }));
+        assert!(!reason.is_empty(), "{topic}");
+    }
+}
+
+#[test]
+fn mqtt_publish_accepts_device_topics() {
+    for topic in [
+        "cmnd/plug/POWER",
+        "valetudo/robot/BasicControlCapability/operation/set",
+        "nidoo/esp/garage/set",
+        "nidoo/uix/a",
+        "zigbee2mqtt/lamp/set",
+    ] {
+        let flow = mqtt_flow(serde_json::json!(
+            { "topic": topic, "payload": "{{\"v\":1}}", "qos": 1, "retain": true }
+        ));
+        assert_eq!(validate(&flow), Ok(()), "{topic}");
+    }
+}
+
+#[test]
+fn mqtt_publish_refuses_wildcards() {
+    refused_topics(&["a/+/b", "a/#", "+", "#"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_sys_and_other_dollar_topics() {
+    refused_topics(&["$SYS/broker/log", "$share/g/a"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_empty_and_control_characters() {
+    refused_topics(&["", "  ", "a/\u{0}", "a/\nb"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_hub_reserved_trees() {
+    for d in ["nidoo", "homeassistant"] {
+        for tree in ["ui", "automation", "virtual", "push"] {
+            refused(serde_json::json!({ "topic": format!("{d}/{tree}/x") }));
+            refused(serde_json::json!({ "topic": format!("{d}/{tree}") }));
+        }
+    }
+    refused_topics(&["nidoo/flow_labels"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_alarm_topics() {
+    refused_topics(&[
+        "nidoo/alarm/panel/set",
+        "nidoo/alarm/settings",
+        "nidoo/alarm/state",
+    ]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_push_topics() {
+    refused_topics(&[
+        "nidoo/push/notification/x",
+        "nidoo/push/tokens/abc",
+        "nidoo/push/responses",
+    ]);
+}
+
+#[test]
+fn mqtt_publish_refuses_discovery_configs() {
+    // A discovery config could name the alarm panel as a command topic.
+    refused_topics(&["nidoo/switch/x/config", "homeassistant/button/a/b/config"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_qos_2_and_a_payload_that_does_not_parse() {
+    assert!(refused(serde_json::json!({ "topic": "a", "qos": 2 })).contains("qos"));
+    let reason = refused(serde_json::json!({ "topic": "a", "payload": "{\"v\":" }));
+    assert!(
+        reason.starts_with("payload:") && reason.contains("{{"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn mqtt_publish_checks_the_configured_prefixes() {
+    let reserved = ReservedTopics {
+        discovery: vec!["ha".into()],
+        trees: vec!["house/push".into()],
+        alarm: "house/alarm".into(),
+    };
+    for topic in ["ha/ui/x", "house/push/responses", "house/alarm/panel/set"] {
+        assert!(publish_topic_error(topic, &reserved).is_some(), "{topic}");
+    }
+    assert_eq!(publish_topic_error("house/esp", &reserved), None);
 }

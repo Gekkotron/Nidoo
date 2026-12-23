@@ -10,6 +10,7 @@ mod graph;
 mod labels;
 pub mod math;
 mod model;
+mod publish_topic;
 mod scalar;
 mod schedule;
 pub mod sun;
@@ -37,12 +38,13 @@ pub use model::{
     BACKUP_OK_PORT, BACKUP_PARTIAL_PORT, BackupRunParams, BackupTarget, ClimateEcoParams,
     ClimateHoldParams, ClimateSetpoint, CommandParams, DelayParams, Edge, Flow, FlowEnableParams,
     FlowLabelParams, FlowMode, IfParams, LimitParams, MAX_AVERAGE_SECS, MAX_LIMIT,
-    MAX_SWITCH_RULES, MathInput, MathParams, Missing, Node, NodeKind, NotifyParams, OffPeakEdge,
-    Op, Position, RuleOp, SpeakParams, SunWhich, SwitchParams, SwitchRule, TimeBetweenParams,
-    TriggerAlarmParams, TriggerManualParams, TriggerOffPeakParams, TriggerScheduleParams,
-    TriggerSignalParams, TriggerSilentParams, TriggerStateParams, TriggerSunParams,
-    TriggerWakeUpParams, command_with_number, math_names, uses_sun_or_is_dark,
+    MAX_SWITCH_RULES, MathInput, MathParams, Missing, MqttPublishParams, Node, NodeKind,
+    NotifyParams, OffPeakEdge, Op, Position, RuleOp, SpeakParams, SunWhich, SwitchParams,
+    SwitchRule, TimeBetweenParams, TriggerAlarmParams, TriggerManualParams, TriggerOffPeakParams,
+    TriggerScheduleParams, TriggerSignalParams, TriggerSilentParams, TriggerStateParams,
+    TriggerSunParams, TriggerWakeUpParams, command_with_number, math_names, uses_sun_or_is_dark,
 };
+pub use publish_topic::{ReservedTopics, publish_topic_error};
 pub use scalar::{CompareError, Scalar, compare};
 pub use schedule::{Schedule, ScheduleError};
 pub use sun::{

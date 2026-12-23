@@ -213,6 +213,9 @@ pub enum NodeKind {
     /// Branches on whether the house clock is inside a daily time range.
     #[serde(rename = "time.between")]
     TimeBetween(TimeBetweenParams),
+    /// Publishes a message on a raw MQTT topic, for devices and scripts that are not entities.
+    #[serde(rename = "action.mqtt_publish")]
+    MqttPublish(MqttPublishParams),
     /// Computes one number from entity readings and earlier math results, optionally saving it
     /// to a number entity.
     #[serde(rename = "math")]
@@ -246,6 +249,7 @@ impl NodeKind {
             NodeKind::Ask(_) => "ask",
             NodeKind::Switch(_) => "switch",
             NodeKind::TimeBetween(_) => "time.between",
+            NodeKind::MqttPublish(_) => "action.mqtt_publish",
             NodeKind::Math(_) => "math",
         }
     }
@@ -638,6 +642,27 @@ pub struct TriggerSilentParams {
     /// entity, changed or not, restarts the clock. The trigger value is this text.
     #[serde(rename = "for")]
     pub for_: String,
+    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// Params of `action.mqtt_publish`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct MqttPublishParams {
+    /// The exact topic: no `+` or `#`, not starting with `$`, and not one of the hub's own
+    /// (its `ui`, `automation`, `virtual`, `push` and alarm topics, discovery configs).
+    pub topic: String,
+    /// The message. Takes `{entity_id}` and `{trigger}` placeholders, written as raw values
+    /// (no unit, on/off as `ON`/`OFF`); `{{` and `}}` are literal braces. May be empty.
+    #[serde(default)]
+    pub payload: String,
+    /// Quality of service: 0 (at most once, the default) or 1 (at least once).
+    #[serde(default)]
+    pub qos: u8,
+    /// Whether the broker keeps the message for later subscribers.
+    #[serde(default)]
+    pub retain: bool,
     #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, Value>,
 }

@@ -608,3 +608,23 @@ fn catch_up_absent_is_zero() {
     assert_eq!(node.kind.catch_up_minutes(), 0);
     assert_eq!(serde_json::to_string(&node).unwrap(), json);
 }
+
+#[test]
+fn mqtt_publish_node_round_trips() {
+    let text = r#"{"id":"p","type":"action.mqtt_publish","params":{"topic":"cmnd/plug/POWER","payload":"ON","qos":0,"retain":true}}"#;
+    let node: Node = serde_json::from_str(text).unwrap();
+    assert!(!node.kind.is_trigger());
+    assert!(node.kind.ports().is_empty());
+    assert_eq!(node.kind.type_name(), "action.mqtt_publish");
+    assert!(matches!(&node.kind, NodeKind::MqttPublish(p)
+        if p.topic == "cmnd/plug/POWER" && p.payload == "ON" && p.qos == 0 && p.retain));
+    assert_eq!(
+        serde_json::to_value(&node).unwrap(),
+        serde_json::from_str::<serde_json::Value>(text).unwrap()
+    );
+    // Absent: an empty payload, QoS 0, not retained.
+    let bare = r#"{"id":"p","type":"action.mqtt_publish","params":{"topic":"a/b"}}"#;
+    let node: Node = serde_json::from_str(bare).unwrap();
+    assert!(matches!(&node.kind, NodeKind::MqttPublish(p)
+        if p.payload.is_empty() && p.qos == 0 && !p.retain));
+}

@@ -30,6 +30,7 @@ fn publish(topic: &str, payload: &str) -> Publish {
         topic: topic.to_owned(),
         payload: payload.to_owned(),
         retain: false,
+        qos: 1,
     }
 }
 

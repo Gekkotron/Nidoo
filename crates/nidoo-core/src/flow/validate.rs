@@ -73,6 +73,8 @@ pub enum FlowError {
     #[error("node `{node}`: {reason}")]
     BadAsk { node: String, reason: String },
     #[error("node `{node}`: {reason}")]
+    BadMqtt { node: String, reason: String },
+    #[error("node `{node}`: {reason}")]
     BadMath { node: String, reason: String },
 }
 
@@ -291,6 +293,25 @@ pub fn validate(flow: &Flow) -> Result<(), FlowError> {
                 }
                 if let Err(err) = template::parse(&p.text) {
                     return Err(bad(format!("text: {err}")));
+                }
+            }
+            NodeKind::MqttPublish(p) => {
+                let bad = |reason: String| FlowError::BadMqtt {
+                    node: node.id.clone(),
+                    reason,
+                };
+                if let Some(reason) =
+                    super::publish_topic_error(&p.topic, &super::ReservedTopics::default())
+                {
+                    return Err(bad(reason));
+                }
+                if p.qos > 1 {
+                    return Err(bad(format!("qos {} is not 0 or 1", p.qos)));
+                }
+                if let Err(err) = template::parse(&p.payload) {
+                    return Err(bad(format!(
+                        "payload: {err} (write {{{{ and }}}} for literal braces)"
+                    )));
                 }
             }
             NodeKind::Ask(p) => {

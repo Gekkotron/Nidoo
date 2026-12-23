@@ -8,7 +8,8 @@ use nidoo_core::flow::{Flow, Node, NodeKind, Scalar, parse_duration};
 use nidoo_core::history::buckets::{Sample, readings_mean};
 
 use super::actions::{
-    run_ask, run_backup, run_command, run_flow_enable, run_flow_label, run_notify, run_speak,
+    run_ask, run_backup, run_command, run_flow_enable, run_flow_label, run_mqtt_publish,
+    run_notify, run_speak,
 };
 use super::climate::{climate_eco, climate_hold};
 use super::logic::{run_delay, run_if, run_limit, run_math, run_switch, run_time_between};
@@ -53,6 +54,7 @@ pub(super) async fn run_node(
         NodeKind::TimeBetween(params) => run_time_between(params, hub, now),
         NodeKind::Switch(params) => run_switch(params, hub, now, trigger, results).await,
         NodeKind::Notify(params) => run_notify(params, hub, flow_id, run_id, trigger, results),
+        NodeKind::MqttPublish(params) => run_mqtt_publish(params, hub, trigger, results),
         NodeKind::Ask(params) => run_ask(hub, results, trigger, params).await,
         NodeKind::Speak(params) => run_speak(params, hub, trigger, results).await,
         NodeKind::If(params) => run_if(params, hub, now, trigger, results).await,

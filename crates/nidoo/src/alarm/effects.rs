@@ -183,6 +183,7 @@ impl Hub {
             topic: topic.to_owned(),
             payload: payload.to_owned(),
             retain: false,
+            qos: 1,
         })
         .map_err(|err| err.to_string())
     }

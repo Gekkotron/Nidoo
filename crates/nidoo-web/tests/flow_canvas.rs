@@ -2843,6 +2843,35 @@ async fn speak_card_edits_its_text_and_room() {
     settle_history().await;
 }
 
+// ---- Publish MQTT --------------------------------------------------------------------------
+
+#[wasm_bindgen_test]
+async fn mqtt_publish_card_edits_its_message() {
+    let view = line_view(
+        r#"[
+          { "id": "power", "type": "trigger.state", "params": { "entity": "sensor.power" } },
+          { "id": "send", "type": "action.mqtt_publish", "params": { "topic": "cmnd/plug/POWER" } }
+        ]"#,
+    );
+    let (host, _mounted, _house) = editing(view).await;
+    assert!(text(&host, "[data-node=send]").contains("cmnd/plug/POWER"));
+    select_card(&host, "send").await;
+    let select: web_sys::HtmlSelectElement =
+        element(&host, ".flow-drawer select.mqtt-qos").unchecked_into();
+    select.set_value("1");
+    change(&select);
+    let retain: web_sys::HtmlInputElement =
+        element(&host, ".flow-drawer input.mqtt-retain").unchecked_into();
+    retain.set_checked(true);
+    change(&retain);
+    tick().await;
+    let node = saved_node(&host, "send").await;
+    assert_eq!(node["params"]["topic"], "cmnd/plug/POWER", "{node}");
+    assert_eq!(node["params"]["qos"], 1, "{node}");
+    assert_eq!(node["params"]["retain"], true, "{node}");
+    settle_history().await;
+}
+
 // ---- Labels ---------------------------------------------------------------------------------
 
 /// A season choice (Hiver, Été) and a standalone Vacances label.
