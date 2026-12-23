@@ -2,6 +2,8 @@
 
 use nidoo_core::flow::Flow;
 use schemars::JsonSchema;
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -132,6 +134,10 @@ pub struct TriggerInfo {
     pub field: Option<String>,
     pub value: Value,
     pub previous: Value,
+    /// What a trigger carries besides its value, for later nodes (`device_id`, `name` and
+    /// `reason` of a device health run).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub data: BTreeMap<String, String>,
 }
 
 /// One node's turn within a run.
@@ -182,6 +188,7 @@ mod tests {
                 field: None,
                 value: json!(true),
                 previous: json!(false),
+                data: Default::default(),
             }),
             manual: false,
             steps: vec![StepView {

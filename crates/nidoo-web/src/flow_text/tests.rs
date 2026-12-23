@@ -566,3 +566,24 @@ fn a_colour_temperature_reads_in_kelvin() {
     assert_eq!(text(warm), "Turn on Entrée at 2700\u{a0}K");
     assert_eq!(text_in(Lang::Fr, warm), "Allumer Entrée à 2700\u{a0}K");
 }
+
+#[test]
+fn device_health_cards_read_as_sentences() {
+    let card =
+        |params: &str| format!(r#"{{"id":"h","type":"trigger.device_health","params":{params}}}"#);
+    let any = card("{}");
+    assert_eq!(text(&any), "When a device needs attention");
+    assert_eq!(
+        text_in(Lang::Fr, &any),
+        "Quand un appareil demande de l'attention"
+    );
+    let some = card(r#"{"reasons":["low_battery","offline"],"area":"salon"}"#);
+    assert_eq!(
+        text(&some),
+        "When a device needs attention: Low battery, Offline · Salon"
+    );
+    assert_eq!(
+        text_in(Lang::Fr, &some),
+        "Quand un appareil demande de l'attention\u{a0}: Batterie faible, Hors ligne · Salon"
+    );
+}

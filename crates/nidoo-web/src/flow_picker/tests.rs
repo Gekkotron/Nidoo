@@ -122,7 +122,7 @@ fn generic_cards_read_and_search_in_both_languages() {
     assert_eq!(labels[1], "Programmation");
     assert!(labels.contains(&"Quand il fait nuit"));
     assert!(
-        matches!(&fr[13].kind, NodeKind::Notify(p) if p.title == "Notification"),
+        matches!(&fr[14].kind, NodeKind::Notify(p) if p.title == "Notification"),
         "the stored default follows the language at creation"
     );
     // The English word finds the card on the French UI, and the French word on the English UI.
@@ -237,6 +237,7 @@ fn empty_query_has_generic_entries() {
             (Group::When, "Off-peak"),
             (Group::When, "Alarm"),
             (Group::When, "Silent for"),
+            (Group::When, "Device health"),
             (Group::When, "Manual"),
             (Group::When, "Before a wake-up alarm"),
             (Group::And, "When it's dark"),
@@ -267,6 +268,7 @@ fn empty_query_has_generic_entries() {
             Some("When off-peak starts or ends"),
             Some("When the alarm changes mode"),
             Some("When an entity stops reporting"),
+            Some("When a device needs attention"),
             Some("Start by hand from the ▶ button"),
             Some("Starts a set time before a wake-up alarm rings"),
             Some("Between dusk and dawn"),
@@ -291,26 +293,26 @@ fn empty_query_has_generic_entries() {
         &got[1].kind,
         NodeKind::TriggerSchedule(p) if p.cron == "0 * * * *"
     ));
-    assert!(matches!(&got[11].kind, NodeKind::Math(p) if p.name.is_empty()));
-    assert!(matches!(&got[13].kind, NodeKind::Notify(p) if p.title == "Notification"));
+    assert!(matches!(&got[12].kind, NodeKind::Math(p) if p.name.is_empty()));
+    assert!(matches!(&got[14].kind, NodeKind::Notify(p) if p.title == "Notification"));
     assert!(matches!(
-        &got[14].kind,
+        &got[15].kind,
         NodeKind::Speak(p) if p.text == "Hello" && p.room.is_none()
     ));
     assert!(matches!(
-        &got[15].kind,
+        &got[16].kind,
         NodeKind::Ask(p) if p.answers.len() == 2 && p.room.is_none()
             && p.answers[0].label == "Yes" && p.answers[1].label == "No"
     ));
-    assert!(matches!(&got[18].kind, NodeKind::Delay(p) if p.for_ == "5m"));
+    assert!(matches!(&got[19].kind, NodeKind::Delay(p) if p.for_ == "5m"));
     assert!(matches!(
-        &got[10].kind,
+        &got[11].kind,
         NodeKind::Switch(p) if p.otherwise && p.entity.is_none()
             && p.rules.len() == 1 && p.rules[0].op == RuleOp::Eq
             && p.rules[0].value == Value::Bool(true)
     ));
     assert!(matches!(
-        &got[12].kind,
+        &got[13].kind,
         NodeKind::TimeBetween(p) if p.from == "07:00" && p.to == "22:00"
     ));
 }

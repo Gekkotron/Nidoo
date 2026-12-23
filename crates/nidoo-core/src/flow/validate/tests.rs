@@ -1797,3 +1797,22 @@ fn if_without_entity_after_wake_up_is_refused() {
         Err(FlowError::IfNeedsEntity { node: "i".into() })
     );
 }
+
+#[test]
+fn trigger_device_health_needs_a_reason() {
+    let flow = |params: serde_json::Value| {
+        decode_flow(
+            serde_json::json!([{ "id": "h", "type": "trigger.device_health", "params": params }]),
+            serde_json::json!([]),
+        )
+    };
+    assert_eq!(validate(&flow(serde_json::json!({}))), Ok(()));
+    assert_eq!(
+        validate(&flow(serde_json::json!({ "reasons": ["offline"] }))),
+        Ok(())
+    );
+    assert_eq!(
+        validate(&flow(serde_json::json!({ "reasons": [] }))),
+        Err(FlowError::BadHealthTrigger { node: "h".into() })
+    );
+}
