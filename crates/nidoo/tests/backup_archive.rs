@@ -25,7 +25,7 @@ use nidoo_api::{BackupPart, Location};
 use nidoo_core::history::{Rows, ValueRow};
 use nidoo_core::model::StateValue;
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use tokio::io::AsyncWriteExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -58,7 +58,7 @@ fn hub_fields() -> HubFields {
     }
 }
 
-async fn exec(pool: &PgPool, sql: &str) {
+async fn exec(pool: &PgPool, sql: &'static str) {
     sqlx::query(sql).execute(pool).await.unwrap();
 }
 
@@ -137,10 +137,10 @@ async fn backup_with(pool: &PgPool, broker: &MemBroker, z2m: Option<Bytes>) -> (
 
 /// Every table's rows in a stable order, as JSON.
 async fn contents(pool: &PgPool, table: &str) -> Value {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text), '[]'::jsonb) \
          FROM \"{table}\" x"
-    ))
+    )))
     .fetch_one(pool)
     .await
     .unwrap()
