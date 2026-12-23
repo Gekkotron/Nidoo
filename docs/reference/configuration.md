@@ -244,6 +244,7 @@ Set from the **Sensor supervisor** card on Settings → System, saved as soon as
 | `notify_recovered` | `true` | Send the "back to normal" push. |
 | `sensitivity` | `normal` | `low`, `normal` or `high`. The usual gap is multiplied by 3, 2 or 1.5. |
 | `ignored` | `[]` | Entity ids never checked. Adding one drops its open problems without a push. |
+| `watch_diagnostic` | `false` | Also check the diagnostic and config sensors, such as a Zigbee link quality. Off: they are left out, and their open problems close without a push. |
 
 ## Advanced
 

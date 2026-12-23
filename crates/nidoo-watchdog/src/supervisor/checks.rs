@@ -156,6 +156,9 @@ pub struct Reading {
     /// Since when it has been unavailable, if it is.
     pub unavailable_since: Option<u64>,
     pub baseline: Option<Baseline>,
+    /// A diagnostic or config sensor (such as a link quality), not a primary one. The checks
+    /// ignore it; the hub uses it to drop these sensors while their option is off.
+    pub diagnostic: bool,
 }
 
 /// The run's context.
