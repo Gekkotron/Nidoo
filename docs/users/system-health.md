@@ -112,6 +112,8 @@ The sensor supervisor checks the numeric sensors of the house once an hour and t
 
 Only sensors that report a number are checked. Secret entities are never checked.
 
+Diagnostic and config sensors are not checked by default. These are device figures, not measurements: a Zigbee2MQTT **Linkquality** (the radio link quality), or a battery-powered device's own temperature, can stay at one value for hours by nature. Weak radio links are already reported by the [device health](#device-health) digest. Turn on **Watch diagnostic sensors** in the card to check them too. When a diagnostic sensor stops being checked, its open problem closes quietly, with no "back to normal" push.
+
 ### The three checks
 
 - **Stuck**: the sensor still reports, but its value has not changed for much longer than usual. "Usual" is the longest gap between two value changes over the last 14 days, recomputed once a day. Gaps that overlap an earlier problem of the sensor are left out. The alert needs the time since the last change to pass both the usual gap times the sensitivity factor and 6 hours. It also needs a report from the sensor in the last hour, or in the usual gap if that is longer. A value the sensor rests at is never stuck: when at least 3 of its 5 longest flat periods held the same value, such as a plug at 0 W overnight, it can sit there as long as it likes, for example through a two-week holiday.
@@ -157,7 +159,7 @@ The push texts and their keys are listed in [Push notifications](push-notificati
 
 The card **Sensor supervisor** is on **Settings → System**, under **Notify me**. It has:
 
-- the switches **Supervise sensors**, **Notify me** and **Tell me when it is back to normal**. Turning off **Supervise sensors** clears the open problems without a push. Turning **Notify me** back on does not push the problems already open;
+- the switches **Supervise sensors**, **Notify me**, **Tell me when it is back to normal** and **Watch diagnostic sensors** (off by default). Turning off **Supervise sensors** clears the open problems without a push. Turning **Notify me** back on does not push the problems already open;
 - the sensitivity chips **Low**, **Normal** and **High**;
 - the open problems, such as "Tank temperature · Cellar — stuck for 14 h" (the room is left out when the sensor has none or its name already says it), each with a **Mute** button;
 - a line "Learning: N sensors have less than 7 days of history";

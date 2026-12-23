@@ -185,6 +185,12 @@ pub fn SupervisorCard() -> impl IntoView {
                 on_toggle=switch(|s| s.notify_recovered, |s, on| s.notify_recovered = on)
                 busy=saving
             />
+            <SwitchRow
+                label=Signal::derive(move || t(SystemText::WatchDiagnostic).to_owned())
+                on=Signal::derive(move || settings().watch_diagnostic)
+                on_toggle=switch(|s| s.watch_diagnostic, |s, on| s.watch_diagnostic = on)
+                busy=saving
+            />
             <p class="system__label">{move || t(SystemText::Sensitivity)}</p>
             <div class="chips system__chips" role="group">
                 {SENSITIVITIES
