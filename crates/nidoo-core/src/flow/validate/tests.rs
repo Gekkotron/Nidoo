@@ -1914,6 +1914,39 @@ fn mqtt_publish_refuses_the_network_weather_and_solar_topics() {
 }
 
 #[test]
+fn mqtt_publish_refuses_the_home_assistant_state_but_not_its_commands() {
+    // The hub mirrors Home Assistant entities there: a flow could mark the bridge offline.
+    refused_topics(&[
+        "nidoo/ha/bridge/availability",
+        "nidoo/ha/ha_light_kitchen/state",
+        "nidoo/ha/ha_light_kitchen/availability",
+        "homeassistant/ha/ha_cover_garage/position",
+    ]);
+    for topic in [
+        "nidoo/ha/ha_light_kitchen/set",
+        "nidoo/ha/ha_light_kitchen/brightness/set",
+    ] {
+        assert_eq!(
+            publish_topic_error(topic, &ReservedTopics::default()),
+            None,
+            "{topic}"
+        );
+    }
+}
+
+#[test]
+fn mqtt_publish_refuses_a_topic_longer_than_mqtt_allows() {
+    // MQTT writes a topic's length on two bytes.
+    let longest = "a".repeat(65_535);
+    assert_eq!(
+        publish_topic_error(&longest, &ReservedTopics::default()),
+        None
+    );
+    let reason = publish_topic_error(&format!("{longest}b"), &ReservedTopics::default());
+    assert!(reason.is_some_and(|r| r.contains("65535")));
+}
+
+#[test]
 fn mqtt_publish_refuses_discovery_configs() {
     // A discovery config could name the alarm panel as a command topic.
     refused_topics(&["nidoo/switch/x/config", "homeassistant/button/a/b/config"]);
