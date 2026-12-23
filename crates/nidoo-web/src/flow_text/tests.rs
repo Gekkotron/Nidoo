@@ -559,3 +559,24 @@ fn cards_that_read_a_math_result_name_it() {
     let off = r#"{"id":"a","type":"command","params":{"entity":"led","command":{"type":"turn_off"},"value_from":"half"}}"#;
     assert_eq!(text(off), "Turn off LED");
 }
+
+#[test]
+fn device_health_cards_read_as_sentences() {
+    let card =
+        |params: &str| format!(r#"{{"id":"h","type":"trigger.device_health","params":{params}}}"#);
+    let any = card("{}");
+    assert_eq!(text(&any), "When a device needs attention");
+    assert_eq!(
+        text_in(Lang::Fr, &any),
+        "Quand un appareil demande de l'attention"
+    );
+    let some = card(r#"{"reasons":["low_battery","offline"],"area":"salon"}"#);
+    assert_eq!(
+        text(&some),
+        "When a device needs attention: Low battery, Offline · Salon"
+    );
+    assert_eq!(
+        text_in(Lang::Fr, &some),
+        "Quand un appareil demande de l'attention\u{a0}: Batterie faible, Hors ligne · Salon"
+    );
+}

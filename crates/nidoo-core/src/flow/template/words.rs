@@ -45,6 +45,11 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("arming", "Arming", "Armement"),
     ("pending", "Pending", "En attente"),
     ("triggered", "Triggered", "Déclenchée"),
+    // Device health reasons.
+    ("low_battery", "Low battery", "Batterie faible"),
+    ("silent", "Silent", "Silencieux"),
+    ("weak_link", "Weak link", "Liaison faible"),
+    ("offline", "Offline", "Hors ligne"),
     // Climate modes.
     ("off", "Off", "Arrêt"),
     ("heat", "Heat", "Chauffage"),

@@ -660,3 +660,12 @@ fn prefs_round_trip_and_decode_garbage_is_default() {
     };
     assert_eq!(decode_prefs(&encode_prefs(&p)), p);
 }
+
+#[test]
+fn kinds_device_health_is_its_own_kind() {
+    let only = view("f", "F", &["trigger.device_health"]);
+    assert_eq!(
+        trigger_kinds(&only),
+        BTreeSet::from([TriggerKind::DeviceHealth])
+    );
+}
