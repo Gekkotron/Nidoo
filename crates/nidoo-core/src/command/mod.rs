@@ -24,6 +24,8 @@ pub struct Publish {
     pub topic: String,
     pub payload: String,
     pub retain: bool,
+    /// 0 (at most once) or 1 (at least once).
+    pub qos: u8,
 }
 
 /// Why a command could not be mapped; nothing was published.
@@ -171,6 +173,7 @@ impl Mapper<'_> {
             topic,
             payload,
             retain,
+            qos: 1,
         })
     }
 }

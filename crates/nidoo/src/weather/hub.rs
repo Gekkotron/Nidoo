@@ -80,6 +80,7 @@ impl Hub {
                 topic: topic.clone(),
                 payload: payload.clone(),
                 retain: true,
+                qos: 1,
             })
             .is_ok();
         if published {
@@ -153,6 +154,7 @@ impl Hub {
                     topic: entities::cache_topic(&self.discovery_prefix),
                     payload,
                     retain: true,
+                    qos: 1,
                 });
             }
             Err(error) => tracing::warn!(%error, "weather: could not serialise the retained cache"),
@@ -270,6 +272,7 @@ impl Hub {
             topic: topic.to_owned(),
             payload: String::new(),
             retain: true,
+            qos: 1,
         });
         true
     }

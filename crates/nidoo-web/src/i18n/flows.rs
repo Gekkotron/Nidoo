@@ -88,6 +88,17 @@ pub enum FlowText {
     SpeakTextLabel,
     SpeakTextExample,
     SpeakRoomLabel,
+    NodeMqtt,
+    NodeMqttSub,
+    MqttTopicLabel,
+    MqttTopicExample,
+    MqttPayloadLabel,
+    MqttPayloadExample,
+    MqttPayloadHint,
+    MqttQosLabel,
+    MqttQos0,
+    MqttQos1,
+    MqttRetainLabel,
     Ask,
     AskSub,
     DefaultAskText,
@@ -466,6 +477,17 @@ impl FlowText {
         FlowText::SpeakTextLabel,
         FlowText::SpeakTextExample,
         FlowText::SpeakRoomLabel,
+        FlowText::NodeMqtt,
+        FlowText::NodeMqttSub,
+        FlowText::MqttTopicLabel,
+        FlowText::MqttTopicExample,
+        FlowText::MqttPayloadLabel,
+        FlowText::MqttPayloadExample,
+        FlowText::MqttPayloadHint,
+        FlowText::MqttQosLabel,
+        FlowText::MqttQos0,
+        FlowText::MqttQos1,
+        FlowText::MqttRetainLabel,
         FlowText::Ask,
         FlowText::AskSub,
         FlowText::DefaultAskText,
@@ -905,6 +927,23 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
         T::SpeakTextLabel => ("Sentence", "Phrase"),
         T::SpeakTextExample => ("Dinner is ready", "Le dîner est prêt"),
         T::SpeakRoomLabel => ("Room", "Pièce"),
+        T::NodeMqtt => ("Publish MQTT", "Publier en MQTT"),
+        T::NodeMqttSub => (
+            "Sends a message on a raw MQTT topic",
+            "Envoie un message sur un topic MQTT",
+        ),
+        T::MqttTopicLabel => ("Topic", "Sujet (topic)"),
+        T::MqttTopicExample => ("cmnd/plug/POWER", "cmnd/prise/POWER"),
+        T::MqttPayloadLabel => ("Payload", "Contenu"),
+        T::MqttPayloadExample => ("ON, or a value", "ON, ou une valeur"),
+        T::MqttPayloadHint => (
+            "Values are sent raw, without units. Write {{ and }} for literal braces (JSON).",
+            "Les valeurs sont envoyées brutes, sans unité. Écrivez {{ et }} pour de vraies accolades (JSON).",
+        ),
+        T::MqttQosLabel => ("Delivery", "Livraison"),
+        T::MqttQos0 => ("At most once (QoS 0)", "Au plus une fois (QoS 0)"),
+        T::MqttQos1 => ("At least once (QoS 1)", "Au moins une fois (QoS 1)"),
+        T::MqttRetainLabel => ("Retain on the broker", "Conserver sur le broker"),
         T::Ask => ("Ask", "Demander"),
         T::AskSub => (
             "Asks out loud and waits for the answer",
@@ -1766,6 +1805,18 @@ pub fn at_most(lang: Lang, max: u32, per: &str) -> String {
         lang,
         format!("At most {max} every {per}"),
         format!("Au plus {max} fois par {per}"),
+    )
+}
+
+/// `Publish on cmnd/plug/POWER`; without a topic, the card's name.
+pub fn mqtt_publish(lang: Lang, topic: &str) -> String {
+    if topic.trim().is_empty() {
+        return flow_text(lang, FlowText::NodeMqtt).to_owned();
+    }
+    pick(
+        lang,
+        format!("Publish on {topic}"),
+        format!("Publier sur {topic}"),
     )
 }
 

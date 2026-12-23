@@ -4,10 +4,11 @@ use nidoo_core::flow::TriggerSignalParams;
 use nidoo_core::flow::{
     AlarmModeFilter, AskAnswer, AskParams, BackupRunParams, ClimateEcoParams, ClimateHoldParams,
     ClimateSetpoint, CommandParams, DelayParams, FlowEnableParams, FlowLabelParams, IfParams,
-    LabelAction, LimitParams, MathParams, Node, NodeKind, NotifyParams, OffPeakEdge, Op, RuleOp,
-    Scalar, SpeakParams, SunWhich, SwitchParams, SwitchRule, TimeBetweenParams, TriggerAlarmParams,
-    TriggerDeviceHealthParams, TriggerManualParams, TriggerOffPeakParams, TriggerScheduleParams,
-    TriggerSilentParams, TriggerStateParams, TriggerWakeUpParams,
+    LabelAction, LimitParams, MathParams, MqttPublishParams, Node, NodeKind, NotifyParams,
+    OffPeakEdge, Op, RuleOp, Scalar, SpeakParams, SunWhich, SwitchParams, SwitchRule,
+    TimeBetweenParams, TriggerAlarmParams, TriggerDeviceHealthParams, TriggerManualParams,
+    TriggerOffPeakParams, TriggerScheduleParams, TriggerSilentParams, TriggerStateParams,
+    TriggerWakeUpParams,
 };
 use nidoo_core::model::{Command, Kind};
 use serde_json::Value;
@@ -97,6 +98,7 @@ fn card_search_words(kind: &NodeKind) -> &'static str {
         }
         NodeKind::FlowLabel(_) => "choice choix season saison tag",
         NodeKind::BackupRun(_) => "backup sauvegarde ftp",
+        NodeKind::MqttPublish(_) => "mqtt publish publier topic message tasmota esp valetudo",
         NodeKind::TriggerWakeUp(_) => "wake reveil alarm alarme morning matin",
         NodeKind::ClimateHold(_) => "heating chauffage thermostat temperature maintien hold",
         NodeKind::ClimateEco(_) => "eco heating chauffage thermostat setback",
@@ -326,6 +328,12 @@ pub fn entries(query: &str, ctx: &Ctx) -> Vec<Entry> {
             }),
             Some(FlowText::NodeClimateEco),
             FlowText::NodeClimateEcoSub,
+        ),
+        (
+            Group::Then,
+            NodeKind::MqttPublish(MqttPublishParams::default()),
+            Some(FlowText::NodeMqtt),
+            FlowText::NodeMqttSub,
         ),
         (
             Group::Flow,
