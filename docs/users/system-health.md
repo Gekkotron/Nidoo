@@ -161,7 +161,7 @@ The card **Sensor supervisor** is on **Settings → System**, under **Notify me*
 
 - the switches **Supervise sensors**, **Notify me**, **Tell me when it is back to normal** and **Watch diagnostic sensors** (off by default). Turning off **Supervise sensors** clears the open problems without a push. Turning **Notify me** back on does not push the problems already open;
 - the sensitivity chips **Low**, **Normal** and **High**;
-- the open problems, such as "Tank temperature — stuck for 14 h", each with a **Mute** button;
+- the open problems, such as "Tank temperature · Cellar — stuck for 14 h" (the room is left out when the sensor has none or its name already says it), each with a **Mute** button;
 - a line "Learning: N sensors have less than 7 days of history";
 - the ignored sensors, each with a remove button, and an **Add** button that opens a sensor picker.
 

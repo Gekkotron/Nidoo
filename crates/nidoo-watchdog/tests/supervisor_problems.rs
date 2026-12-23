@@ -33,6 +33,10 @@ fn silent(id: &str, name: &str) -> Reading {
     }
 }
 
+fn no_room(_: &str) -> Option<String> {
+    None
+}
+
 fn ctx(now: u64) -> Ctx {
     Ctx {
         now,
@@ -70,7 +74,7 @@ fn stuck_probe_lifecycle() {
     let mut step = sup.step(std::slice::from_ref(&probe), &ctx(NOW));
     assert_eq!(step.opened.len(), 1);
     assert!(step.closed.is_empty());
-    let sent = alerts(&mut step, true, true, NOW);
+    let sent = alerts(&mut step, true, true, NOW, &no_room);
     assert_eq!(sent.len(), 1);
     let a = &sent[0];
     assert_eq!(key(a), "supervisor.stuck");
@@ -97,7 +101,7 @@ fn stuck_probe_lifecycle() {
 
     let mut step = sup.step(std::slice::from_ref(&probe), &ctx(NOW + H));
     assert!(step.opened.is_empty() && step.closed.is_empty());
-    assert!(alerts(&mut step, true, true, NOW + H).is_empty());
+    assert!(alerts(&mut step, true, true, NOW + H, &no_room).is_empty());
 
     let moved = Reading {
         value: Some(15.5),
@@ -108,7 +112,7 @@ fn stuck_probe_lifecycle() {
     assert_eq!(step.closed.len(), 1);
     assert!(!step.closed[0].silent);
     assert_eq!(step.closed[0].at, NOW + 2 * H);
-    let sent = alerts(&mut step, true, true, NOW + 2 * H);
+    let sent = alerts(&mut step, true, true, NOW + 2 * H, &no_room);
     assert_eq!(sent.len(), 1);
     assert_eq!(key(&sent[0]), "supervisor.recovered");
     assert_eq!(sent[0]["severity"], "info");
@@ -195,7 +199,7 @@ fn impossible_closes_when_back_in_range() {
         ..sensor("sensor.hum", "Bathroom humidity")
     };
     let mut step = sup.step(std::slice::from_ref(&wet), &ctx(NOW));
-    let sent = alerts(&mut step, true, true, NOW);
+    let sent = alerts(&mut step, true, true, NOW, &no_room);
     assert_eq!(key(&sent[0]), "supervisor.impossible");
     assert_eq!(
         sent[0]["title"],
@@ -224,7 +228,7 @@ fn vanished_entity_closes_silently() {
     let mut step = sup.step(&[], &ctx(NOW));
     assert_eq!(step.closed.len(), 1);
     assert!(step.closed[0].silent);
-    assert!(alerts(&mut step, true, true, NOW).is_empty());
+    assert!(alerts(&mut step, true, true, NOW, &no_room).is_empty());
     assert_eq!(sup.open().count(), 0);
 }
 
@@ -237,7 +241,7 @@ fn four_opened_in_one_run_group() {
     let mut sup = Supervisor::new(Vec::new());
     let mut step = sup.step(&readings, &ctx(NOW));
     assert_eq!(step.opened.len(), 4);
-    let sent = alerts(&mut step, true, true, NOW);
+    let sent = alerts(&mut step, true, true, NOW, &no_room);
     assert_eq!(sent.len(), 1);
     let g = &sent[0];
     assert_eq!(key(g), "supervisor.group");
@@ -259,7 +263,7 @@ fn four_opened_in_one_run_group() {
         })
         .collect();
     let mut step = sup.step(&back, &ctx(NOW + 2 * H));
-    let sent = alerts(&mut step, true, true, NOW + 2 * H);
+    let sent = alerts(&mut step, true, true, NOW + 2 * H, &no_room);
     assert_eq!(sent.len(), 1);
     assert_eq!(key(&sent[0]), "supervisor.group");
     assert_eq!(sent[0]["severity"], "info");
@@ -267,7 +271,7 @@ fn four_opened_in_one_run_group() {
 
     let mut sup = Supervisor::new(Vec::new());
     let mut step = sup.step(&readings[..3], &ctx(NOW));
-    let sent = alerts(&mut step, true, true, NOW);
+    let sent = alerts(&mut step, true, true, NOW, &no_room);
     assert_eq!(sent.len(), 3);
     assert!(sent.iter().all(|a| key(a) == "supervisor.silent"));
     assert_eq!(sent[0]["title"], "A stopped reporting");
@@ -282,12 +286,12 @@ fn notify_off_tracks_but_sends_nothing() {
     let probe = sensor("sensor.tank", "Tank temperature");
     let mut sup = Supervisor::new(Vec::new());
     let mut step = sup.step(std::slice::from_ref(&probe), &ctx(NOW));
-    assert!(alerts(&mut step, false, true, NOW).is_empty());
+    assert!(alerts(&mut step, false, true, NOW, &no_room).is_empty());
     assert_eq!(step.opened[0].alert_id, None);
     assert_eq!(sup.open().count(), 1);
 
     let mut step = sup.step(&[probe], &ctx(NOW + H));
-    assert!(alerts(&mut step, true, true, NOW + H).is_empty());
+    assert!(alerts(&mut step, true, true, NOW + H, &no_room).is_empty());
 }
 
 #[test]
@@ -304,7 +308,7 @@ fn recovered_suppressed() {
     };
     let mut step = sup.step(&[moved], &ctx(NOW));
     assert_eq!(step.closed.len(), 1);
-    assert!(alerts(&mut step, true, false, NOW).is_empty());
+    assert!(alerts(&mut step, true, false, NOW, &no_room).is_empty());
 }
 
 #[test]
@@ -342,9 +346,9 @@ fn loc_args_stay_within_the_push_limits() {
         .collect();
     let mut sup = Supervisor::new(Vec::new());
     let mut step = sup.step(&readings, &ctx(NOW));
-    let sent = alerts(&mut step, true, true, NOW);
+    let sent = alerts(&mut step, true, true, NOW, &no_room);
     let mut step2 = Supervisor::new(Vec::new()).step(&readings[..1], &ctx(NOW));
-    let single = alerts(&mut step2, true, true, NOW);
+    let single = alerts(&mut step2, true, true, NOW, &no_room);
     for a in sent.iter().chain(&single) {
         let args = a["loc"]["args"].as_object().unwrap();
         assert!(args.len() <= 8);
@@ -353,4 +357,95 @@ fn loc_args_stay_within_the_push_limits() {
             assert!(value.chars().count() <= 200, "{name} too long");
         }
     }
+}
+
+/// Opens one silent problem per `(id, name, room)` and returns the pushes.
+fn silent_pushes(sensors: &[(&str, &str, Option<&str>)]) -> Vec<Value> {
+    let readings: Vec<Reading> = sensors.iter().map(|(id, n, _)| silent(id, n)).collect();
+    let room_of = |id: &str| {
+        let (_, _, room) = sensors.iter().find(|s| s.0 == id)?;
+        room.map(str::to_owned)
+    };
+    let mut step = Supervisor::new(Vec::new()).step(&readings, &ctx(NOW));
+    alerts(&mut step, true, true, NOW, &room_of)
+}
+
+#[test]
+fn a_title_says_the_room() {
+    let sent = silent_pushes(&[("sensor.s", "Smoke Linkquality", Some("Kitchen"))]);
+    assert_eq!(
+        sent[0]["title"],
+        "Smoke Linkquality stopped reporting · Kitchen"
+    );
+    assert_eq!(sent[0]["loc"]["args"]["room"], "Kitchen");
+    assert_eq!(sent[0]["entity_id"], "sensor.s");
+}
+
+#[test]
+fn every_check_and_the_recovery_say_the_room() {
+    let room_of = |_: &str| Some("Kitchen".to_owned());
+    let stuck = Reading {
+        name: "Smoke Linkquality".into(),
+        ..sensor("sensor.s", "")
+    };
+    let wet = Reading {
+        device_class: Some("humidity".into()),
+        unit: Some("%".into()),
+        value: Some(140.0),
+        baseline: None,
+        ..sensor("sensor.h", "Humidity")
+    };
+    let mut sup = Supervisor::new(Vec::new());
+    let mut step = sup.step(&[stuck.clone(), wet.clone()], &ctx(NOW));
+    let sent = alerts(&mut step, true, true, NOW, &room_of);
+    let titles: Vec<&str> = sent.iter().map(|a| a["title"].as_str().unwrap()).collect();
+    assert!(titles.contains(&"Smoke Linkquality looks stuck · Kitchen"));
+    assert!(titles.contains(&"Humidity reads an impossible value · Kitchen"));
+
+    let moved = Reading {
+        last_change: Some(NOW + 600),
+        ..stuck
+    };
+    let fine = Reading {
+        value: Some(55.0),
+        ..wet
+    };
+    let mut step = sup.step(&[moved, fine], &ctx(NOW + H));
+    let sent = alerts(&mut step, true, true, NOW + H, &room_of);
+    assert_eq!(sent.len(), 2);
+    for a in &sent {
+        assert!(
+            a["title"]
+                .as_str()
+                .unwrap()
+                .ends_with(" is back to normal · Kitchen")
+        );
+        assert_eq!(a["loc"]["args"]["room"], "Kitchen");
+    }
+}
+
+#[test]
+fn no_room_keeps_the_title() {
+    let sent = silent_pushes(&[("sensor.s", "Smoke Linkquality", None)]);
+    assert_eq!(sent[0]["title"], "Smoke Linkquality stopped reporting");
+    assert!(sent[0]["loc"]["args"].get("room").is_none());
+}
+
+#[test]
+fn a_name_with_its_room_does_not_repeat_it() {
+    let sent = silent_pushes(&[("sensor.s", "KITCHEN smoke", Some("Kitchen"))]);
+    assert_eq!(sent[0]["title"], "KITCHEN smoke stopped reporting");
+    assert_eq!(sent[0]["loc"]["args"]["room"], "Kitchen");
+}
+
+#[test]
+fn a_grouped_push_gives_each_name_its_room() {
+    let sent = silent_pushes(&[
+        ("sensor.a", "A", Some("Kitchen")),
+        ("sensor.b", "B", None),
+        ("sensor.c", "Office C", Some("Office")),
+        ("sensor.d", "D", Some("Hall")),
+    ]);
+    assert_eq!(sent[0]["body"], "A (Kitchen), B, Office C and 1 more");
+    assert_eq!(sent[0]["loc"]["args"]["names"], "A (Kitchen), B, Office C");
 }
