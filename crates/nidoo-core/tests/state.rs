@@ -1542,6 +1542,46 @@ fn climate_preset_from_its_topic_and_template() {
     assert_eq!(climate.preset.as_deref(), Some("eco"));
 }
 
+/// `none` is Home Assistant's "no preset" choice: a value when listed, else an unknown preset.
+#[test]
+fn climate_none_preset_is_a_value_only_when_listed() {
+    for (modes, template, payload, expected) in [
+        (json!(["none", "eco"]), None, "none", Some("none")),
+        (
+            json!(["none", "eco"]),
+            Some("{{ value_json.preset }}"),
+            r#"{"preset":"none"}"#,
+            Some("none"),
+        ),
+        (json!(["eco", "boost"]), None, "none", None),
+    ] {
+        let mut config = json!({
+            "preset_mode_state_topic": "trv/preset",
+            "preset_mode_command_topic": "trv/preset/set",
+            "preset_modes": modes
+        });
+        if let Some(template) = template {
+            config["preset_mode_value_template"] = json!(template);
+        }
+        let trv = common::entity("climate", config);
+        let mut state = EntityState {
+            value: StateValue::Climate(ClimateState {
+                preset: Some("eco".to_owned()),
+                ..ClimateState::default()
+            }),
+            ..EntityState::default()
+        };
+        assert_eq!(
+            apply(&trv, &mut state, "trv/preset", payload),
+            Applied::Changed
+        );
+        let StateValue::Climate(climate) = &state.value else {
+            panic!("not a climate state: {:?}", state.value);
+        };
+        assert_eq!(climate.preset.as_deref(), expected, "{modes} {payload}");
+    }
+}
+
 /// A `color_temp_kelvin` light reports Kelvin; the hub keeps mireds.
 #[test]
 fn a_kelvin_light_reports_are_kept_in_mireds() {
