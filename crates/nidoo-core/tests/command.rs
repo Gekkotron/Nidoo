@@ -43,7 +43,25 @@ fn turn_on(brightness: Option<u8>, color: Option<Hs>, effect: Option<&str>) -> C
         brightness,
         color,
         effect: effect.map(str::to_owned),
+        color_temp: None,
     }
+}
+
+fn turn_on_temp(mireds: u16) -> Command {
+    Command::TurnOn {
+        brightness: None,
+        color: None,
+        effect: None,
+        color_temp: Some(mireds),
+    }
+}
+
+fn lit_at(brightness: u8) -> EntityState {
+    with_value(StateValue::Light(LightState {
+        on: true,
+        brightness: Some(brightness),
+        ..LightState::default()
+    }))
 }
 
 fn with_value(value: StateValue) -> EntityState {
@@ -1527,4 +1545,201 @@ fn climate_set_preset_publishes_and_rejects_unknown() {
         ),
         CommandError::OutOfRange(_) | CommandError::Unsupported { .. }
     ));
+}
+
+fn tunable_json(extra: Value) -> Entity {
+    let mut config = json!({
+        "schema": "json",
+        "command_topic": "z/bulb/set",
+        "state_topic": "z/bulb",
+        "brightness": true,
+        "supported_color_modes": ["color_temp"],
+        "min_mireds": 153,
+        "max_mireds": 454
+    });
+    for (key, value) in extra.as_object().expect("object") {
+        config[key] = value.clone();
+    }
+    common::entity("light", config)
+}
+
+#[test]
+fn json_light_colour_temperature_goes_in_mireds() {
+    let bulb = tunable_json(json!({}));
+    let publishes = map(&bulb, &lit_at(100), &turn_on_temp(370)).expect("mapped");
+    assert_eq!(publishes.len(), 1);
+    assert_eq!(publishes[0].topic, "z/bulb/set");
+    assert_eq!(
+        json_payload(&publishes[0]),
+        json!({"state": "ON", "color_temp": 370})
+    );
+}
+
+#[test]
+fn json_kelvin_light_gets_kelvin() {
+    let bulb = tunable_json(json!({
+        "color_temp_kelvin": true, "min_kelvin": 2200, "max_kelvin": 6500
+    }));
+    let publishes = map(&bulb, &lit_at(100), &turn_on_temp(370)).expect("mapped");
+    assert_eq!(
+        json_payload(&publishes[0]),
+        json!({"state": "ON", "color_temp": 2702})
+    );
+}
+
+/// Home Assistant's short discovery keys: `clr_temp_k`, `min_k` and `max_k`.
+#[test]
+fn a_kelvin_light_announced_with_short_keys_gets_kelvin() {
+    let bulb = common::entity(
+        "light",
+        json!({
+            "schema": "json", "cmd_t": "z/bulb/set", "sup_clrm": ["color_temp"],
+            "clr_temp_k": true, "min_k": 2200, "max_k": 6500
+        }),
+    );
+    assert_eq!(
+        (bulb.capabilities.min_mireds, bulb.capabilities.max_mireds),
+        (Some(153), Some(454))
+    );
+    assert_eq!(
+        json_payload(&ok(&bulb, &turn_on_temp(370))[0])["color_temp"],
+        json!(2702)
+    );
+}
+
+#[test]
+fn default_schema_colour_temperature_has_its_own_topic() {
+    let lamp = common::entity(
+        "light",
+        json!({
+            "command_topic": "home/lamp/set",
+            "color_temp_command_topic": "home/lamp/ct/set"
+        }),
+    );
+    assert_eq!(
+        ok(&lamp, &turn_on_temp(300)),
+        vec![
+            publish("home/lamp/ct/set", "300"),
+            publish("home/lamp/set", "ON"),
+        ]
+    );
+}
+
+#[test]
+fn default_schema_kelvin_light_gets_kelvin() {
+    let lamp = common::entity(
+        "light",
+        json!({
+            "command_topic": "home/lamp/set",
+            "color_temp_command_topic": "home/lamp/ct/set",
+            "color_temp_kelvin": true,
+            "min_kelvin": 2000,
+            "max_kelvin": 6535
+        }),
+    );
+    assert_eq!(
+        ok(&lamp, &turn_on_temp(153))[0],
+        publish("home/lamp/ct/set", "6535")
+    );
+    assert_eq!(
+        ok(&lamp, &turn_on_temp(500))[0],
+        publish("home/lamp/ct/set", "2000")
+    );
+}
+
+#[test]
+fn a_colour_temperature_outside_the_lights_range_is_refused() {
+    let bulb = tunable_json(json!({}));
+    for mireds in [152, 455] {
+        let error = err(&bulb, &EntityState::default(), &turn_on_temp(mireds));
+        let CommandError::OutOfRange(why) = error else {
+            panic!("not out of range: {error:?}");
+        };
+        assert!(why.contains("153") && why.contains("454"), "{why}");
+    }
+}
+
+#[test]
+fn a_light_without_colour_temperature_refuses_it() {
+    let dimmer = common::entity(
+        "light",
+        json!({"schema": "json", "command_topic": "d/set", "brightness": true}),
+    );
+    let plain = common::entity("light", json!({"command_topic": "p/set"}));
+    for light in [&dimmer, &plain] {
+        assert!(matches!(
+            err(light, &EntityState::default(), &turn_on_temp(300)),
+            CommandError::OutOfRange(_)
+        ));
+    }
+}
+
+#[test]
+fn a_colour_and_a_colour_temperature_exclude_each_other() {
+    let bulb = tunable_json(json!({"supported_color_modes": ["color_temp", "xy"]}));
+    let both = Command::TurnOn {
+        brightness: None,
+        color: Some(Hs { h: 0.0, s: 100.0 }),
+        effect: None,
+        color_temp: Some(300),
+    };
+    assert!(matches!(
+        err(&bulb, &EntityState::default(), &both),
+        CommandError::OutOfRange(_)
+    ));
+}
+
+#[test]
+fn colour_temperature_capability_and_bounds() {
+    let caps = |config: Value| common::entity("light", config).capabilities;
+    let bounds = |config: Value| {
+        let caps = caps(config);
+        (caps.min_mireds, caps.max_mireds)
+    };
+    let json_light = |extra: Value| {
+        let mut config = json!({
+            "schema": "json", "command_topic": "l/set",
+            "supported_color_modes": ["color_temp"]
+        });
+        for (key, value) in extra.as_object().expect("object") {
+            config[key] = value.clone();
+        }
+        config
+    };
+    // Home Assistant's defaults.
+    assert_eq!(bounds(json_light(json!({}))), (Some(153), Some(500)));
+    assert_eq!(
+        bounds(json_light(json!({"min_mireds": 250, "max_mireds": 454}))),
+        (Some(250), Some(454))
+    );
+    // Kelvin bounds swap ends: the highest Kelvin is the lowest mired.
+    assert_eq!(
+        bounds(json_light(json!({
+            "color_temp_kelvin": true, "min_kelvin": 2000, "max_kelvin": 6500
+        }))),
+        (Some(153), Some(500))
+    );
+    let default_light = json!({"command_topic": "l/set", "color_temp_command_topic": "l/ct"});
+    assert!(
+        caps(default_light.clone())
+            .color_modes
+            .contains("color_temp")
+    );
+    assert_eq!(bounds(default_light), (Some(153), Some(500)));
+    let no_temp = json!({
+        "schema": "json", "command_topic": "l/set", "supported_color_modes": ["xy"]
+    });
+    assert_eq!(bounds(no_temp), (None, None));
+}
+
+/// A client that predates `color_temp` sends none, and nothing changes for it.
+#[test]
+fn a_turn_on_without_colour_temperature_reads_as_before() {
+    let command: Command =
+        serde_json::from_value(json!({"type": "turn_on", "brightness": 10})).expect("command");
+    assert_eq!(command, turn_on(Some(10), None, None));
+    assert_eq!(
+        serde_json::to_value(&command).expect("json"),
+        json!({"type": "turn_on", "brightness": 10})
+    );
 }

@@ -10,6 +10,7 @@ use nidoo_core::model::{Command, Hs};
 use nidoo_core::vocabulary::{Action, Param, actions};
 use serde_json::Value;
 
+use crate::cards::light::{kelvin_of, mireds_of};
 use crate::cards::vacuum::action_label as vacuum_action_label;
 use crate::format::word;
 use crate::i18n::Lang;
@@ -194,6 +195,14 @@ pub fn with_param(c: &Command, key: &str, value: Option<Value>) -> Command {
     let Ok(Value::Object(mut fields)) = serde_json::to_value(c) else {
         return c.clone();
     };
+    // A light takes a colour or a white temperature: setting one drops the other.
+    if value.is_some() {
+        match key {
+            "color" => fields.remove("color_temp"),
+            "color_temp" => fields.remove("color"),
+            _ => None,
+        };
+    }
     match value {
         Some(v) => fields.insert(key.to_owned(), v),
         None => fields.remove(key),
@@ -251,6 +260,9 @@ fn param_caption(lang: Lang, key: &str) -> String {
         "value" => FlowText::ParamValue,
         "brightness" => FlowText::ParamBrightness,
         "color" => FlowText::ParamColour,
+        "color_temp" => {
+            return device_text(lang, DeviceText::ColourTemperature).to_owned();
+        }
         "effect" => FlowText::ParamEffect,
         "code" => FlowText::ParamCode,
         other => return word(other),
@@ -454,6 +466,50 @@ pub fn CommandFields(
                                 <option value="custom">{move || flow_text(lang(), FlowText::ColourCustom)}</option>
                             })}
                         </select>
+                    </label>
+                }
+                .into_any()
+            }
+            Param::Kelvin {
+                min_mireds,
+                max_mireds,
+                ..
+            } => {
+                let (warm, cool) = (kelvin_of(max_mireds), kelvin_of(min_mireds));
+                let value = move || {
+                    stored
+                        .get()
+                        .and_then(|v| v.as_u64())
+                        .map(|m| kelvin_of(u16::try_from(m).unwrap_or(u16::MAX)).to_string())
+                        .unwrap_or_default()
+                };
+                view! {
+                    <label class=wrap>
+                        <span class=caption>{label}</span>
+                        <span class="command-field__number">
+                            <input
+                                type="number"
+                                class=format!("{input} command-field__input")
+                                min=warm.to_string()
+                                max=cool.to_string()
+                                step="10"
+                                prop:value=value
+                                on:change=move |ev| {
+                                    let text = event_target_value(&ev);
+                                    let text = text.trim();
+                                    match parse_decimal(text) {
+                                        Some(k) => {
+                                            let kelvin = k.round().clamp(f64::from(warm), f64::from(cool)) as u32;
+                                            let mireds = mireds_of(kelvin).clamp(min_mireds, max_mireds);
+                                            set(Some(Value::from(mireds)));
+                                        }
+                                        None if text.is_empty() => set(None),
+                                        None => {}
+                                    }
+                                }
+                            />
+                            <span class="command-field__unit">"K"</span>
+                        </span>
                     </label>
                 }
                 .into_any()

@@ -91,6 +91,12 @@ Some entities are folded into another entity's card (`part_of`). A folded entity
 
 An entity is **primary** (shown by default) when it has the primary category, is enabled by default, is not folded and is not hidden by its override. `entity_category: diagnostic` or `config` and `enabled_by_default: false` keep it out.
 
+## Light colour temperature
+
+A light takes a colour temperature when its discovery config lists `color_temp` in `supported_color_modes` (`schema: json`) or has a `color_temp_command_topic` (default schema). Its range is `capabilities.min_mireds`..`max_mireds`, read from `min_mireds`/`max_mireds` or `min_kelvin`/`max_kelvin` (153 to 500 mireds, about 6500 to 2000 K, when neither is published).
+
+`turn_on` carries `color_temp` in mireds. A light with `color_temp_kelvin: true` is sent Kelvin, and what it reports is stored as mireds. The hub refuses a value outside the range, and a `color_temp` together with a `color`. The cards and flow editors show Kelvin. Nidoo groups do not offer it yet.
+
 ## Overrides
 
 An override is a retained JSON document at `<ui_prefix>/<entity id>` that changes how one entity appears. Set it from the web device sheet, `PATCH /api/v1/entities/{id}/override` or MCP `set_override`; `null` clears a field. Unknown fields and invalid values are refused and nothing is written. These twenty fields are the app's, in its order:

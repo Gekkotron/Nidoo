@@ -1149,10 +1149,16 @@ pub fn command_with_number(command: &Command, value: f64) -> Option<Command> {
         Command::SetPosition { .. } => Command::SetPosition {
             position: value.round().clamp(0.0, 100.0) as u8,
         },
-        Command::TurnOn { color, effect, .. } => Command::TurnOn {
+        Command::TurnOn {
+            color,
+            effect,
+            color_temp,
+            ..
+        } => Command::TurnOn {
             brightness: Some(value.round().clamp(0.0, 255.0) as u8),
             color: *color,
             effect: effect.clone(),
+            color_temp: *color_temp,
         },
         _ => return None,
     })

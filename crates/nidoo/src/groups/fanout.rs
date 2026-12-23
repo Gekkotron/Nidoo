@@ -22,8 +22,13 @@ pub fn translate(_spec: &GroupSpec, cmd: &Command, member: &EntityView) -> Optio
             brightness,
             color,
             effect,
+            color_temp,
         } => {
             (brightness.is_none() || caps.brightness)
+                && color_temp.is_none_or(|t| {
+                    caps.min_mireds.is_some_and(|min| t >= min)
+                        && caps.max_mireds.is_some_and(|max| t <= max)
+                })
                 && (color.is_none()
                     || ["hs", "xy", "rgb", "rgbw", "rgbww"]
                         .iter()
@@ -117,11 +122,32 @@ mod tests {
             brightness: Some(80),
             color: None,
             effect: None,
+            color_temp: None,
         };
         let member = plain("a", Kind::Light);
         assert_eq!(translate(&spec(Kind::Light), &cmd, &member), None);
         let dimmable = member_with(Kind::Light, |c| c.brightness = true);
         assert_eq!(translate(&spec(Kind::Light), &cmd, &dimmable), Some(cmd));
+    }
+
+    #[test]
+    fn a_colour_temperature_needs_a_tunable_member_and_its_range() {
+        let cmd = Command::TurnOn {
+            brightness: None,
+            color: None,
+            effect: None,
+            color_temp: Some(300),
+        };
+        let spec = spec(Kind::Light);
+        assert_eq!(translate(&spec, &cmd, &plain("a", Kind::Light)), None);
+        let tunable = |min, max| {
+            member_with(Kind::Light, |c| {
+                c.min_mireds = Some(min);
+                c.max_mireds = Some(max);
+            })
+        };
+        assert_eq!(translate(&spec, &cmd, &tunable(153, 250)), None);
+        assert_eq!(translate(&spec, &cmd, &tunable(153, 500)), Some(cmd));
     }
 
     fn member_with(kind: Kind, set: impl FnOnce(&mut Capabilities)) -> EntityView {

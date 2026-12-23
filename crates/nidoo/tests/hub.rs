@@ -194,6 +194,7 @@ async fn send_command_publishes_then_times_out() {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )
         .await
@@ -248,6 +249,7 @@ async fn send_command_confirmed_by_state() {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )
         .await
@@ -313,6 +315,7 @@ async fn turn_on_with_echo(
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )
         .await
@@ -420,6 +423,7 @@ async fn availability_message_does_not_confirm_command() {
                     brightness: None,
                     color: None,
                     effect: None,
+                    color_temp: None,
                 },
             )
             .await
@@ -1003,6 +1007,7 @@ async fn virtual_switch_command_is_accepted_and_retained() {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )
         .await
@@ -1648,6 +1653,7 @@ async fn group_command_with_every_member_offline_is_rejected() {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )
         .await
@@ -1722,6 +1728,7 @@ async fn showas_drift_drops_the_member_from_fanout_but_keeps_it_mismatched() {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         )
         .await
