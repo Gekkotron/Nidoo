@@ -177,13 +177,18 @@ impl Mirror {
         {
             return None;
         }
+        translate::discovery(&self.prefix, &self.shown(state), &self.registries)
+    }
+
+    /// `state` with the [`CAPABILITIES`] its entity has shown: what discovery is built from.
+    fn shown(&self, state: &HaState) -> HaState {
         let mut state = state.clone();
-        if let Some(capabilities) = self.capabilities.get(entity_id) {
+        if let Some(capabilities) = self.capabilities.get(&state.entity_id) {
             for (key, value) in capabilities {
                 state.attributes.insert(key.clone(), value.clone());
             }
         }
-        translate::discovery(&self.prefix, &state, &self.registries)
+        state
     }
 
     /// Stores `state`, and keeps the [`CAPABILITIES`] it shows.
@@ -255,7 +260,7 @@ impl Mirror {
         ) else {
             return;
         };
-        for (suffix, payload) in translate::states(state) {
+        for (suffix, payload) in translate::states_with(state, &self.shown(state)) {
             out.push(retained(
                 translate::state_topic(&self.prefix, &object_id, suffix),
                 payload,
@@ -398,6 +403,36 @@ mod tests {
             Some("switch.plug")
         );
         assert_eq!(m.entity_of("ha_water_heater_tank"), None);
+    }
+
+    /// A climate that drops preset support while off: HA omits `preset_modes` and
+    /// `preset_mode`, the config keeps its preset topic, so the retained preset is cleared.
+    #[test]
+    fn a_climate_that_drops_preset_support_clears_its_preset() {
+        let mut m = mirror();
+        let climate = |word: &str, attributes: Value| {
+            HaState::from_value(&json!({"entity_id": "climate.living", "state": word,
+                                        "attributes": attributes}))
+            .unwrap()
+        };
+        let out = m.load(
+            Registries::default(),
+            vec![climate(
+                "heat",
+                json!({"supported_features": 17, "preset_modes": ["away", "eco"],
+                       "preset_mode": "eco"}),
+            )],
+            &[],
+        );
+        assert!(topics(&out).contains(&("nidoo/ha/ha_climate_living/preset", "eco")));
+        let out = m.on_state(&json!({
+            "entity_id": "climate.living",
+            "new_state": {"entity_id": "climate.living", "state": "off",
+                          "attributes": {"supported_features": 1}}
+        }));
+        let t = topics(&out);
+        assert!(t.contains(&("nidoo/ha/ha_climate_living/preset", "None")));
+        assert!(!t.iter().any(|(topic, _)| topic.ends_with("/config")));
     }
 
     #[test]
