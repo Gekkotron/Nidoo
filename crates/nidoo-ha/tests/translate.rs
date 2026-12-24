@@ -1,3 +1,4 @@
+use nidoo_ha::filter::DOMAINS;
 use nidoo_ha::protocol::HaState;
 use nidoo_ha::registry::Registries;
 use nidoo_ha::translate::{
@@ -161,6 +162,15 @@ fn other_domains_and_bad_ids_are_not_translated() {
     let empty = Registries::default();
     assert!(discovery("nidoo", &st("water_heater.tank", "on", json!({})), &empty).is_none());
     assert!(discovery("nidoo", &st("automation.x", "on", json!({})), &empty).is_none());
+}
+
+#[test]
+fn every_bridged_domain_has_a_component_and_no_other() {
+    for d in DOMAINS {
+        assert!(translate::component(d).is_some(), "{d}");
+    }
+    assert!(translate::component("water_heater").is_none());
+    assert!(translate::component("automation").is_none());
 }
 
 #[test]
@@ -537,6 +547,65 @@ fn the_device_prefix_is_only_stripped_at_a_word_boundary() {
         disc(&s, &reg_with("light.shade", json!({})))["name"],
         "Kitchen lampshade"
     );
+}
+
+#[test]
+fn climate_presets_are_published_when_supported() {
+    let s = st(
+        "climate.living",
+        "heat",
+        json!({"supported_features": 17, "preset_mode": "away",
+               "preset_modes": ["away", "eco"]}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(
+        c["preset_mode_state_topic"],
+        "nidoo/ha/ha_climate_living/preset"
+    );
+    assert_eq!(
+        c["preset_mode_command_topic"],
+        "nidoo/ha/ha_climate_living/preset/set"
+    );
+    assert_eq!(c["preset_modes"], json!(["away", "eco"]));
+    // Home Assistant's own list is the whole choice: `none` is not implied.
+    assert_eq!(c["preset_modes_complete"], json!(true));
+    assert!(suffixes(&s).contains(&pair("preset", "away")));
+
+    for attributes in [
+        json!({"supported_features": 1, "preset_modes": ["eco"]}),
+        json!({"supported_features": 17, "preset_modes": []}),
+    ] {
+        let plain = st("climate.living", "heat", attributes);
+        assert!(
+            disc(&plain, &Registries::default())
+                .config
+                .get("preset_modes")
+                .is_none()
+        );
+    }
+}
+
+/// A climate whose preset goes back to null clears the retained preset: the hub reads `None` as
+/// no preset, where publishing nothing would leave the old one shown.
+#[test]
+fn a_climate_without_an_active_preset_publishes_none() {
+    for attributes in [
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"]}),
+    ] {
+        let s = st("climate.living", "heat", attributes);
+        assert!(suffixes(&s).contains(&pair("preset", "None")));
+    }
+
+    // No preset topic was announced: nothing to clear.
+    for attributes in [
+        json!({"supported_features": 1, "preset_modes": ["eco"], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_modes": [], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_mode": null}),
+    ] {
+        let plain = st("climate.living", "heat", attributes);
+        assert!(suffixes(&plain).iter().all(|(s, _)| s != "preset"));
+    }
 }
 
 /// Every control: START, PAUSE, STOP, RETURN_HOME, LOCATE, FAN_SPEED (and STATE, BATTERY).

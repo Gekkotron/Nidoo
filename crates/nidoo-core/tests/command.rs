@@ -1505,6 +1505,59 @@ fn media_features_default_without_the_key() {
     );
 }
 
+#[test]
+fn climate_set_preset_publishes_and_rejects_unknown() {
+    let trv = common::entity(
+        "climate",
+        json!({
+            "preset_mode_command_topic": "trv/preset/set",
+            "preset_mode_command_template": "{\"preset\": \"{{ value }}\"}",
+            "preset_modes": ["eco", "boost"]
+        }),
+    );
+    assert_eq!(
+        ok(
+            &trv,
+            &Command::SetPreset {
+                preset: "eco".to_owned()
+            }
+        ),
+        vec![publish("trv/preset/set", "{\"preset\": \"eco\"}")]
+    );
+    // `none` leaves the preset although the config does not list it.
+    assert_eq!(
+        ok(
+            &trv,
+            &Command::SetPreset {
+                preset: "none".to_owned()
+            }
+        ),
+        vec![publish("trv/preset/set", "{\"preset\": \"none\"}")]
+    );
+    let state = EntityState::default();
+    assert!(matches!(
+        err(
+            &trv,
+            &state,
+            &Command::SetPreset {
+                preset: "turbo".to_owned()
+            }
+        ),
+        CommandError::OutOfRange(_)
+    ));
+    let plain = common::entity("climate", json!({"mode_command_topic": "a/set"}));
+    assert!(matches!(
+        err(
+            &plain,
+            &state,
+            &Command::SetPreset {
+                preset: "eco".to_owned()
+            }
+        ),
+        CommandError::OutOfRange(_) | CommandError::Unsupported { .. }
+    ));
+}
+
 fn tunable_json(extra: Value) -> Entity {
     let mut config = json!({
         "schema": "json",

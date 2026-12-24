@@ -72,7 +72,7 @@ pub fn available(state: &HaState) -> bool {
     state.state != "unavailable"
 }
 
-/// The Nidoo component for an HA domain; `None` outside v1.
+/// The Nidoo component for an HA domain; `None` outside the bridged domains.
 pub fn component(domain: &str) -> Option<&'static str> {
     Some(match domain {
         "light" => "light",
@@ -103,6 +103,13 @@ fn attr_f64(state: &HaState, key: &str) -> Option<f64> {
     attr(state, key)
         .and_then(Value::as_f64)
         .filter(|v| v.is_finite())
+}
+
+/// The climate's `preset_modes` when it supports presets (SUPPORT_PRESET_MODE) and lists some:
+/// then its preset topics are announced.
+fn climate_presets(state: &HaState) -> Option<&Value> {
+    attr(state, "preset_modes")
+        .filter(|p| features(state) & 16 != 0 && p.as_array().is_some_and(|a| !a.is_empty()))
 }
 
 fn features(state: &HaState) -> u64 {
@@ -198,7 +205,7 @@ fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) 
     }
 }
 
-/// The discovery config of a bridged entity; `None` outside the v1 domains.
+/// The discovery config of a bridged entity; `None` outside the bridged domains.
 pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Discovery> {
     let component = component(state.domain())?;
     let o = object_id(&state.entity_id);
@@ -299,6 +306,13 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
             put("temperature_state_topic", state_t("temperature"));
             put("temperature_command_topic", command_t(Some("temperature")));
             put("current_temperature_topic", state_t("current_temperature"));
+            if let Some(presets) = climate_presets(state) {
+                put("preset_mode_state_topic", state_t("preset"));
+                put("preset_mode_command_topic", command_t(Some("preset")));
+                put("preset_modes", presets.clone());
+                // Home Assistant refuses a `none` the entity does not list.
+                put("preset_modes_complete", Value::from(true));
+            }
             if attr(state, "hvac_action").is_some() {
                 put("action_topic", state_t("action"));
             }
@@ -457,6 +471,11 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                 if let Some(v) = attr(state, key).and_then(number_text) {
                     out.push((suffix, v));
                 }
+            }
+            if climate_presets(state).is_some() {
+                // No active preset clears the retained one, which would otherwise stay shown.
+                let preset = attr_str(state, "preset_mode").unwrap_or(NONE);
+                out.push(("preset", preset.to_owned()));
             }
             if let Some(action) = attr_str(state, "hvac_action") {
                 out.push(("action", action.to_owned()));

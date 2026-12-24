@@ -103,6 +103,7 @@ fn climate(mode: &str) -> EntityView {
             target: Some(21.0),
             mode: Some(mode.into()),
             fan_mode: Some("low".into()),
+            preset: None,
             action: None,
         }),
     );
