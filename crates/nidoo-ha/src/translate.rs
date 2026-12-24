@@ -105,6 +105,13 @@ fn attr_f64(state: &HaState, key: &str) -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
+/// The climate's `preset_modes` when it supports presets (SUPPORT_PRESET_MODE) and lists some:
+/// then its preset topics are announced.
+fn climate_presets(state: &HaState) -> Option<&Value> {
+    attr(state, "preset_modes")
+        .filter(|p| features(state) & 16 != 0 && p.as_array().is_some_and(|a| !a.is_empty()))
+}
+
 fn features(state: &HaState) -> u64 {
     attr(state, "supported_features")
         .and_then(Value::as_u64)
@@ -299,10 +306,7 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
             put("temperature_state_topic", state_t("temperature"));
             put("temperature_command_topic", command_t(Some("temperature")));
             put("current_temperature_topic", state_t("current_temperature"));
-            if features(state) & 16 != 0
-                && let Some(presets) = attr(state, "preset_modes")
-                    .filter(|p| p.as_array().is_some_and(|a| !a.is_empty()))
-            {
+            if let Some(presets) = climate_presets(state) {
                 put("preset_mode_state_topic", state_t("preset"));
                 put("preset_mode_command_topic", command_t(Some("preset")));
                 put("preset_modes", presets.clone());
@@ -468,7 +472,9 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                     out.push((suffix, v));
                 }
             }
-            if let Some(preset) = attr_str(state, "preset_mode") {
+            if climate_presets(state).is_some() {
+                // No active preset clears the retained one, which would otherwise stay shown.
+                let preset = attr_str(state, "preset_mode").unwrap_or(NONE);
                 out.push(("preset", preset.to_owned()));
             }
             if let Some(action) = attr_str(state, "hvac_action") {
