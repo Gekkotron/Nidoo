@@ -585,6 +585,29 @@ fn climate_presets_are_published_when_supported() {
     }
 }
 
+/// A climate whose preset goes back to null clears the retained preset: the hub reads `None` as
+/// no preset, where publishing nothing would leave the old one shown.
+#[test]
+fn a_climate_without_an_active_preset_publishes_none() {
+    for attributes in [
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"]}),
+    ] {
+        let s = st("climate.living", "heat", attributes);
+        assert!(suffixes(&s).contains(&pair("preset", "None")));
+    }
+
+    // No preset topic was announced: nothing to clear.
+    for attributes in [
+        json!({"supported_features": 1, "preset_modes": ["eco"], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_modes": [], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_mode": null}),
+    ] {
+        let plain = st("climate.living", "heat", attributes);
+        assert!(suffixes(&plain).iter().all(|(s, _)| s != "preset"));
+    }
+}
+
 /// Every control: START, PAUSE, STOP, RETURN_HOME, LOCATE, FAN_SPEED (and STATE, BATTERY).
 const VACUUM_ALL: u64 = 8192 | 4 | 8 | 16 | 512 | 32 | 4096 | 64;
 
