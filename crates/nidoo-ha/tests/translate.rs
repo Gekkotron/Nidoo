@@ -3,7 +3,7 @@ use nidoo_ha::protocol::HaState;
 use nidoo_ha::registry::Registries;
 use nidoo_ha::translate::{
     self, Discovery, available, bridge_availability_topic, config_topic, discovery, object_id,
-    state_topic, states,
+    state_topic, states, states_with,
 };
 use serde_json::{Value, json};
 
@@ -606,6 +606,23 @@ fn a_climate_without_an_active_preset_publishes_none() {
         let plain = st("climate.living", "heat", attributes);
         assert!(suffixes(&plain).iter().all(|(s, _)| s != "preset"));
     }
+}
+
+/// The preset topic follows what discovery announced, from the capabilities the climate has
+/// shown: a climate that drops preset support while off still clears its retained preset, and
+/// only the preset check reads them (a stale `hvac_action` is not published).
+#[test]
+fn a_climate_preset_follows_the_shown_capabilities() {
+    let now = st("climate.living", "off", json!({"supported_features": 1}));
+    let shown = st(
+        "climate.living",
+        "off",
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"], "hvac_action": "heating"}),
+    );
+    let out: Vec<(&str, String)> = states_with(&now, &shown);
+    assert!(out.contains(&("preset", "None".to_owned())));
+    assert!(out.iter().all(|(s, _)| *s != "action"));
+    assert!(states(&now).iter().all(|(s, _)| *s != "preset"));
 }
 
 /// Every control: START, PAUSE, STOP, RETURN_HOME, LOCATE, FAN_SPEED (and STATE, BATTERY).

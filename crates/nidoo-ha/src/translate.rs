@@ -427,7 +427,17 @@ fn on_off(word: &str) -> Option<&'static str> {
 /// unavailable. An unknown state replaces the retained one, so a stale value never comes back:
 /// `None`, which the hub reads as unknown, or for a light (whose JSON state has no unknown)
 /// an empty payload that clears it. A cover, climate or media player publishes nothing.
+/// `state` must carry the capabilities its discovery was built from; see [`states_with`].
 pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
+    states_with(state, state)
+}
+
+/// [`states`] of `state`, with `shown` the state merged with every capability the entity has
+/// shown, which its discovery is built from. Only the preset check reads it, so a climate
+/// publishes its preset exactly when discovery announced the topic, even while HA leaves
+/// `preset_modes` out (a climate that drops preset support when off): its retained preset
+/// is then cleared rather than left shown. The values published still come from `state`.
+pub fn states_with(state: &HaState, shown: &HaState) -> Vec<(&'static str, String)> {
     if !available(state) {
         return Vec::new();
     }
@@ -472,7 +482,7 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                     out.push((suffix, v));
                 }
             }
-            if climate_presets(state).is_some() {
+            if climate_presets(shown).is_some() {
                 // No active preset clears the retained one, which would otherwise stay shown.
                 let preset = attr_str(state, "preset_mode").unwrap_or(NONE);
                 out.push(("preset", preset.to_owned()));
