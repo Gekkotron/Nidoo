@@ -27,6 +27,20 @@ Every discovered component becomes an entity of a `Kind`. Thirteen kinds are han
 
 Only `device` (device-based discovery) is folded by routing: it expands into one entity per entry. Any other component that the hand-written kinds and the table do not describe is not read at all: its topic is not treated as discovery, so it shows neither as an entity nor under `GET /api/v1/ignored`.
 
+## Cover tilt
+
+A cover whose discovery config has a `tilt_command_topic` can tilt its slats; the position keys work as before.
+
+| Config key (abbreviation) | Meaning |
+| --- | --- |
+| `tilt_command_topic` (`tilt_cmd_t`) | Where the tilt is sent. Without it the cover has no tilt control. |
+| `tilt_command_template` (`tilt_cmd_tpl`) | Optional. Sees the device value as `value`, plus `tilt_position`, `tilt_min` and `tilt_max`. |
+| `tilt_status_topic` (`tilt_status_t`), `tilt_status_template` (`tilt_status_tpl`) | Where the tilt is read, and how. |
+| `tilt_min`, `tilt_max` | The device's range, default `0` to `100`. Nidoo shows and sends tilt as 0–100 %, scaled to this range: with `0` to `180`, 90 reads as 50 %. |
+| `tilt_opened_value`, `tilt_closed_value` (`tilt_opnd_val`, `tilt_clsd_val`) | The device values that **Open slats** and **Close slats** send, default `100` and `0`. |
+
+The commands are `set_tilt` `{percent}`, `open_tilt` and `close_tilt`. The flow editor, group entities and the Assistant do not offer tilt.
+
 ## The type table
 
 [`crates/nidoo-core/src/types/table.json`](https://github.com/Gekkotron/Nidoo/blob/main/crates/nidoo-core/src/types/table.json) is shaped `{"version": 1, "types": {"<component>": {…}}}`. Each entry says where the entity shows, which field is its primary state, which controls it offers, what puts it in alert style and how its history is charted.

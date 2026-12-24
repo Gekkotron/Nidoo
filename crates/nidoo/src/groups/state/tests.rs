@@ -46,6 +46,7 @@ fn cover(state: &str) -> EntityView {
         StateValue::Cover(CoverState {
             state: Some(state.to_owned()),
             position: None,
+            tilt: None,
         }),
         Capabilities::default(),
     )
@@ -154,6 +155,7 @@ fn cover_position_is_the_rounded_mean_when_shared() {
             StateValue::Cover(CoverState {
                 state: Some("open".to_owned()),
                 position: Some(position),
+                tilt: None,
             }),
             Capabilities {
                 position: true,

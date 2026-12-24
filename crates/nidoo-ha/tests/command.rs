@@ -231,3 +231,14 @@ fn garbage_is_dropped() {
     assert!(call("ha_switch_plug/position/set", "10").is_none());
     assert!(call("ha_scene_movie/set", "OFF").is_none());
 }
+
+#[test]
+fn cover_tilt_becomes_set_cover_tilt_position() {
+    expect(
+        "ha_cover_shutter/tilt/set",
+        "35",
+        "cover",
+        "set_cover_tilt_position",
+        json!({"tilt_position": 35}),
+    );
+}

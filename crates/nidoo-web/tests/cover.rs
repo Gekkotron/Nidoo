@@ -9,6 +9,7 @@ use nidoo_core::model::{
 };
 use nidoo_web::cards::cover::CoverCard;
 use nidoo_web::commands::Pending;
+use nidoo_web::components::card_place::InSheet;
 use nidoo_web::components::toast::Toasts;
 use nidoo_web::house::House;
 use wasm_bindgen::JsCast;
@@ -61,6 +62,7 @@ async fn moving_badge_follows_the_child_without_a_rebuild() {
         StateValue::Cover(CoverState {
             state: Some("open".into()),
             position: Some(100),
+            tilt: None,
         }),
     );
     let house = House::new();
@@ -107,4 +109,91 @@ async fn moving_badge_follows_the_child_without_a_rebuild() {
     });
     tick().await;
     assert!(host.query_selector(".badge").unwrap().is_none());
+}
+
+/// Mounts `cover` as the sheet does, and returns the page element holding it.
+fn mount_in_sheet(cover: EntityView) -> (web_sys::Element, impl Sized) {
+    let window = web_sys::window().unwrap();
+    // The shell follows the browser language unless one is saved; pin English for the labels.
+    window
+        .local_storage()
+        .unwrap()
+        .unwrap()
+        .set_item("nidoo.lang", "en")
+        .unwrap();
+    let document = window.document().unwrap();
+    let host = document.create_element("div").unwrap();
+    document.body().unwrap().append_child(&host).unwrap();
+    let house = House::new();
+    house.apply(WsEvent::EntityUpserted(cover.clone()));
+    let mounted = leptos::mount::mount_to(host.clone().unchecked_into(), move || {
+        provide_context(house);
+        provide_context(Toasts::new());
+        provide_context(Pending::new());
+        view! {
+            <Router>
+                <InSheet>
+                    <CoverCard entity=cover.clone() />
+                </InSheet>
+            </Router>
+        }
+    });
+    (host, mounted)
+}
+
+fn tilting(id: &str, tilt: bool) -> EntityView {
+    let mut cover = entity(
+        id,
+        "Blind",
+        Kind::Cover,
+        None,
+        StateValue::Cover(CoverState {
+            state: Some("open".into()),
+            position: Some(100),
+            tilt: tilt.then_some(35),
+        }),
+    );
+    cover.capabilities.position = true;
+    cover.capabilities.tilt = tilt;
+    cover
+}
+
+#[wasm_bindgen_test]
+async fn a_tilting_cover_shows_a_tilt_slider_on_its_sheet() {
+    let (host, _mounted) = mount_in_sheet(tilting("cover.blind", true));
+    tick().await;
+    let slider: web_sys::HtmlInputElement = host
+        .query_selector("input[aria-label='Tilt']")
+        .unwrap()
+        .expect("tilt slider")
+        .unchecked_into();
+    assert_eq!(slider.value(), "35");
+    for label in ["Open slats", "Close slats"] {
+        assert!(
+            host.query_selector(&format!("button[aria-label='{label}']"))
+                .unwrap()
+                .is_some(),
+            "{label}"
+        );
+    }
+}
+
+#[wasm_bindgen_test]
+async fn a_plain_roller_shutter_has_no_tilt_controls() {
+    let (host, _mounted) = mount_in_sheet(tilting("cover.shutter", false));
+    tick().await;
+    assert!(
+        host.query_selector(".slider").unwrap().is_some(),
+        "position"
+    );
+    assert!(
+        host.query_selector("input[aria-label='Tilt']")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        host.query_selector("button[aria-label='Open slats']")
+            .unwrap()
+            .is_none()
+    );
 }

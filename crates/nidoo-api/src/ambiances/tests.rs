@@ -435,6 +435,7 @@ fn already_there_cases() {
             StateValue::Cover(CoverState {
                 state: state.map(Into::into),
                 position,
+                tilt: None,
             }),
         )
     };

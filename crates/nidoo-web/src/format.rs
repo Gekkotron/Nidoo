@@ -478,6 +478,7 @@ mod ts_tests {
         let cover = nidoo_core::model::CoverState {
             state: Some("open".into()),
             position: Some(40),
+            tilt: None,
         };
         assert_eq!(
             display_value(Lang::Fr, &state(StateValue::OnOff(true)), None),

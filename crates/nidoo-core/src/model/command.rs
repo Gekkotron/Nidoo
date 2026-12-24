@@ -45,6 +45,14 @@ pub enum Command {
     Open,
     Close,
     Stop,
+    /// Tilts a cover's slats; `percent` is 0 ..= 100 of the device's tilt range.
+    SetTilt {
+        percent: u8,
+    },
+    /// Sends the cover's `tilt_opened_value`.
+    OpenTilt,
+    /// Sends the cover's `tilt_closed_value`.
+    CloseTilt,
     SetTemperature {
         temperature: f64,
     },
@@ -118,6 +126,9 @@ impl Command {
             | Self::SetPosition { .. }
             | Self::Open
             | Self::Close
+            | Self::SetTilt { .. }
+            | Self::OpenTilt
+            | Self::CloseTilt
             | Self::SetTemperature { .. }
             | Self::SetHvacMode { .. }
             | Self::SetFanMode { .. }

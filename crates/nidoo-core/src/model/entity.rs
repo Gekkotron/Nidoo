@@ -40,6 +40,9 @@ pub struct Capabilities {
     /// The light's `effect_list`, in published order; empty when it has no effects.
     pub effects: Vec<String>,
     pub position: bool,
+    /// A cover with a `tilt_command_topic`: its slats can be tilted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tilt: bool,
     /// A cover with a `command_topic`: it can be told to open and close.
     pub open_close: bool,
     /// A cover that can be stopped: a `command_topic` and a `payload_stop` that is not null.

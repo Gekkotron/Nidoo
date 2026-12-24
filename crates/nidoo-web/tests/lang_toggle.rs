@@ -96,6 +96,7 @@ async fn card_values_follow_the_language_without_a_remount() {
         StateValue::Cover(CoverState {
             state: Some("open".into()),
             position: Some(40),
+            tilt: None,
         }),
     );
     cover.device_name = Some("Thing".into());

@@ -31,6 +31,7 @@ pub fn translate(_spec: &GroupSpec, cmd: &Command, member: &EntityView) -> Optio
                 && effect.as_ref().is_none_or(|e| caps.effects.contains(e))
         }
         Command::SetPosition { .. } => caps.position,
+        Command::SetTilt { .. } | Command::OpenTilt | Command::CloseTilt => caps.tilt,
         Command::SetHvacMode { mode } => caps.hvac_modes.contains(mode),
         Command::SetFanMode { mode } => caps.fan_modes.contains(mode),
         Command::SetFanSpeed { speed } => caps.fan_speeds.contains(speed),
@@ -136,6 +137,16 @@ mod tests {
         assert_eq!(translate(&spec(Kind::Cover), &cmd, &member), None);
         let capable = member_with(Kind::Cover, |c| c.position = true);
         assert_eq!(translate(&spec(Kind::Cover), &cmd, &capable), Some(cmd));
+        // Tilt goes only to the covers that tilt.
+        let tilting = member_with(Kind::Cover, |c| c.tilt = true);
+        for cmd in [
+            Command::SetTilt { percent: 40 },
+            Command::OpenTilt,
+            Command::CloseTilt,
+        ] {
+            assert_eq!(translate(&spec(Kind::Cover), &cmd, &member), None);
+            assert_eq!(translate(&spec(Kind::Cover), &cmd, &tilting), Some(cmd));
+        }
     }
 
     #[test]

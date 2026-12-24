@@ -538,3 +538,29 @@ fn the_device_prefix_is_only_stripped_at_a_word_boundary() {
         "Kitchen lampshade"
     );
 }
+
+#[test]
+fn a_tilting_cover_gets_tilt_topics_and_reports_its_tilt() {
+    // SET_POSITION (4) | STOP (8) | SET_TILT_POSITION (128).
+    let s = st(
+        "cover.venetian",
+        "open",
+        json!({"supported_features": 143, "current_position": 100, "current_tilt_position": 35}),
+    );
+    let config = disc(&s, &Registries::default()).config;
+    assert_eq!(
+        config["tilt_status_topic"],
+        "nidoo/ha/ha_cover_venetian/tilt"
+    );
+    assert_eq!(
+        config["tilt_command_topic"],
+        "nidoo/ha/ha_cover_venetian/tilt/set"
+    );
+    assert!(suffixes(&s).contains(&pair("tilt", "35")));
+
+    // Without SET_TILT_POSITION there is no tilt control.
+    let plain = st("cover.shutter", "open", json!({"supported_features": 15}));
+    let config = disc(&plain, &Registries::default()).config;
+    assert!(config.get("tilt_command_topic").is_none());
+    assert!(config.get("tilt_status_topic").is_none());
+}

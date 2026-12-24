@@ -45,7 +45,7 @@ Within those, the bridge skips:
 
 Each entity keeps its Home Assistant device, so the device's name, maker, model and room carry over, and its entities sit together in Nidoo. The room is the device's: an entity you moved to another room in Home Assistant stays with its device in Nidoo. An entity with no device gets a device of its own, in the entity's room. Entity ids in Nidoo start with `ha_`, for example `ha_light_kitchen` for `light.kitchen`.
 
-What each kind can do follows what the entity supports in Home Assistant: a cover without a position only opens, closes and stops; a light shows brightness, colour temperature or colour when it has them; a media player shows only the controls it accepts.
+What each kind can do follows what the entity supports in Home Assistant: a cover without a position only opens, closes and stops, and one with a tilt position also tilts its slats; a light shows brightness, colour temperature or colour when it has them; a media player shows only the controls it accepts.
 
 The list follows Home Assistant while the link is up: a new entity appears, a removed or newly disabled one goes away, and a renamed device or a moved device is updated. A new entity that Home Assistant reads from MQTT, or creates hidden or disabled, never comes in, not even for a moment.
 

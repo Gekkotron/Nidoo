@@ -1828,6 +1828,29 @@ pub fn notify(lang: Lang, title: &str) -> String {
     )
 }
 
+/// "Tilt the slats of Blind to 50 %".
+pub fn set_tilt(lang: Lang, e: &str, percent: u8) -> String {
+    pick(
+        lang,
+        format!("Tilt the slats of {e} to {percent} %"),
+        format!("Incliner les lames de {e} à {percent} %"),
+    )
+}
+
+/// "Open the slats of Blind".
+pub fn slats(lang: Lang, e: &str, open: bool) -> String {
+    let (en, fr) = if open {
+        ("Open", "Ouvrir")
+    } else {
+        ("Close", "Fermer")
+    };
+    pick(
+        lang,
+        format!("{en} the slats of {e}"),
+        format!("{fr} les lames de {e}"),
+    )
+}
+
 /// "Set Lamp to 50 %" / "Régler Lamp sur 50 %".
 pub fn set_to(lang: Lang, e: &str, v: &str) -> String {
     pick(

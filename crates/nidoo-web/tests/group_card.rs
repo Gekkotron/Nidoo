@@ -130,6 +130,7 @@ mod summaries {
             StateValue::Cover(CoverState {
                 state: Some(state.into()),
                 position: None,
+                tilt: None,
             }),
         )
     }

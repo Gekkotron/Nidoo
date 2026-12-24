@@ -285,6 +285,11 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
                 put("position_topic", state_t("position"));
                 put("set_position_topic", command_t(Some("position")));
             }
+            // SET_TILT_POSITION; tilt is 0..=100 on both sides.
+            if f & 128 != 0 {
+                put("tilt_status_topic", state_t("tilt"));
+                put("tilt_command_topic", command_t(Some("tilt")));
+            }
             if f & 8 == 0 {
                 put("payload_stop", Value::Null);
             }
@@ -417,6 +422,9 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
             }
             if let Some(p) = attr(state, "current_position").and_then(number_text) {
                 out.push(("position", p));
+            }
+            if let Some(t) = attr(state, "current_tilt_position").and_then(number_text) {
+                out.push(("tilt", t));
             }
         }
         "climate" => {

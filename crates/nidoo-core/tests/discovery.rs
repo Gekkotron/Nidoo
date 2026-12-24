@@ -634,3 +634,17 @@ fn unknown_device_class_is_kept() {
     );
     assert_eq!(entity.device_class.as_deref(), Some("volume"));
 }
+
+#[test]
+fn a_cover_with_a_tilt_command_topic_can_tilt() {
+    let venetian = common::entity(
+        "cover",
+        json!({"cmd_t": "v/set", "tilt_cmd_t": "v/tilt/set", "tilt_status_t": "v/tilt"}),
+    );
+    assert!(venetian.capabilities.tilt);
+    assert!(venetian.bindings.topics().contains("v/tilt"));
+    assert!(!venetian.bindings.topics().contains("v/tilt/set"));
+
+    let shutter = common::entity("cover", json!({"command_topic": "s/set"}));
+    assert!(!shutter.capabilities.tilt);
+}
