@@ -303,6 +303,11 @@ pub fn actions(kind: Kind, component: &str, caps: &Capabilities) -> Vec<Action> 
                     .iter()
                     .map(|mode| bare(Command::SetFanMode { mode: mode.clone() })),
             );
+            list.extend(caps.preset_modes.iter().map(|preset| {
+                bare(Command::SetPreset {
+                    preset: preset.clone(),
+                })
+            }));
             list
         }
         Kind::Number => {

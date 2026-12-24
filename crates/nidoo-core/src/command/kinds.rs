@@ -316,7 +316,7 @@ fn cover_position(m: &Mapper<'_>, position: u8) -> Result<Vec<Publish>, CommandE
     )?])
 }
 
-/// Climate (with a fan) and water heater: target temperature and modes, one topic each.
+/// Climate (with a fan and presets) and water heater: target temperature and modes, one topic each.
 fn thermostat(m: &Mapper<'_>, with_fan: bool) -> Result<Vec<Publish>, CommandError> {
     let caps = &m.entity.capabilities;
     let publish = match m.command {
@@ -344,6 +344,15 @@ fn thermostat(m: &Mapper<'_>, with_fan: bool) -> Result<Vec<Publish>, CommandErr
                 "fan_mode_command_topic",
                 Some("fan_mode_command_template"),
                 mode,
+                &[],
+            )?
+        }
+        Command::SetPreset { preset } if with_fan => {
+            listed(preset, &caps.preset_modes, "preset")?;
+            m.publish(
+                "preset_mode_command_topic",
+                Some("preset_mode_command_template"),
+                preset,
                 &[],
             )?
         }

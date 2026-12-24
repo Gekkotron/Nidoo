@@ -155,6 +155,13 @@ fn climate_mode_and_temperature() {
         "set_temperature",
         json!({"temperature": 20.5}),
     );
+    expect(
+        "ha_climate_living/preset/set",
+        "away",
+        "climate",
+        "set_preset_mode",
+        json!({"preset_mode": "away"}),
+    );
 }
 
 #[test]

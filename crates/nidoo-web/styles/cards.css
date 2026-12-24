@@ -375,6 +375,10 @@
   font-size: 22px;
 }
 
+.climate__presets {
+  justify-content: center;
+}
+
 .climate__foot {
   display: flex;
   align-items: center;

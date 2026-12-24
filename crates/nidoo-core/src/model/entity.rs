@@ -53,6 +53,9 @@ pub struct Capabilities {
     pub hvac_modes: Vec<String>,
     /// The climate's `fan_modes`, in published order; empty when it has no fan control.
     pub fan_modes: Vec<String>,
+    /// The climate's `preset_modes`, in published order after the `none` Home Assistant implies;
+    /// empty when it has no presets.
+    pub preset_modes: Vec<String>,
     /// The vacuum's supported actions (start, pause, stop, return_to_base, locate), in that order.
     pub vacuum_actions: Vec<String>,
     /// The vacuum's `fan_speed_list`; empty when it cannot set a fan speed.

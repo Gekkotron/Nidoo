@@ -297,6 +297,7 @@ fn command_sentence(command: &Command, entity: &str, ctx: &Ctx) -> String {
             };
             t::set_mode(lang, &e, &word)
         }
+        Command::SetPreset { preset } => t::set_preset(lang, &e, &t::preset_label(lang, preset)),
         Command::Control { control, value } => control_sentence(lang, control, value.as_ref(), &e),
         other => format!("{} {e}", humanise(command_name(other))),
     }

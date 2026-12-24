@@ -47,6 +47,13 @@ pub(super) fn apply(
         &mut applied,
         &mut climate.fan_mode,
     )?;
+    message.text_field_or(
+        "preset_mode_state_topic",
+        "preset_mode_value_template",
+        none_preset(&entity.capabilities.preset_modes),
+        &mut applied,
+        &mut climate.preset,
+    )?;
     message.text_field(
         "action_topic",
         "action_template",
@@ -57,4 +64,13 @@ pub(super) fn apply(
         state.value = StateValue::Climate(climate);
     }
     Ok(applied)
+}
+
+/// The `none` entry of the climate's presets, as offered: Home Assistant's "no preset" choice, a
+/// preset of its own when the climate has it.
+fn none_preset(presets: &[String]) -> Option<&str> {
+    presets
+        .iter()
+        .map(String::as_str)
+        .find(|preset| preset.eq_ignore_ascii_case("none"))
 }
