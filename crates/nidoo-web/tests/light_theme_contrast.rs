@@ -235,13 +235,32 @@ fn widget_tool_hit_areas_do_not_overlap_on_a_coarse_pointer() {
 
 /// Segmented buttons touch (no gap): a button narrower than 48px would get a hit area wider than
 /// itself, reaching over its neighbour. At least 48px wide, the hit area stays inside the button.
+/// The floor sits on the label inside it: a `min-width` on the button (a flex item) replaces its
+/// automatic minimum, and a squeezed picker then shrinks a one-word label into its own padding
+/// (`tests/seg_touch_layout.rs` lays that out in a browser).
 #[test]
 fn segment_buttons_are_at_least_48px_wide_on_a_coarse_pointer() {
+    let block = coarse_block();
+    for css in [MAIN, block] {
+        assert!(
+            !css.match_indices(".seg__btn {").any(|(i, _)| prop(
+                rule_body(&css[i..], ".seg__btn"),
+                "min-width"
+            )
+            .is_some()),
+            "keep the segment button's automatic minimum; put the 48px floor on `.seg__label`"
+        );
+    }
+    let label = rule_body(block, ".seg__label");
+    assert_eq!(prop(label, "display"), Some("inline-block"));
     assert_eq!(
-        prop(rule_body(coarse_block(), ".seg__btn"), "min-width"),
-        Some("var(--touch-min)"),
-        "a segment button's hit area must not reach over the next one"
+        prop(label, "min-width"),
+        Some("calc(var(--touch-min) - 2 * var(--seg-pad))"),
+        "label plus padding must reach the 48px touch minimum"
     );
+    let button = rule_body(MAIN, ".seg__btn");
+    assert_eq!(prop(button, "padding"), Some("0 var(--seg-pad)"));
+    assert!(prop(button, "--seg-pad").is_some());
     assert_eq!(
         prop(rule_body(MAIN, ".seg"), "gap"),
         None,

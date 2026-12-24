@@ -36,7 +36,7 @@ where
                     aria-pressed=move || (current.get() == value).to_string()
                     on:click=move |_| on_pick.run(value)
                 >
-                    {move || t(word)}
+                    <span class="seg__label">{move || t(word)}</span>
                 </button>
             }
         })
