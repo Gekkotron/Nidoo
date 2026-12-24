@@ -30,6 +30,7 @@ fn on_off(on: bool) -> Command {
             brightness: None,
             color: None,
             effect: None,
+            color_temp: None,
         }
     } else {
         Command::TurnOff

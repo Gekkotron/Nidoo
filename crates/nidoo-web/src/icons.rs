@@ -151,6 +151,8 @@ const NODE_MATH: &str = svg!(r#"<path d="M12 4v8M8 8h8M8 16.5h8M8 20h8"/>"#);
 const NODE_BACKUP: &str = svg!(
     r#"<path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5a4.2 4.2 0 0 1-1 8.5"/><path d="M12 20v-7"/><path d="m9 15.5 3-3 3 3"/>"#
 );
+// A paper plane, the MQTT publish card.
+const NODE_SEND: &str = svg!(r#"<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="M21 3 10 13"/>"#);
 const NODE_PLAY: &str = svg!(r#"<path d="M7 4.5v15l12-7.5z"/>"#);
 
 // Energy and Security glyphs.
@@ -370,6 +372,7 @@ pub fn node_icon(kind: &NodeKind) -> &'static str {
         NodeKind::Command(_) => NODE_PLAY,
         NodeKind::FlowEnable(_) | NodeKind::FlowLabel(_) => NODE_SWITCH,
         NodeKind::BackupRun(_) => NODE_BACKUP,
+        NodeKind::MqttPublish(_) => NODE_SEND,
         NodeKind::TriggerWakeUp(_) => ALARM_CLOCK,
         NodeKind::ClimateHold(_) | NodeKind::ClimateEco(_) => CHANNEL_CLIMATE,
         NodeKind::Notify(_) => CHANNEL_ALARM,

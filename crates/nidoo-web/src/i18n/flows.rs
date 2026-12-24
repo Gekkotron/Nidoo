@@ -88,6 +88,17 @@ pub enum FlowText {
     SpeakTextLabel,
     SpeakTextExample,
     SpeakRoomLabel,
+    NodeMqtt,
+    NodeMqttSub,
+    MqttTopicLabel,
+    MqttTopicExample,
+    MqttPayloadLabel,
+    MqttPayloadExample,
+    MqttPayloadHint,
+    MqttQosLabel,
+    MqttQos0,
+    MqttQos1,
+    MqttRetainLabel,
     Ask,
     AskSub,
     DefaultAskText,
@@ -466,6 +477,17 @@ impl FlowText {
         FlowText::SpeakTextLabel,
         FlowText::SpeakTextExample,
         FlowText::SpeakRoomLabel,
+        FlowText::NodeMqtt,
+        FlowText::NodeMqttSub,
+        FlowText::MqttTopicLabel,
+        FlowText::MqttTopicExample,
+        FlowText::MqttPayloadLabel,
+        FlowText::MqttPayloadExample,
+        FlowText::MqttPayloadHint,
+        FlowText::MqttQosLabel,
+        FlowText::MqttQos0,
+        FlowText::MqttQos1,
+        FlowText::MqttRetainLabel,
         FlowText::Ask,
         FlowText::AskSub,
         FlowText::DefaultAskText,
@@ -905,6 +927,23 @@ pub fn flow_text(lang: Lang, k: FlowText) -> &'static str {
         T::SpeakTextLabel => ("Sentence", "Phrase"),
         T::SpeakTextExample => ("Dinner is ready", "Le dîner est prêt"),
         T::SpeakRoomLabel => ("Room", "Pièce"),
+        T::NodeMqtt => ("Publish MQTT", "Publier en MQTT"),
+        T::NodeMqttSub => (
+            "Sends a message on a raw MQTT topic",
+            "Envoie un message sur un topic MQTT",
+        ),
+        T::MqttTopicLabel => ("Topic", "Sujet (topic)"),
+        T::MqttTopicExample => ("cmnd/plug/POWER", "cmnd/prise/POWER"),
+        T::MqttPayloadLabel => ("Payload", "Contenu"),
+        T::MqttPayloadExample => ("ON, or a value", "ON, ou une valeur"),
+        T::MqttPayloadHint => (
+            "Values are sent raw, without units and unrounded ({id:1} keeps one decimal). Write {{ and }} for literal braces (JSON).",
+            "Les valeurs sont envoyées brutes, sans unité ni arrondi ({id:1} garde une décimale). Écrivez {{ et }} pour de vraies accolades (JSON).",
+        ),
+        T::MqttQosLabel => ("Delivery", "Livraison"),
+        T::MqttQos0 => ("At most once (QoS 0)", "Au plus une fois (QoS 0)"),
+        T::MqttQos1 => ("At least once (QoS 1)", "Au moins une fois (QoS 1)"),
+        T::MqttRetainLabel => ("Retain on the broker", "Conserver sur le broker"),
         T::Ask => ("Ask", "Demander"),
         T::AskSub => (
             "Asks out loud and waits for the answer",
@@ -1510,6 +1549,7 @@ pub fn field_label(lang: Lang, name: &str) -> String {
         "current" => ["Current temperature", "Température actuelle"],
         "target" => ["Target temperature", "Consigne"],
         "fan_mode" => ["Fan mode", "Mode de ventilation"],
+        "preset" => ["Preset", "Préréglage"],
         "action" => ["Activity", "Activité"],
         other => {
             let spaced = other.replace('_', " ");
@@ -1769,6 +1809,18 @@ pub fn at_most(lang: Lang, max: u32, per: &str) -> String {
     )
 }
 
+/// `Publish on cmnd/plug/POWER`; without a topic, the card's name.
+pub fn mqtt_publish(lang: Lang, topic: &str) -> String {
+    if topic.trim().is_empty() {
+        return flow_text(lang, FlowText::NodeMqtt).to_owned();
+    }
+    pick(
+        lang,
+        format!("Publish on {topic}"),
+        format!("Publier sur {topic}"),
+    )
+}
+
 /// `Speak "Dinner is ready" — Kitchen` / `Annoncer « Le dîner est prêt » — Cuisine`; `room` is
 /// the room's name, or `None` for every room. No text reads "Speak" / "Annoncer".
 pub fn speak(lang: Lang, text: &str, room: Option<&str>) -> String {
@@ -1895,6 +1947,40 @@ pub fn fan_mode_action(lang: Lang, mode: &str) -> String {
     )
 }
 
+/// A climate preset: Home Assistant's common names are translated, any other keeps its words.
+pub fn preset_label(lang: Lang, preset: &str) -> String {
+    let [en, fr] = match preset {
+        "none" => ["None", "Aucun"],
+        "eco" => ["Eco", "Éco"],
+        "away" => ["Away", "Absent"],
+        "boost" => ["Boost", "Boost"],
+        "comfort" => ["Comfort", "Confort"],
+        "home" => ["Home", "Présent"],
+        "sleep" => ["Sleep", "Nuit"],
+        "activity" => ["Activity", "Activité"],
+        other => return crate::format::word(other),
+    };
+    pick(lang, en.to_owned(), fr.to_owned())
+}
+
+/// "Preset: Eco" / "Préréglage : Éco": a climate preset in an action list.
+pub fn preset_action(lang: Lang, preset: &str) -> String {
+    pick(
+        lang,
+        format!("Preset: {preset}"),
+        format!("Préréglage{NBSP}: {preset}"),
+    )
+}
+
+/// "Set Living preset to Eco" / "Régler Living sur le préréglage Éco".
+pub fn set_preset(lang: Lang, e: &str, preset: &str) -> String {
+    pick(
+        lang,
+        format!("Set {e} preset to {preset}"),
+        format!("Régler {e} sur le préréglage {preset}"),
+    )
+}
+
 /// "Fan speed: Max" / "Vitesse : Max": a vacuum fan speed in an action list.
 pub fn fan_speed_action(lang: Lang, speed: &str) -> String {
     pick(
@@ -1938,6 +2024,15 @@ pub fn at_brightness(lang: Lang, percent: f64) -> String {
         lang,
         format!(" at {percent}{NBSP}%"),
         format!(" à {percent}{NBSP}%"),
+    )
+}
+
+/// " at 2700 K" / " à 2700 K".
+pub fn at_kelvin(lang: Lang, kelvin: u32) -> String {
+    pick(
+        lang,
+        format!(" at {kelvin}{NBSP}K"),
+        format!(" à {kelvin}{NBSP}K"),
     )
 }
 

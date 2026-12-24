@@ -189,3 +189,81 @@ fn hit_areas_leave_positioned_controls_and_the_draft_dot_alone() {
         "`::after` draws the unsaved-draft dot; hit areas use `::before`"
     );
 }
+
+/// The declarations of the first rule in `css` whose selector is exactly `selector`.
+fn rule_body<'a>(css: &'a str, selector: &str) -> &'a str {
+    let head = format!("{selector} {{");
+    let at = css
+        .match_indices(&head)
+        .map(|(i, _)| i)
+        .find(|&i| i == 0 || css[..i].ends_with(char::is_whitespace))
+        .unwrap_or_else(|| panic!("no `{selector}` rule"));
+    let open = at + head.len();
+    &css[open..open + css[open..].find('}').expect("rule closes")]
+}
+
+/// The value of `prop` in a rule body, e.g. `gap` → `16px`.
+fn prop<'a>(body: &'a str, prop: &str) -> Option<&'a str> {
+    body.split(';')
+        .filter_map(|decl| decl.trim().split_once(':'))
+        .find(|(name, _)| name.trim() == prop)
+        .map(|(_, value)| value.trim())
+}
+
+fn px(value: &str) -> f64 {
+    value
+        .strip_suffix("px")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("expected a px length, got {value}"))
+}
+
+/// The move grip and the resize button sit side by side in the widget pill. Each hit area hangs
+/// `(48 − 32) / 2` past its button; the gap must hold both overhangs, or the resize button (later
+/// in the DOM, painted on top) takes taps from the edge of the grip.
+#[test]
+fn widget_tool_hit_areas_do_not_overlap_on_a_coarse_pointer() {
+    let touch = px(var(&block_vars(TOKENS, ":root {"), "--touch-min"));
+    let button = px(prop(rule_body(MAIN, ".widget__tools button"), "width").expect("button width"));
+    let gap = px(prop(rule_body(coarse_block(), ".widget__tools"), "gap")
+        .expect("the coarse-pointer block widens the widget tools gap"));
+    let overhang = (touch - button) / 2.0;
+    assert!(
+        2.0 * overhang <= gap,
+        "each hit area hangs {overhang}px past its {button}px button; a {gap}px gap lets them overlap"
+    );
+}
+
+/// Segmented buttons touch (no gap): a button narrower than 48px would get a hit area wider than
+/// itself, reaching over its neighbour. At least 48px wide, the hit area stays inside the button.
+/// The floor sits on the label inside it: a `min-width` on the button (a flex item) replaces its
+/// automatic minimum, and a squeezed picker then shrinks a one-word label into its own padding
+/// (`tests/seg_touch_layout.rs` lays that out in a browser).
+#[test]
+fn segment_buttons_are_at_least_48px_wide_on_a_coarse_pointer() {
+    let block = coarse_block();
+    for css in [MAIN, block] {
+        assert!(
+            !css.match_indices(".seg__btn {").any(|(i, _)| prop(
+                rule_body(&css[i..], ".seg__btn"),
+                "min-width"
+            )
+            .is_some()),
+            "keep the segment button's automatic minimum; put the 48px floor on `.seg__label`"
+        );
+    }
+    let label = rule_body(block, ".seg__label");
+    assert_eq!(prop(label, "display"), Some("inline-block"));
+    assert_eq!(
+        prop(label, "min-width"),
+        Some("calc(var(--touch-min) - 2 * var(--seg-pad))"),
+        "label plus padding must reach the 48px touch minimum"
+    );
+    let button = rule_body(MAIN, ".seg__btn");
+    assert_eq!(prop(button, "padding"), Some("0 var(--seg-pad)"));
+    assert!(prop(button, "--seg-pad").is_some());
+    assert_eq!(
+        prop(rule_body(MAIN, ".seg"), "gap"),
+        None,
+        "segment buttons sit edge to edge; revisit the hit-area width if they get a gap"
+    );
+}

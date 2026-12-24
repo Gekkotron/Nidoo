@@ -394,6 +394,7 @@ fn brightness_pct_maps_to_255_scale_only_when_dimmable() {
         brightness,
         color: None,
         effect: None,
+        color_temp: None,
     };
     assert_eq!(
         plan.send,
@@ -422,6 +423,7 @@ fn already_there_cases() {
         brightness,
         color: None,
         effect: None,
+        color_temp: None,
     };
     let light = |on, b| {
         let mut e = entity("l", Kind::Light);
@@ -488,6 +490,7 @@ fn already_there_cases() {
         brightness: None,
         color: Some(red),
         effect: None,
+        color_temp: None,
     };
     assert!(already_there(
         &coloured(true, Some(Hs { h: 358.0, s: 98.0 })),
@@ -577,4 +580,58 @@ fn already_there_for_media() {
         &player("playing"),
         &Command::PlayMedia { query: "x".into() }
     ));
+}
+
+#[test]
+fn already_there_compares_the_colour_temperature() {
+    let at = |color_temp| {
+        let mut e = entity("l", Kind::Light);
+        e.state.value = StateValue::Light(nidoo_core::model::LightState {
+            on: true,
+            color_temp,
+            ..Default::default()
+        });
+        e
+    };
+    let warm = Command::TurnOn {
+        brightness: None,
+        color: None,
+        effect: None,
+        color_temp: Some(370),
+    };
+    assert!(already_there(&at(Some(370)), &warm));
+    assert!(already_there(&at(Some(373)), &warm));
+    assert!(!already_there(&at(Some(250)), &warm));
+    assert!(!already_there(&at(None), &warm));
+}
+
+#[test]
+fn a_lamp_reporting_both_colour_and_white_is_not_there_yet() {
+    // A default-schema lamp keeps its last `color_temp` when turned red (and its last `hs`
+    // when turned white): with both known, neither request can be judged done.
+    let red = Hs { h: 0.0, s: 100.0 };
+    let both = {
+        let mut e = entity("l", Kind::Light);
+        e.state.value = StateValue::Light(nidoo_core::model::LightState {
+            on: true,
+            hs: Some(red),
+            color_temp: Some(370),
+            ..Default::default()
+        });
+        e
+    };
+    let warm = Command::TurnOn {
+        brightness: None,
+        color: None,
+        effect: None,
+        color_temp: Some(370),
+    };
+    let on_red = Command::TurnOn {
+        brightness: None,
+        color: Some(red),
+        effect: None,
+        color_temp: None,
+    };
+    assert!(!already_there(&both, &warm));
+    assert!(!already_there(&both, &on_red));
 }

@@ -99,6 +99,7 @@ pub struct SendCommandParams {
     /// The command, tagged by `type`: `turn_on` (optional `brightness` 0-255, `color` {h, s},
     /// `effect`), `turn_off`, `toggle`, `set_position` {position 0-100}, `open`, `close`,
     /// `stop`, `set_tilt` {percent 0-100}, `open_tilt`, `close_tilt`, `set_temperature` {temperature}, `set_hvac_mode` {mode}, `set_fan_mode` {mode},
+    /// `set_preset` {preset},
     /// `set_number` {value}, `select_option` {option}, `press`, `arm` {mode, code?}, `disarm`
     /// {code?}, `{"type":"control","control":"<name>","value":…}` for a generic entity (control
     /// names come from its `capabilities.generic.controls`; `value` is a bool, number or

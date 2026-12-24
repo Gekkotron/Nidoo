@@ -21,6 +21,7 @@ fn probe() -> Reading {
             changes: 400,
             rest: None,
         }),
+        diagnostic: false,
     }
 }
 

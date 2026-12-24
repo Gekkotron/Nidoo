@@ -13,6 +13,7 @@ use nidoo_core::model::{Command, Hs, Kind};
 use nidoo_core::vocabulary::Reports;
 use serde_json::Value;
 
+use crate::cards::light::kelvin_of;
 use crate::flows::{humanise, value_text};
 use crate::format::{entity_title, shown_as_light};
 use crate::i18n::Lang;
@@ -58,6 +59,7 @@ pub fn role(kind: &NodeKind) -> Role {
         | NodeKind::Notify(_)
         | NodeKind::Speak(_)
         | NodeKind::Ask(_)
+        | NodeKind::MqttPublish(_)
         | NodeKind::Math(_) => Role::Action,
         NodeKind::Delay(_) | NodeKind::Limit(_) => Role::Wait,
     }
@@ -229,6 +231,7 @@ fn turn_on_sentence(
     brightness: Option<u8>,
     color: Option<Hs>,
     effect: Option<&str>,
+    color_temp: Option<u16>,
 ) -> String {
     let mut s = format!("{} {e}", flow_text(lang, FlowText::TurnOn));
     if let Some(b) = brightness {
@@ -236,6 +239,9 @@ fn turn_on_sentence(
     }
     if let Some(c) = color {
         s += &t::in_colour(lang, colour_name(c));
+    }
+    if let Some(mireds) = color_temp {
+        s += &t::at_kelvin(lang, kelvin_of(mireds));
     }
     if let Some(fx) = effect {
         s += &t::with_effect(lang, &fx.replace('_', " "));
@@ -252,7 +258,15 @@ fn command_sentence(command: &Command, entity: &str, ctx: &Ctx) -> String {
             brightness,
             color,
             effect,
-        } => turn_on_sentence(lang, &e, *brightness, *color, effect.as_deref()),
+            color_temp,
+        } => turn_on_sentence(
+            lang,
+            &e,
+            *brightness,
+            *color,
+            effect.as_deref(),
+            *color_temp,
+        ),
         Command::TurnOff => verb(FlowText::TurnOff),
         Command::Toggle => verb(FlowText::Toggle),
         Command::Open => verb(FlowText::Open),
@@ -286,6 +300,7 @@ fn command_sentence(command: &Command, entity: &str, ctx: &Ctx) -> String {
             };
             t::set_mode(lang, &e, &word)
         }
+        Command::SetPreset { preset } => t::set_preset(lang, &e, &t::preset_label(lang, preset)),
         Command::Control { control, value } => control_sentence(lang, control, value.as_ref(), &e),
         other => format!("{} {e}", humanise(command_name(other))),
     }
@@ -571,6 +586,7 @@ fn base_sentence(node: &Node, ctx: &Ctx) -> String {
             t::flow_label_card(lang, p.action, name, choice)
         }
         NodeKind::BackupRun(_) => flow_text(lang, FlowText::BackupRunSentence).to_owned(),
+        NodeKind::MqttPublish(p) => t::mqtt_publish(lang, &p.topic),
         NodeKind::TriggerWakeUp(p) => {
             t::wake_up_sentence(lang, p.before_minutes, &alarm_names(&p.alarms, ctx.flows))
         }

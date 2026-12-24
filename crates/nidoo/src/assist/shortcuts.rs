@@ -133,6 +133,7 @@ impl Hub {
             topic: Self::shortcuts_topic(&self.ui_prefix),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         in_flight.push_back(payload.clone());
         while in_flight.len() > MAX_IN_FLIGHT {

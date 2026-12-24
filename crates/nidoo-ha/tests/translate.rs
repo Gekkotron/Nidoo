@@ -1,8 +1,9 @@
+use nidoo_ha::filter::DOMAINS;
 use nidoo_ha::protocol::HaState;
 use nidoo_ha::registry::Registries;
 use nidoo_ha::translate::{
     self, Discovery, available, bridge_availability_topic, config_topic, discovery, object_id,
-    state_topic, states,
+    state_topic, states, states_with,
 };
 use serde_json::{Value, json};
 
@@ -159,8 +160,17 @@ fn no_registry_row_uses_friendly_name_then_object_part() {
 #[test]
 fn other_domains_and_bad_ids_are_not_translated() {
     let empty = Registries::default();
-    assert!(discovery("nidoo", &st("vacuum.robot", "docked", json!({})), &empty).is_none());
+    assert!(discovery("nidoo", &st("water_heater.tank", "on", json!({})), &empty).is_none());
     assert!(discovery("nidoo", &st("automation.x", "on", json!({})), &empty).is_none());
+}
+
+#[test]
+fn every_bridged_domain_has_a_component_and_no_other() {
+    for d in DOMAINS {
+        assert!(translate::component(d).is_some(), "{d}");
+    }
+    assert!(translate::component("water_heater").is_none());
+    assert!(translate::component("automation").is_none());
 }
 
 #[test]
@@ -537,6 +547,174 @@ fn the_device_prefix_is_only_stripped_at_a_word_boundary() {
         disc(&s, &reg_with("light.shade", json!({})))["name"],
         "Kitchen lampshade"
     );
+}
+
+#[test]
+fn climate_presets_are_published_when_supported() {
+    let s = st(
+        "climate.living",
+        "heat",
+        json!({"supported_features": 17, "preset_mode": "away",
+               "preset_modes": ["away", "eco"]}),
+    );
+    let c = disc(&s, &Registries::default()).config;
+    assert_eq!(
+        c["preset_mode_state_topic"],
+        "nidoo/ha/ha_climate_living/preset"
+    );
+    assert_eq!(
+        c["preset_mode_command_topic"],
+        "nidoo/ha/ha_climate_living/preset/set"
+    );
+    assert_eq!(c["preset_modes"], json!(["away", "eco"]));
+    // Home Assistant's own list is the whole choice: `none` is not implied.
+    assert_eq!(c["preset_modes_complete"], json!(true));
+    assert!(suffixes(&s).contains(&pair("preset", "away")));
+
+    for attributes in [
+        json!({"supported_features": 1, "preset_modes": ["eco"]}),
+        json!({"supported_features": 17, "preset_modes": []}),
+    ] {
+        let plain = st("climate.living", "heat", attributes);
+        assert!(
+            disc(&plain, &Registries::default())
+                .config
+                .get("preset_modes")
+                .is_none()
+        );
+    }
+}
+
+/// A climate whose preset goes back to null clears the retained preset: the hub reads `None` as
+/// no preset, where publishing nothing would leave the old one shown.
+#[test]
+fn a_climate_without_an_active_preset_publishes_none() {
+    for attributes in [
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"]}),
+    ] {
+        let s = st("climate.living", "heat", attributes);
+        assert!(suffixes(&s).contains(&pair("preset", "None")));
+    }
+
+    // No preset topic was announced: nothing to clear.
+    for attributes in [
+        json!({"supported_features": 1, "preset_modes": ["eco"], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_modes": [], "preset_mode": null}),
+        json!({"supported_features": 17, "preset_mode": null}),
+    ] {
+        let plain = st("climate.living", "heat", attributes);
+        assert!(suffixes(&plain).iter().all(|(s, _)| s != "preset"));
+    }
+}
+
+/// The preset topic follows what discovery announced, from the capabilities the climate has
+/// shown: a climate that drops preset support while off still clears its retained preset, and
+/// only the preset check reads them (a stale `hvac_action` is not published).
+#[test]
+fn a_climate_preset_follows_the_shown_capabilities() {
+    let now = st("climate.living", "off", json!({"supported_features": 1}));
+    let shown = st(
+        "climate.living",
+        "off",
+        json!({"supported_features": 17, "preset_modes": ["away", "eco"], "hvac_action": "heating"}),
+    );
+    let out: Vec<(&str, String)> = states_with(&now, &shown);
+    assert!(out.contains(&("preset", "None".to_owned())));
+    assert!(out.iter().all(|(s, _)| *s != "action"));
+    assert!(states(&now).iter().all(|(s, _)| *s != "preset"));
+}
+
+/// Every control: START, PAUSE, STOP, RETURN_HOME, LOCATE, FAN_SPEED (and STATE, BATTERY).
+const VACUUM_ALL: u64 = 8192 | 4 | 8 | 16 | 512 | 32 | 4096 | 64;
+
+#[test]
+fn vacuum_with_battery_and_fan_speed() {
+    let s = st(
+        "vacuum.robot",
+        "cleaning",
+        json!({"supported_features": VACUUM_ALL, "battery_level": 73,
+               "fan_speed": "turbo", "fan_speed_list": ["quiet", "turbo"]}),
+    );
+    let d = disc(&s, &Registries::default());
+    assert_eq!(d.component, "vacuum");
+    let o = "nidoo/ha/ha_vacuum_robot";
+    assert_eq!(d["state_topic"], format!("{o}/state"));
+    assert_eq!(d["command_topic"], format!("{o}/set"));
+    assert_eq!(
+        d["supported_features"],
+        json!([
+            "start",
+            "pause",
+            "stop",
+            "return_home",
+            "locate",
+            "fan_speed"
+        ])
+    );
+    assert_eq!(d["set_fan_speed_topic"], format!("{o}/fan_speed/set"));
+    assert_eq!(d["fan_speed_list"], json!(["quiet", "turbo"]));
+    let [(suffix, payload)] = <[_; 1]>::try_from(states(&s)).unwrap();
+    assert_eq!(suffix, "state");
+    assert_eq!(
+        serde_json::from_str::<Value>(&payload).unwrap(),
+        json!({"state": "cleaning", "battery_level": 73, "fan_speed": "turbo"})
+    );
+}
+
+#[test]
+fn vacuum_without_battery_or_fan_speed() {
+    let s = st(
+        "vacuum.robot",
+        "docked",
+        json!({"supported_features": 8192 | 16}),
+    );
+    let d = disc(&s, &Registries::default());
+    assert_eq!(d["supported_features"], json!(["start", "return_home"]));
+    assert_eq!(d["set_fan_speed_topic"], Value::Null);
+    assert_eq!(d["fan_speed_list"], Value::Null);
+    assert_eq!(suffixes(&s), [pair("state", r#"{"state":"docked"}"#)]);
+}
+
+#[test]
+fn vacuum_without_features_has_no_control() {
+    // A list, even empty: with none at all the hub would assume HA's MQTT defaults.
+    let s = st("vacuum.robot", "idle", json!({"fan_speed_list": ["quiet"]}));
+    let d = disc(&s, &Registries::default());
+    assert_eq!(d["supported_features"], json!([]));
+    assert_eq!(d["set_fan_speed_topic"], Value::Null);
+    assert_eq!(d["fan_speed_list"], Value::Null);
+}
+
+#[test]
+fn vacuum_fan_speed_needs_a_list() {
+    for attributes in [
+        json!({"supported_features": 32}),
+        json!({"supported_features": 32, "fan_speed_list": []}),
+    ] {
+        let s = st("vacuum.robot", "idle", attributes);
+        let d = disc(&s, &Registries::default());
+        assert_eq!(d["supported_features"], json!([]));
+        assert_eq!(d["set_fan_speed_topic"], Value::Null);
+    }
+}
+
+#[test]
+fn vacuum_states() {
+    for word in ["cleaning", "docked", "paused", "idle", "returning", "error"] {
+        assert_eq!(
+            suffixes(&st("vacuum.robot", word, json!({}))),
+            [pair("state", &format!(r#"{{"state":"{word}"}}"#))]
+        );
+    }
+    // Unknown, or a word Nidoo does not have, clears the activity.
+    for word in ["unknown", "mopping"] {
+        assert_eq!(
+            suffixes(&st("vacuum.robot", word, json!({}))),
+            [pair("state", r#"{"state":null}"#)]
+        );
+    }
+    assert!(states(&st("vacuum.robot", "unavailable", json!({}))).is_empty());
 }
 
 #[test]

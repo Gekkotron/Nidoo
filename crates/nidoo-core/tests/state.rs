@@ -574,6 +574,7 @@ fn climate_fields() {
             target: Some(21.0),
             mode: Some("heat".into()),
             fan_mode: Some("auto".into()),
+            preset: None,
             action: None,
         })
     );
@@ -1523,6 +1524,104 @@ fn media_player_color_is_lowercased() {
         r##"{"state":"playing","color":"#3D2466"}"##,
     );
     assert_eq!(media(&state).color.as_deref(), Some("#3d2466"));
+}
+
+#[test]
+fn climate_preset_from_its_topic_and_template() {
+    let trv = common::entity(
+        "climate",
+        json!({
+            "preset_mode_state_topic": "trv/state",
+            "preset_mode_value_template": "{{ value_json.preset }}",
+            "preset_mode_command_topic": "trv/preset/set",
+            "preset_modes": ["eco", "boost"]
+        }),
+    );
+    let mut state = EntityState::default();
+    assert_eq!(
+        apply(&trv, &mut state, "trv/state", r#"{"preset":"eco"}"#),
+        Applied::Changed
+    );
+    let StateValue::Climate(climate) = &state.value else {
+        panic!("not a climate state: {:?}", state.value);
+    };
+    assert_eq!(climate.preset.as_deref(), Some("eco"));
+}
+
+/// `none` is Home Assistant's "no preset" choice: a value when the climate offers it, listed or
+/// implied, else an unknown preset.
+#[test]
+fn climate_none_preset_is_a_value_when_offered() {
+    for (modes, complete, template, payload, expected) in [
+        (json!(["none", "eco"]), false, None, "none", Some("none")),
+        (
+            json!(["none", "eco"]),
+            false,
+            Some("{{ value_json.preset }}"),
+            r#"{"preset":"none"}"#,
+            Some("none"),
+        ),
+        (json!(["eco", "boost"]), false, None, "none", Some("none")),
+        (json!(["eco", "boost"]), false, None, "None", Some("none")),
+        (json!(["eco", "boost"]), true, None, "none", None),
+        (json!([]), false, None, "none", None),
+    ] {
+        let mut config = json!({
+            "preset_mode_state_topic": "trv/preset",
+            "preset_mode_command_topic": "trv/preset/set",
+            "preset_modes": modes,
+            "preset_modes_complete": complete
+        });
+        if let Some(template) = template {
+            config["preset_mode_value_template"] = json!(template);
+        }
+        let trv = common::entity("climate", config);
+        let mut state = EntityState {
+            value: StateValue::Climate(ClimateState {
+                preset: Some("eco".to_owned()),
+                ..ClimateState::default()
+            }),
+            ..EntityState::default()
+        };
+        assert_eq!(
+            apply(&trv, &mut state, "trv/preset", payload),
+            Applied::Changed
+        );
+        let StateValue::Climate(climate) = &state.value else {
+            panic!("not a climate state: {:?}", state.value);
+        };
+        assert_eq!(climate.preset.as_deref(), expected, "{modes} {payload}");
+    }
+}
+
+/// A `color_temp_kelvin` light reports Kelvin; the hub keeps mireds.
+#[test]
+fn a_kelvin_light_reports_are_kept_in_mireds() {
+    let json_light = common::entity(
+        "light",
+        json!({
+            "schema": "json", "command_topic": "k/set", "state_topic": "k",
+            "supported_color_modes": ["color_temp"], "color_temp_kelvin": true
+        }),
+    );
+    let default_light = common::entity(
+        "light",
+        json!({
+            "command_topic": "k2/set", "color_temp_state_topic": "k2/ct",
+            "color_temp_command_topic": "k2/ct/set", "color_temp_kelvin": true
+        }),
+    );
+    for (light, topic, payload) in [
+        (&json_light, "k", r#"{"state":"ON","color_temp":2702}"#),
+        (&default_light, "k2/ct", "2702"),
+    ] {
+        let mut state = EntityState::default();
+        assert_eq!(apply(light, &mut state, topic, payload), Applied::Changed);
+        let StateValue::Light(l) = &state.value else {
+            panic!("not a light: {:?}", state.value);
+        };
+        assert_eq!(l.color_temp, Some(370));
+    }
 }
 
 #[test]

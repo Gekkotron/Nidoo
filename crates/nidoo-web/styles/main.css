@@ -3504,8 +3504,9 @@ p.override__hint {
 }
 
 .seg__btn {
+  --seg-pad: 12px;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 0 var(--seg-pad);
   border: 0;
   border-radius: var(--radius-nav);
   background: transparent;
@@ -8509,6 +8510,19 @@ dialog.popup::backdrop {
     width: max(100%, var(--touch-min));
     height: var(--touch-min);
     transform: translate(-50%, -50%);
+  }
+  /* Side-by-side controls must not share hit areas, or a tap on one fires the next. Each 32px
+     widget tool's hit area hangs 8px past it, so the gap holds both overhangs (48 − 32). */
+  .widget__tools {
+    gap: 16px;
+  }
+  /* Segment buttons touch: at 48px wide or more, the hit area stays inside the button. The
+     floor sits on the label, not the button: a `min-width` on the button (a flex item) would
+     replace its automatic minimum, and a squeezed picker would then shrink a one-word label
+     into its own padding. */
+  .seg__label {
+    display: inline-block;
+    min-width: calc(var(--touch-min) - 2 * var(--seg-pad));
   }
 }
 

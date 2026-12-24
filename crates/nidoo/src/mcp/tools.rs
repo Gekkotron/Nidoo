@@ -921,6 +921,7 @@ mod tests {
                 brightness: Some(42),
                 color: None,
                 effect: None,
+                color_temp: None,
             },
         });
         assert_eq!(

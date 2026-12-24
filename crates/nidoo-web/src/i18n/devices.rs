@@ -40,6 +40,7 @@ pub enum DeviceText {
     ColourOpen,
     NoColour,
     White,
+    ColourTemperature,
     FanSpeed,
     /// The vacuum map picture's alt text.
     Map,
@@ -176,6 +177,7 @@ impl DeviceText {
         DeviceText::ColourOpen,
         DeviceText::NoColour,
         DeviceText::White,
+        DeviceText::ColourTemperature,
         DeviceText::FanSpeed,
         DeviceText::Map,
         DeviceText::Dock,
@@ -318,6 +320,7 @@ pub fn device_text(lang: Lang, k: DeviceText) -> &'static str {
         ),
         T::NoColour => ("No colour set", "Aucune couleur définie"),
         T::White => ("White", "Blanc"),
+        T::ColourTemperature => ("Colour temperature", "Température de couleur"),
         T::FanSpeed => ("Fan speed", "Vitesse du ventilateur"),
         T::Map => ("Map", "Carte"),
         T::Dock => ("Dock", "Retour à la base"),

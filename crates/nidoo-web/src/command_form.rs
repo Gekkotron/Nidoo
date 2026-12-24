@@ -10,12 +10,14 @@ use nidoo_core::model::{Command, Hs};
 use nidoo_core::vocabulary::{Action, Param, actions};
 use serde_json::Value;
 
+use crate::cards::light::{kelvin_of, mireds_of};
 use crate::cards::vacuum::action_label as vacuum_action_label;
 use crate::format::word;
 use crate::i18n::Lang;
 use crate::i18n::devices::{DeviceText, device_text};
 use crate::i18n::flows::{
     FlowText, arm_action, control_action, fan_mode_action, fan_speed_action, flow_text,
+    preset_action, preset_label,
 };
 use crate::i18n::format::parse_decimal;
 use crate::i18n::settings::{SettingsText, select_option, set_mode, settings_text};
@@ -41,6 +43,7 @@ pub fn command_key(c: &Command) -> String {
         Command::SelectOption { option } => format!("select:{option}"),
         Command::SetHvacMode { mode } => format!("mode:{mode}"),
         Command::SetFanMode { mode } => format!("fan:{mode}"),
+        Command::SetPreset { preset } => format!("preset:{preset}"),
         Command::SetFanSpeed { speed } => format!("speed:{speed}"),
         Command::VacuumAction { action } => format!("vacuum:{action}"),
         Command::MediaAction { action } => format!("media:{action}"),
@@ -87,6 +90,7 @@ pub fn command_label(lang: Lang, c: &Command) -> String {
             &lower_first(lang, &state_word(lang, StateCtx::Hvac, mode)),
         ),
         Command::SetFanMode { mode } => fan_mode_action(lang, &word(mode)),
+        Command::SetPreset { preset } => preset_action(lang, &preset_label(lang, preset)),
         Command::SetFanSpeed { speed } => fan_speed_action(lang, &word(speed)),
         Command::VacuumAction { action } => vacuum_action_label(lang, action),
         Command::MediaAction { action } => {
@@ -169,7 +173,7 @@ pub fn retarget(current: &Command, actions: &[Action]) -> Command {
     if let Some(action) = matching_action(current, actions) {
         return action.params.iter().fold(action.command.clone(), |c, p| {
             match param_value(current, p.key()) {
-                Some(v) => with_param(&c, p.key(), Some(v)),
+                Some(v) => with_param(&c, p.key(), Some(fit_to(p, v))),
                 None => c,
             }
         });
@@ -177,6 +181,22 @@ pub fn retarget(current: &Command, actions: &[Action]) -> Command {
     actions
         .first()
         .map_or_else(|| current.clone(), |a| a.command.clone())
+}
+
+/// `value` carried into the input `param` of another entity: a white temperature is clamped
+/// to that light's range, as its input does, or the hub would refuse the whole command.
+fn fit_to(param: &Param, value: Value) -> Value {
+    match param {
+        Param::Kelvin {
+            min_mireds,
+            max_mireds,
+            ..
+        } => match value.as_u64() {
+            Some(m) => Value::from(m.clamp(u64::from(*min_mireds), u64::from(*max_mireds))),
+            None => value,
+        },
+        _ => value,
+    }
 }
 
 /// The value of the field `key` in the command's JSON.
@@ -194,6 +214,14 @@ pub fn with_param(c: &Command, key: &str, value: Option<Value>) -> Command {
     let Ok(Value::Object(mut fields)) = serde_json::to_value(c) else {
         return c.clone();
     };
+    // A light takes a colour or a white temperature: setting one drops the other.
+    if value.is_some() {
+        match key {
+            "color" => fields.remove("color_temp"),
+            "color_temp" => fields.remove("color"),
+            _ => None,
+        };
+    }
     match value {
         Some(v) => fields.insert(key.to_owned(), v),
         None => fields.remove(key),
@@ -251,6 +279,9 @@ fn param_caption(lang: Lang, key: &str) -> String {
         "value" => FlowText::ParamValue,
         "brightness" => FlowText::ParamBrightness,
         "color" => FlowText::ParamColour,
+        "color_temp" => {
+            return device_text(lang, DeviceText::ColourTemperature).to_owned();
+        }
         "effect" => FlowText::ParamEffect,
         "code" => FlowText::ParamCode,
         other => return word(other),
@@ -454,6 +485,50 @@ pub fn CommandFields(
                                 <option value="custom">{move || flow_text(lang(), FlowText::ColourCustom)}</option>
                             })}
                         </select>
+                    </label>
+                }
+                .into_any()
+            }
+            Param::Kelvin {
+                min_mireds,
+                max_mireds,
+                ..
+            } => {
+                let (warm, cool) = (kelvin_of(max_mireds), kelvin_of(min_mireds));
+                let value = move || {
+                    stored
+                        .get()
+                        .and_then(|v| v.as_u64())
+                        .map(|m| kelvin_of(u16::try_from(m).unwrap_or(u16::MAX)).to_string())
+                        .unwrap_or_default()
+                };
+                view! {
+                    <label class=wrap>
+                        <span class=caption>{label}</span>
+                        <span class="command-field__number">
+                            <input
+                                type="number"
+                                class=format!("{input} command-field__input")
+                                min=warm.to_string()
+                                max=cool.to_string()
+                                step="10"
+                                prop:value=value
+                                on:change=move |ev| {
+                                    let text = event_target_value(&ev);
+                                    let text = text.trim();
+                                    match parse_decimal(text) {
+                                        Some(k) => {
+                                            let kelvin = k.round().clamp(f64::from(warm), f64::from(cool)) as u32;
+                                            let mireds = mireds_of(kelvin).clamp(min_mireds, max_mireds);
+                                            set(Some(Value::from(mireds)));
+                                        }
+                                        None if text.is_empty() => set(None),
+                                        None => {}
+                                    }
+                                }
+                            />
+                            <span class="command-field__unit">"K"</span>
+                        </span>
                     </label>
                 }
                 .into_any()

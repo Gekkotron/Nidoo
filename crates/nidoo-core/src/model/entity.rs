@@ -39,6 +39,12 @@ pub struct Capabilities {
     pub color_modes: BTreeSet<String>,
     /// The light's `effect_list`, in published order; empty when it has no effects.
     pub effects: Vec<String>,
+    /// The colour temperature range in mireds, set when the light's `color_modes` has
+    /// `color_temp`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_mireds: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_mireds: Option<u16>,
     pub position: bool,
     /// A cover with a `tilt_command_topic`: its slats can be tilted.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -50,6 +56,9 @@ pub struct Capabilities {
     pub hvac_modes: Vec<String>,
     /// The climate's `fan_modes`, in published order; empty when it has no fan control.
     pub fan_modes: Vec<String>,
+    /// The climate's `preset_modes`, in published order after the `none` Home Assistant implies;
+    /// empty when it has no presets.
+    pub preset_modes: Vec<String>,
     /// The vacuum's supported actions (start, pause, stop, return_to_base, locate), in that order.
     pub vacuum_actions: Vec<String>,
     /// The vacuum's `fan_speed_list`; empty when it cannot set a fan speed.

@@ -14,6 +14,7 @@ fn lookup(object_id: &str) -> Option<String> {
         "media_player.sonos",
         "scene.movie",
         "button.restart",
+        "vacuum.robot",
         "sensor.t",
     ];
     known
@@ -154,6 +155,13 @@ fn climate_mode_and_temperature() {
         "set_temperature",
         json!({"temperature": 20.5}),
     );
+    expect(
+        "ha_climate_living/preset/set",
+        "away",
+        "climate",
+        "set_preset_mode",
+        json!({"preset_mode": "away"}),
+    );
 }
 
 #[test]
@@ -230,6 +238,28 @@ fn garbage_is_dropped() {
     // A field the domain does not have.
     assert!(call("ha_switch_plug/position/set", "10").is_none());
     assert!(call("ha_scene_movie/set", "OFF").is_none());
+}
+
+#[test]
+fn vacuum_commands() {
+    for (payload, service) in [
+        ("start", "start"),
+        ("pause", "pause"),
+        ("stop", "stop"),
+        ("return_to_base", "return_to_base"),
+        ("locate", "locate"),
+    ] {
+        expect("ha_vacuum_robot/set", payload, "vacuum", service, json!({}));
+    }
+    expect(
+        "ha_vacuum_robot/fan_speed/set",
+        "turbo",
+        "vacuum",
+        "set_fan_speed",
+        json!({"fan_speed": "turbo"}),
+    );
+    assert_eq!(call("ha_vacuum_robot/set", "clean_spot"), None);
+    assert_eq!(call("ha_vacuum_robot/fan_speed/set", ""), None);
 }
 
 #[test]

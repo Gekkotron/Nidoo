@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nidoo_api::{ConnectionStatus, SupervisorSettings};
-use nidoo_core::model::{Availability, Kind, StateValue};
+use nidoo_core::model::{Availability, EntityCategory, Kind, StateValue};
+use nidoo_core::registry::Registry;
 use nidoo_watchdog::supervisor::{Baseline, Ctx, Reading, Step, Supervisor, alerts, baseline};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
@@ -31,11 +32,13 @@ pub fn silent_paused(link: &ConnectionStatus, bridge: Availability) -> bool {
     !matches!(link, ConnectionStatus::Online) || bridge == Availability::Offline
 }
 
-/// `readings` without the ignored sensors.
-pub(crate) fn without_ignored(readings: Vec<Reading>, s: &SupervisorSettings) -> Vec<Reading> {
+/// `readings` the settings `s` let through: not the ignored sensors, and not the diagnostic
+/// ones unless `watch_diagnostic` is on.
+pub(crate) fn watched(readings: Vec<Reading>, s: &SupervisorSettings) -> Vec<Reading> {
     readings
         .into_iter()
         .filter(|r| !s.ignored.contains(&r.entity_id))
+        .filter(|r| s.watch_diagnostic || !r.diagnostic)
         .collect()
 }
 
@@ -47,6 +50,8 @@ struct Sensor {
     unit: Option<String>,
     value: Option<f64>,
     offline: bool,
+    /// Diagnostic or config, not primary.
+    diagnostic: bool,
 }
 
 impl Hub {
@@ -198,6 +203,7 @@ impl Hub {
                     device_class: s.device_class,
                     unit: s.unit,
                     value: s.value,
+                    diagnostic: s.diagnostic,
                 })
                 .collect();
             rt.observe_bridge(bridge, now);
@@ -207,7 +213,7 @@ impl Hub {
                 factor: sensitivity(settings.sensitivity).factor(),
                 silent_paused: silent_paused(&link, bridge),
             };
-            (without_ignored(readings, &settings), ctx)
+            (watched(readings, &settings), ctx)
         };
 
         let (step, _) = self.supervisor_step(&readings, &ctx);
@@ -266,20 +272,22 @@ impl Hub {
     /// Steps the engine with `readings` and sends the resulting pushes (per the settings).
     /// Returns the step, with `alert_id` set on what was announced, and the alerts sent.
     pub(crate) fn supervisor_step(&self, readings: &[Reading], ctx: &Ctx) -> (Step, Vec<Value>) {
+        let rooms = self.supervisor_rooms();
         let (step, sent) = {
             let mut rt = self.supervisor_state();
-            // The settings now, not the ones the run read before its database round: a Mute
-            // or a switch-off meanwhile stands.
+            // The settings now, not the ones the run read before its database round: a Mute,
+            // a switch-off or Watch diagnostic sensors turned off meanwhile stands.
             if !rt.settings.enabled {
                 return (Step::default(), Vec::new());
             }
-            let readings = without_ignored(readings.to_vec(), &rt.settings);
+            let readings = watched(readings.to_vec(), &rt.settings);
             let mut step = rt.engine.step(&readings, ctx);
             let sent = alerts(
                 &mut step,
                 rt.settings.notify,
                 rt.settings.notify_recovered,
                 ctx.now,
+                &|id| rooms.get(id).cloned(),
             );
             (step, sent)
         };
@@ -289,43 +297,58 @@ impl Hub {
         (step, sent)
     }
 
-    /// The registry's numeric sensors (secret ones never). A sensor whose value is no longer
-    /// a number stays supervised while it has a baseline or an open problem, so a sensor
-    /// sending garbage is not dropped from its own checks.
-    fn supervised_sensors(&self, settings: &SupervisorSettings) -> Vec<Sensor> {
-        let known: HashSet<String> = {
-            let rt = self.supervisor_state();
-            rt.baselines
-                .keys()
-                .cloned()
-                .chain(rt.engine.open().map(|p| p.entity_id.clone()))
-                .collect()
-        };
-        let reg = self.read();
-        reg.entities()
-            .filter(|e| e.kind == Kind::Sensor)
-            .filter(|e| !e.capabilities.generic.as_ref().is_some_and(|g| g.secret))
-            .filter(|e| !settings.ignored.contains(&e.unique_id))
-            .filter_map(|e| {
-                let state = reg.state(&e.unique_id);
-                let value = state.and_then(|s| match s.value {
-                    StateValue::Number(x) if x.is_finite() => Some(x),
-                    _ => None,
-                });
-                if value.is_none() && !known.contains(&e.unique_id) {
-                    return None;
-                }
-                Some(Sensor {
-                    id: e.unique_id.clone(),
-                    name: e.name.clone(),
-                    device_class: e.device_class.clone(),
-                    unit: e.unit.clone(),
-                    value,
-                    offline: state.is_some_and(|s| s.availability == Availability::Offline),
-                })
-            })
+    /// The entities the supervisor knows: a baseline or an open problem.
+    fn supervised_known(&self) -> HashSet<String> {
+        let rt = self.supervisor_state();
+        rt.baselines
+            .keys()
+            .cloned()
+            .chain(rt.engine.open().map(|p| p.entity_id.clone()))
             .collect()
     }
+
+    /// The registry's numeric sensors that the supervisor checks, see [`pick_sensors`].
+    fn supervised_sensors(&self, settings: &SupervisorSettings) -> Vec<Sensor> {
+        let known = self.supervised_known();
+        pick_sensors(&self.read(), &known, settings)
+    }
+}
+
+/// The registry's numeric sensors the supervisor checks: not secret, not ignored, and not
+/// diagnostic or config unless `watch_diagnostic` is on. A sensor whose value is no longer a
+/// number stays supervised while it is `known` (has a baseline or an open problem), so a
+/// sensor sending garbage is not dropped from its own checks. A diagnostic sensor left out
+/// drops out of the readings, so its open problem closes silently, with no push.
+fn pick_sensors(
+    reg: &Registry,
+    known: &HashSet<String>,
+    settings: &SupervisorSettings,
+) -> Vec<Sensor> {
+    reg.entities()
+        .filter(|e| e.kind == Kind::Sensor)
+        .filter(|e| !e.capabilities.generic.as_ref().is_some_and(|g| g.secret))
+        .filter(|e| !settings.ignored.contains(&e.unique_id))
+        .filter(|e| settings.watch_diagnostic || e.category == EntityCategory::Primary)
+        .filter_map(|e| {
+            let state = reg.state(&e.unique_id);
+            let value = state.and_then(|s| match s.value {
+                StateValue::Number(x) if x.is_finite() => Some(x),
+                _ => None,
+            });
+            if value.is_none() && !known.contains(&e.unique_id) {
+                return None;
+            }
+            Some(Sensor {
+                id: e.unique_id.clone(),
+                name: e.name.clone(),
+                device_class: e.device_class.clone(),
+                unit: e.unit.clone(),
+                value,
+                offline: state.is_some_and(|s| s.availability == Availability::Offline),
+                diagnostic: e.category != EntityCategory::Primary,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

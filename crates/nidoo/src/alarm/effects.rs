@@ -153,6 +153,7 @@ impl Hub {
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             (true, false) => Command::TurnOff,
             (false, on) => Command::Control {
@@ -183,6 +184,7 @@ impl Hub {
             topic: topic.to_owned(),
             payload: payload.to_owned(),
             retain: false,
+            qos: 1,
         })
         .map_err(|err| err.to_string())
     }

@@ -79,6 +79,10 @@ pub fn command(
             data.insert("temperature".into(), json!(t));
             "set_temperature"
         }
+        ("climate", Some("preset")) => {
+            data.insert("preset_mode".into(), json!(non_empty(word)?));
+            "set_preset_mode"
+        }
         ("lock", None) => match word {
             "LOCK" => "lock",
             "UNLOCK" => "unlock",
@@ -106,6 +110,18 @@ pub fn command(
         }
         ("scene", None) if word == "ON" => "turn_on",
         ("button", None) if word == "PRESS" => "press",
+        ("vacuum", None) => match word {
+            "start" => "start",
+            "pause" => "pause",
+            "stop" => "stop",
+            "return_to_base" => "return_to_base",
+            "locate" => "locate",
+            _ => return None,
+        },
+        ("vacuum", Some("fan_speed")) => {
+            data.insert("fan_speed".into(), json!(non_empty(word)?));
+            "set_fan_speed"
+        }
         _ => return None,
     };
     Some(ServiceCall {

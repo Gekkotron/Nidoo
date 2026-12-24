@@ -72,7 +72,7 @@ pub fn available(state: &HaState) -> bool {
     state.state != "unavailable"
 }
 
-/// The Nidoo component for an HA domain; `None` outside v1.
+/// The Nidoo component for an HA domain; `None` outside the bridged domains.
 pub fn component(domain: &str) -> Option<&'static str> {
     Some(match domain {
         "light" => "light",
@@ -86,6 +86,7 @@ pub fn component(domain: &str) -> Option<&'static str> {
         "media_player" => "media_player",
         "scene" => "scene",
         "button" => "button",
+        "vacuum" => "vacuum",
         _ => return None,
     })
 }
@@ -102,6 +103,13 @@ fn attr_f64(state: &HaState, key: &str) -> Option<f64> {
     attr(state, key)
         .and_then(Value::as_f64)
         .filter(|v| v.is_finite())
+}
+
+/// The climate's `preset_modes` when it supports presets (SUPPORT_PRESET_MODE) and lists some:
+/// then its preset topics are announced.
+fn climate_presets(state: &HaState) -> Option<&Value> {
+    attr(state, "preset_modes")
+        .filter(|p| features(state) & 16 != 0 && p.as_array().is_some_and(|a| !a.is_empty()))
 }
 
 fn features(state: &HaState) -> u64 {
@@ -197,7 +205,7 @@ fn naming(state: &HaState, reg: &Registries, object_id: &str) -> (Value, Value) 
     }
 }
 
-/// The discovery config of a bridged entity; `None` outside the v1 domains.
+/// The discovery config of a bridged entity; `None` outside the bridged domains.
 pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Discovery> {
     let component = component(state.domain())?;
     let o = object_id(&state.entity_id);
@@ -303,6 +311,13 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
             put("temperature_state_topic", state_t("temperature"));
             put("temperature_command_topic", command_t(Some("temperature")));
             put("current_temperature_topic", state_t("current_temperature"));
+            if let Some(presets) = climate_presets(state) {
+                put("preset_mode_state_topic", state_t("preset"));
+                put("preset_mode_command_topic", command_t(Some("preset")));
+                put("preset_modes", presets.clone());
+                // Home Assistant refuses a `none` the entity does not list.
+                put("preset_modes_complete", Value::from(true));
+            }
             if attr(state, "hvac_action").is_some() {
                 put("action_topic", state_t("action"));
             }
@@ -364,6 +379,32 @@ pub fn discovery(prefix: &str, state: &HaState, reg: &Registries) -> Option<Disc
             put("command_topic", command_t(None));
             put("payload_press", Value::from("PRESS"));
         }
+        "vacuum" => {
+            put("state_topic", state_t("state"));
+            put("command_topic", command_t(None));
+            let f = features(state);
+            // Always a list: without one the hub assumes HA's MQTT default controls.
+            let mut list: Vec<&str> = [
+                (8192, "start"),
+                (4, "pause"),
+                (8, "stop"),
+                (16, "return_home"),
+                (512, "locate"),
+            ]
+            .into_iter()
+            .filter(|(bit, _)| f & bit != 0)
+            .map(|(_, name)| name)
+            .collect();
+            if f & 32 != 0
+                && let Some(speeds) = attr(state, "fan_speed_list")
+                    .filter(|s| s.as_array().is_some_and(|a| !a.is_empty()))
+            {
+                list.push("fan_speed");
+                put("set_fan_speed_topic", command_t(Some("fan_speed")));
+                put("fan_speed_list", speeds.clone());
+            }
+            put("supported_features", json!(list));
+        }
         _ => return None,
     }
     Some(Discovery {
@@ -391,7 +432,17 @@ fn on_off(word: &str) -> Option<&'static str> {
 /// unavailable. An unknown state replaces the retained one, so a stale value never comes back:
 /// `None`, which the hub reads as unknown, or for a light (whose JSON state has no unknown)
 /// an empty payload that clears it. A cover, climate or media player publishes nothing.
+/// `state` must carry the capabilities its discovery was built from; see [`states_with`].
 pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
+    states_with(state, state)
+}
+
+/// [`states`] of `state`, with `shown` the state merged with every capability the entity has
+/// shown, which its discovery is built from. Only the preset check reads it, so a climate
+/// publishes its preset exactly when discovery announced the topic, even while HA leaves
+/// `preset_modes` out (a climate that drops preset support when off): its retained preset
+/// is then cleared rather than left shown. The values published still come from `state`.
+pub fn states_with(state: &HaState, shown: &HaState) -> Vec<(&'static str, String)> {
     if !available(state) {
         return Vec::new();
     }
@@ -439,6 +490,11 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                     out.push((suffix, v));
                 }
             }
+            if climate_presets(shown).is_some() {
+                // No active preset clears the retained one, which would otherwise stay shown.
+                let preset = attr_str(state, "preset_mode").unwrap_or(NONE);
+                out.push(("preset", preset.to_owned()));
+            }
             if let Some(action) = attr_str(state, "hvac_action") {
                 out.push(("action", action.to_owned()));
             }
@@ -466,6 +522,7 @@ pub fn states(state: &HaState) -> Vec<(&'static str, String)> {
                 out.push(("state", NONE.to_owned()));
             }
         }
+        "vacuum" => out.push(("state", vacuum_payload(state))),
         "media_player" if word != "unknown" => {
             out.push(("state", media_payload(state)));
         }
@@ -507,6 +564,25 @@ fn light_payload(state: &HaState, word: &str) -> String {
         if let Some(effect) = attr_str(state, "effect") {
             p.insert("effect".into(), Value::from(effect));
         }
+    }
+    Value::Object(p).to_string()
+}
+
+/// The JSON vacuum state. A word Nidoo does not know (`unknown` among them) is `null`,
+/// so a stale activity does not stay.
+fn vacuum_payload(state: &HaState) -> String {
+    let word = state.state.as_str();
+    let known = matches!(
+        word,
+        "cleaning" | "docked" | "paused" | "idle" | "returning" | "error"
+    );
+    let mut p = Map::new();
+    p.insert("state".into(), json!(known.then_some(word)));
+    if let Some(level) = attr(state, "battery_level").filter(|b| b.is_number()) {
+        p.insert("battery_level".into(), level.clone());
+    }
+    if let Some(speed) = attr_str(state, "fan_speed") {
+        p.insert("fan_speed".into(), Value::from(speed));
     }
     Value::Object(p).to_string()
 }

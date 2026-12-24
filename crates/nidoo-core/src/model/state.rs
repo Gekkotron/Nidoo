@@ -48,6 +48,7 @@ pub struct ClimateState {
     pub target: Option<f64>,
     pub mode: Option<String>,
     pub fan_mode: Option<String>,
+    pub preset: Option<String>,
     pub action: Option<String>,
 }
 

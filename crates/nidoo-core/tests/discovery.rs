@@ -636,6 +636,44 @@ fn unknown_device_class_is_kept() {
 }
 
 #[test]
+fn climate_presets_need_a_command_topic() {
+    let with = common::entity(
+        "climate",
+        json!({
+            "pr_mode_cmd_t": "trv/preset/set",
+            "pr_mode_stat_t": "trv/preset",
+            "pr_modes": ["eco", "boost"]
+        }),
+    );
+    assert_eq!(with.capabilities.preset_modes, ["none", "eco", "boost"]);
+    let without = common::entity("climate", json!({"preset_modes": ["eco"]}));
+    assert!(without.capabilities.preset_modes.is_empty());
+}
+
+/// Home Assistant refuses `none` in a published `preset_modes` and offers it by itself.
+#[test]
+fn climate_presets_include_the_implied_none() {
+    for (extra, expected) in [
+        (json!({"preset_modes": ["eco"]}), vec!["none", "eco"]),
+        (
+            json!({"preset_modes": ["eco", "None"]}),
+            vec!["eco", "None"],
+        ),
+        (json!({"preset_modes": []}), vec![]),
+        (json!({}), vec![]),
+        (
+            json!({"preset_modes": ["eco"], "preset_modes_complete": true}),
+            vec!["eco"],
+        ),
+    ] {
+        let mut config = extra.clone();
+        config["preset_mode_command_topic"] = json!("trv/preset/set");
+        let trv = common::entity("climate", config);
+        assert_eq!(trv.capabilities.preset_modes, expected, "{extra}");
+    }
+}
+
+#[test]
 fn a_cover_with_a_tilt_command_topic_can_tilt() {
     let venetian = common::entity(
         "cover",

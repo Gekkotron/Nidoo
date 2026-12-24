@@ -242,7 +242,8 @@ fn light_texts() {
         Command::TurnOn {
             brightness: None,
             color: None,
-            effect: None
+            effect: None,
+            color_temp: None,
         }
     );
     let s = summary(&[on("a"), on("b"), off("c")], &no_children());
@@ -296,11 +297,13 @@ fn brightness_only_to_dimmable() {
         brightness: Some(80),
         color: None,
         effect: None,
+        color_temp: None,
     };
     let plain = Command::TurnOn {
         brightness: None,
         color: None,
         effect: None,
+        color_temp: None,
     };
     assert_eq!(targets(&all, &dim), ["a"]);
     assert_eq!(targets(&all, &plain), ["a", "b"]);

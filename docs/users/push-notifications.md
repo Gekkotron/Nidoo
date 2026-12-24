@@ -88,27 +88,30 @@ The [sensor supervisor](system-health.md#sensor-supervisor) sends on the `system
 
 | Alert | Title (English fallback) | Key |
 | --- | --- | --- |
-| Stuck sensor | "<name> looks stuck" | `supervisor.stuck` |
-| Stopped reporting | "<name> stopped reporting" | `supervisor.silent` |
-| Impossible value | "<name> reads an impossible value" | `supervisor.impossible` |
-| Back to normal | "<name> is back to normal" | `supervisor.recovered` |
+| Stuck sensor | "<name> looks stuck · <room>" | `supervisor.stuck` |
+| Stopped reporting | "<name> stopped reporting · <room>" | `supervisor.silent` |
+| Impossible value | "<name> reads an impossible value · <room>" | `supervisor.impossible` |
+| Back to normal | "<name> is back to normal · <room>" | `supervisor.recovered` |
 | Several sensors wrong | "N sensors look wrong" | `supervisor.group`, `state` `wrong` |
 | Several back to normal | "N sensors are back to normal" | `supervisor.group`, `state` `recovered` |
 
-The body gives the evidence, for example "Same value (15.0 °C) for 14 h, usually changes within 3 h. Check the sensor." A grouped body lists the first three names, then "and N more".
+The room is the sensor's room as it is named when the push is sent. A title has no "· <room>" when the sensor is in no room, or when its name already says the room (ignoring case), as in "Kitchen smoke".
+
+The body gives the evidence, for example "Same value (15.0 °C) for 14 h, usually changes within 3 h. Check the sensor." A grouped body lists the first three names, each as "name (room)" under the same rule, then "and N more".
 
 The keys `supervisor.stuck`, `supervisor.silent`, `supervisor.impossible` and `supervisor.recovered` take these arguments:
 
 | Argument | Meaning |
 | --- | --- |
 | `name` | The sensor's name. |
+| `room` | The room's current name. Absent for a sensor in no room. Sent even when the name already says the room. |
 | `check` | `stuck`, `silent` or `impossible`. |
 | `value` | The value, to one decimal, when known. |
 | `unit` | The unit, when known. |
 | `hours` | The hours shown in the alert text. |
 | `usual` | The usual hours between two changes. Only when the check used the usual gap. Absent for the offline trigger and for impossible values. |
 
-`supervisor.group` takes `state` (`wrong` or `recovered`), `n` (the number of sensors), `names` (the first three, comma-separated) and `more` (how many names are left out).
+`supervisor.group` takes `state` (`wrong` or `recovered`), `n` (the number of sensors), `names` (the first three, comma-separated, each with its room as in the body) and `more` (how many names are left out).
 
 A single alert carries the sensor's `entity_id`, so the app opens the sensor. An opened single alert has one button, **Mute this sensor** (action `mute`). Tapping it publishes `{"id": "<alert id>", "action": "mute"}` on `nidoo/push/responses`. The sensor is added to the ignored list and its problems close without a push. Group alerts have no button.
 

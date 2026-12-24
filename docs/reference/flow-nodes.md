@@ -95,7 +95,7 @@ Starts a run when an entity's scalar changes to a different value.
 | Param | Type | Description |
 | --- | --- | --- |
 | `entity` | string | The entity id (from `search` or `list_entities`). |
-| `field` | string, optional | A value inside the entity's state (vacuum `battery`, `fan_speed`; light `brightness` (in %), `color_temp`, `effect`; cover `position`; climate `current`, `target`, `fan_mode`, `action`; water heater `current`, `target`; a type-table entity's other fields). Absent: the entity's headline value. The trigger fires when that value changes, `to` and `from` compare it, and the run carries it as the trigger value. A field the entity does not report refuses the save: "node `x`: `entity` reports no field `f`". A Zigbee device's battery is an entity of its own (`<ieee>_battery_zigbee2mqtt`): set `entity` to it instead of using `field`. |
+| `field` | string, optional | A value inside the entity's state (vacuum `battery`, `fan_speed`; light `brightness` (in %), `color_temp`, `effect`; cover `position`; climate `current`, `target`, `fan_mode`, `preset`, `action`; water heater `current`, `target`; a type-table entity's other fields). Absent: the entity's headline value. The trigger fires when that value changes, `to` and `from` compare it, and the run carries it as the trigger value. A field the entity does not report refuses the save: "node `x`: `entity` reports no field `f`". A Zigbee device's battery is an entity of its own (`<ieee>_battery_zigbee2mqtt`): set `entity` to it instead of using `field`. |
 | `to` | JSON value, optional | Fire only when the new scalar equals it (`true`, `"ON"`, `21.5`). |
 | `from` | JSON value, optional | Fire only when the previous scalar equalled it. |
 | `above` | number, optional | Fire once when a number crosses above it: the previous value was not above it and the new one is (`25` fires on 24.8 to 25.3, not on 25.3 to 25.6). Exclusive. Not with `to` or `from`. |
@@ -246,7 +246,7 @@ Starts a run when a device enters the [device health digest](../users/system-hea
 | `device` | string, optional | Only this device (its id in the device list). An unknown id never fires. |
 | `area` | string, optional | Only devices with an entity in this room (the room id). |
 
-Outputs: one. The trigger value is the reason (`"low_battery"`); there is no trigger entity. In a `notify`, `speak` or `ask` text, `{trigger}` and `{trigger.reason}` print the reason in words, `{trigger.name}` the device's name and `{trigger.device_id}` its id.
+Outputs: one. The trigger value is the reason (`"low_battery"`); there is no trigger entity. In a `notify`, `speak` or `ask` text, `{trigger}` and `{trigger.reason}` print the reason in words, `{trigger.name}` the device's name and `{trigger.device_id}` its id. An [`action.mqtt_publish`](#actionmqtt_publish) payload takes the same placeholders, written raw (the reason as its code).
 
 - The limits are the digest's defaults: battery at most 20 %, no message for 3 days, link quality under 30, or offline.
 - It fires once per device and reason, when the device enters. It fires again only after the device recovers: a low battery above 25 %, a weak link at 40 or more. A missing reading is not a recovery.
@@ -506,7 +506,7 @@ With `value_from`, the number in `command` stays in the JSON (the web editor sho
 
 Outputs: one. The command goes through the hub's command path, confirmed by the entity's state echo within the `commands.confirm_timeout_ms` setting (default 5000), exactly like `send_command`. A button press, or a control with no state to echo, succeeds once it is published. A rejection or an offline entity fails the node at once.
 
-When no echo comes back, a command that names the state it wants is sent again, up to 3 sends in all: `turn_on`, `turn_off`, `set_position`, `open`, `close`, `set_tilt`, `open_tilt`, `close_tilt`, `set_temperature`, `set_hvac_mode`, `set_fan_mode`, `set_number`, `select_option` and `set_fan_speed`. A Zigbee delivery that failed once usually lands the next time, and a scheduled run has nobody to press again. A success after a resend reads `accepted after 2 tries`. After the third send the node fails with `no state change within 5000 ms (3 tries)`, so the node can wait up to three times the timeout. A `group_*` entity is resent the same way: each later send goes only to the members that have not answered yet and waits 2 seconds for them, and the node fails with the members that never answered, for example `0x…_switch_zigbee2mqtt: no echo (3 tries)`. `toggle`, `stop`, `press`, alarm, vacuum and media actions and generic controls are sent once: a copy of one that landed with its echo lost would undo or repeat it.
+When no echo comes back, a command that names the state it wants is sent again, up to 3 sends in all: `turn_on`, `turn_off`, `set_position`, `open`, `close`, `set_tilt`, `open_tilt`, `close_tilt`, `set_temperature`, `set_hvac_mode`, `set_fan_mode`, `set_preset`, `set_number`, `select_option` and `set_fan_speed`. A Zigbee delivery that failed once usually lands the next time, and a scheduled run has nobody to press again. A success after a resend reads `accepted after 2 tries`. After the third send the node fails with `no state change within 5000 ms (3 tries)`, so the node can wait up to three times the timeout. A `group_*` entity is resent the same way: each later send goes only to the members that have not answered yet and waits 2 seconds for them, and the node fails with the members that never answered, for example `0x…_switch_zigbee2mqtt: no echo (3 tries)`. `toggle`, `stop`, `press`, alarm, vacuum and media actions and generic controls are sent once: a copy of one that landed with its echo lost would undo or repeat it.
 
 On save the hub refuses a command the entity cannot take. It also refuses `arm` and `disarm` with a `code`: flows are retained on the broker in clear, so alarm codes are not allowed. Arm and disarm from a flow only on a panel that needs none.
 
@@ -530,7 +530,7 @@ Outputs: one. The step fails if the push service rejects the alert.
 
 A placeholder named after a [`math`](#math) card (`{name}`, or `{name:2}` to round) prints that card's result from this run; a result the run did not compute prints `?`. A math result wins over an entity of the same name, and the hub refuses a math `name` that is an entity id, so the two never clash.
 
-Placeholders work the same in a `notify` `title` and `body`, a `speak` `text` and an `ask` `text`:
+Placeholders work the same in a `notify` `title` and `body`, a `speak` `text` and an `ask` `text` (an [`action.mqtt_publish`](#actionmqtt_publish) `payload` takes them too, written raw):
 
 - `{entity_id}` is the entity's value with its unit (`10.1 °C`, `Cloudy`, `open`). `{entity_id:N}` rounds to N decimals, 0 to 6; without `:N` a number shows at most 2 decimals, trailing zeros dropped. A value that is unknown when the step runs prints `?`, and the push is still sent.
 - Inside braces: numbers, names, `+ - * /` and parentheses. Put spaces around operators, since `a-b` is an entity id and `a - b` a subtraction.
@@ -538,6 +538,28 @@ Placeholders work the same in a `notify` `title` and `body`, a `speak` `text` an
 - `{{` and `}}` print a literal `{` and `}`.
 - On/off and text values are worded in `lang` (open/closed, detected/clear, weather conditions, cover, alarm and climate states).
 - Refused on save: a text that does not parse, and a placeholder naming an entity the house does not have.
+
+## `action.mqtt_publish`
+
+Publishes a message on a raw MQTT topic, for a device or script that is not an entity (Tasmota `cmnd/...`, Valetudo, a custom ESP). For an entity, use [`command`](#command): it waits for the device's answer, and this does not.
+
+| Param | Type | Description |
+| --- | --- | --- |
+| `topic` | string | Required. The exact topic, without `+` or `#`, at most 65535 bytes. Placeholders are not filled here. |
+| `payload` | string, optional | The message; may be empty (with `retain`, an empty message clears a retained one). Takes `{entity_id}` and `{trigger}` placeholders. |
+| `qos` | 0 or 1, optional | 0 (at most once, the default) or 1 (at least once). |
+| `retain` | bool, optional | Whether the broker keeps the message for later subscribers. Default `false`. |
+
+```json
+{ "id": "boil", "type": "action.mqtt_publish", "params": {
+    "topic": "cmnd/kettle/POWER", "payload": "ON", "qos": 1 } }
+```
+
+Placeholders use the same syntax as a [`notify`](#notify) text, but the values are written for a machine: no unit, `.` as the decimal mark, a number at its full value (up to 15 significant digits) unless `:N` asks for `N` decimals, on/off as `ON` / `OFF`, text as the entity holds it. So JSON needs doubled braces: `{{"temp":{sensor_id}}}` sends `{"temp":21.5}`. A value that is unknown when the step runs fails the step and nothing is sent.
+
+**Refused topics.** The hub publishes with its own login, which the broker lets write anywhere, so a flow cannot write: anything starting with `$` (`$SYS`); the alarm's tree (`<alarm prefix>/...`, `panel/set` included); the push tree; the UI, flow and flow label topics; `ui`, `automation`, `virtual`, `push`, `weather`, `solar` and `network` under a discovery prefix; the group definitions (`group/<id>/definition`) and `group/_migrated` there (`group/<id>`, which takes a group's commands, is allowed); the mirrored [Home Assistant](../users/home-assistant.md) entities under `ha/` there, their state and availability and the bridge's (`ha/<object id>/set` and `ha/<object id>/<field>/set`, which send a command to the entity, are allowed); and any `.../config` under a discovery prefix (a discovery config could name a command topic of the alarm). This holds for the configured prefixes, and is checked again when the step runs.
+
+Outputs: one. The step detail reads `published to <topic>: <payload>`. The step fails when the broker is offline.
 
 ## `climate.hold`
 

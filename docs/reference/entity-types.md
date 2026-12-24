@@ -27,7 +27,11 @@ Every discovered component becomes an entity of a `Kind`. Thirteen kinds are han
 
 Only `device` (device-based discovery) is folded by routing: it expands into one entity per entry. Any other component that the hand-written kinds and the table do not describe is not read at all: its topic is not treated as discovery, so it shows neither as an entity nor under `GET /api/v1/ignored`.
 
-## Cover tilt
+### Climate presets
+
+A `climate` offers presets when it publishes both `preset_mode_command_topic` and `preset_modes`. The state comes from `preset_mode_state_topic` (through `preset_mode_value_template`, or `value_template`), and the `set_preset` command `{preset}` publishes on the command topic through `preset_mode_command_template`; a preset not in `preset_modes` is refused. As in Home Assistant, a non-empty `preset_modes` implies `none` (no preset): when the list lacks it, Nidoo offers it first, unless the config sets `preset_modes_complete` to `true`. The app translates `none`, `eco`, `away`, `boost`, `comfort`, `home`, `sleep` and `activity` and shows any other name as published. The Home Assistant bridge publishes the same keys for a climate that supports presets, with `preset_modes_complete`, so `none` is offered only when the Home Assistant entity lists it.
+
+### Cover tilt
 
 A cover whose discovery config has a `tilt_command_topic` can tilt its slats; the position keys work as before.
 
@@ -40,6 +44,7 @@ A cover whose discovery config has a `tilt_command_topic` can tilt its slats; th
 | `tilt_opened_value`, `tilt_closed_value` (`tilt_opnd_val`, `tilt_clsd_val`) | The device values that **Open slats** and **Close slats** send, default `100` and `0`. |
 
 The commands are `set_tilt` `{percent}`, `open_tilt` and `close_tilt`. The flow editor, group entities and the Assistant do not offer tilt.
+
 
 ## The type table
 
@@ -100,6 +105,12 @@ Some entities are folded into another entity's card (`part_of`). A folded entity
 - Zigbee2MQTT publishes a cover and a separate "Moving" sensor off the same state payload. A sensor folds into the cover of its device when both read the same `state_topic` and the sensor's `value_template` reads exactly one JSON field that the cover's template also reads. A binary sensor with `device_class: moving` on a device with exactly one cover folds too. The cover rule wins a conflict.
 
 An entity is **primary** (shown by default) when it has the primary category, is enabled by default, is not folded and is not hidden by its override. `entity_category: diagnostic` or `config` and `enabled_by_default: false` keep it out.
+
+## Light colour temperature
+
+A light takes a colour temperature when its discovery config lists `color_temp` in `supported_color_modes` (`schema: json`) or has a `color_temp_command_topic` (default schema). Its range is `capabilities.min_mireds`..`max_mireds`, read from `min_mireds`/`max_mireds` or `min_kelvin`/`max_kelvin` (153 to 500 mireds, about 6500 to 2000 K, when neither is published).
+
+`turn_on` carries `color_temp` in mireds. A light with `color_temp_kelvin: true` is sent Kelvin, and what it reports is stored as mireds. The hub refuses a value outside the range, and a `color_temp` together with a `color`. The cards and flow editors show Kelvin. Nidoo groups do not offer it yet.
 
 ## Overrides
 
