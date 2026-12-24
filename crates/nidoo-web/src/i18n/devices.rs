@@ -50,6 +50,10 @@ pub enum DeviceText {
     Target,
     /// Cover position slider.
     Position,
+    /// Cover slat tilt slider, and its open and close buttons.
+    Tilt,
+    TiltOpen,
+    TiltClose,
     RoomNeedsName,
     EditRoom,
     DragToReorder,
@@ -181,6 +185,9 @@ impl DeviceText {
         DeviceText::Mixed,
         DeviceText::Target,
         DeviceText::Position,
+        DeviceText::Tilt,
+        DeviceText::TiltOpen,
+        DeviceText::TiltClose,
         DeviceText::RoomNeedsName,
         DeviceText::EditRoom,
         DeviceText::DragToReorder,
@@ -321,6 +328,9 @@ pub fn device_text(lang: Lang, k: DeviceText) -> &'static str {
         T::Mixed => ("Mixed", "Mixte"),
         T::Target => ("Target", "Consigne"),
         T::Position => ("Position", "Position"),
+        T::Tilt => ("Tilt", "Inclinaison"),
+        T::TiltOpen => ("Open slats", "Ouvrir les lames"),
+        T::TiltClose => ("Close slats", "Fermer les lames"),
         T::RoomNeedsName => ("A room needs a name", "Une pièce doit avoir un nom"),
         T::EditRoom => ("Edit room", "Modifier la pièce"),
         T::DragToReorder => (

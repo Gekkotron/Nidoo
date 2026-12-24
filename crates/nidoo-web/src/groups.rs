@@ -221,6 +221,7 @@ pub fn targets(members: &[EntityView], cmd: &Command) -> Vec<String> {
         .filter(|m| is_available(m))
         .filter(|m| match cmd {
             Command::SetPosition { .. } => m.capabilities.position,
+            Command::SetTilt { .. } | Command::OpenTilt | Command::CloseTilt => m.capabilities.tilt,
             Command::TurnOn {
                 brightness: Some(_),
                 ..

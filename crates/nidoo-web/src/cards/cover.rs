@@ -1,4 +1,5 @@
-//! The cover card: open, stop and close buttons, a position slider and a "Moving" indicator.
+//! The cover card: open, stop and close buttons, a position slider and a "Moving" indicator. On
+//! its sheet, a cover whose slats tilt also gets a tilt slider with open and close buttons.
 
 use leptos::prelude::*;
 use nidoo_api::EntityView;
@@ -6,6 +7,7 @@ use nidoo_core::model::{Command, CoverState, EntityState, StateValue};
 
 use super::Sender;
 use crate::components::card_frame::{CardFrame, open_entity};
+use crate::components::card_place::{CardPlace, use_card_place};
 use crate::house::House;
 use crate::i18n::devices::{DeviceText, use_device_text};
 use crate::icons::{CHEVRON_DOWN, CHEVRON_UP, STOP};
@@ -33,6 +35,20 @@ fn with_position(state: &EntityState, position: u8) -> Option<EntityState> {
     Some(EntityState {
         value: StateValue::Cover(CoverState {
             position: Some(position),
+            ..cover.clone()
+        }),
+        ..state.clone()
+    })
+}
+
+/// `state` with the slats at `tilt`, the guess shown while a tilt slider move is in flight.
+fn with_tilt(state: &EntityState, tilt: u8) -> Option<EntityState> {
+    let StateValue::Cover(cover) = &state.value else {
+        return None;
+    };
+    Some(EntityState {
+        value: StateValue::Cover(CoverState {
+            tilt: Some(tilt),
             ..cover.clone()
         }),
         ..state.clone()
@@ -113,6 +129,58 @@ pub fn CoverCard(entity: EntityView) -> impl IntoView {
         }
     });
 
+    let in_sheet = use_card_place() == CardPlace::Sheet;
+    let tilt_controls = (in_sheet && entity.capabilities.tilt).then(|| {
+        let tilt = match &entity.state.value {
+            StateValue::Cover(c) => c.tilt.unwrap_or(0),
+            _ => 0,
+        };
+        let id = entity.id.clone();
+        let state = entity.state.clone();
+        let on_change = move |ev: leptos::ev::Event| {
+            let Ok(value) = event_target_value(&ev).parse::<u8>() else {
+                return;
+            };
+            sender.send(
+                &id,
+                Command::SetTilt { percent: value },
+                with_tilt(&state, value),
+            );
+        };
+        let slats = |text: DeviceText, cmd: Command| {
+            let id = entity.id.clone();
+            view! {
+                <button
+                    type="button"
+                    class="btn btn--compact"
+                    aria-label=move || t(text)
+                    on:click=move |_| sender.send(&id, cmd.clone(), None)
+                >
+                    {move || t(text)}
+                </button>
+            }
+        };
+        view! {
+            <div class="card__controls card__controls--stack">
+                <span class="field__caption">{move || t(DeviceText::Tilt)}</span>
+                <input
+                    class="slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    aria-label=move || t(DeviceText::Tilt)
+                    prop:value=tilt.to_string()
+                    on:change=on_change
+                />
+            </div>
+            <div class="card__controls">
+                {slats(DeviceText::TiltOpen, Command::OpenTilt)}
+                {slats(DeviceText::TiltClose, Command::CloseTilt)}
+            </div>
+        }
+    });
+
     let pending = sender.pending(&entity.id);
     let on_click = open_entity(&entity.id);
     view! {
@@ -121,6 +189,7 @@ pub fn CoverCard(entity: EntityView) -> impl IntoView {
             {move || moving.get().then(|| view! { <span class="badge">{move || t(DeviceText::Moving)}</span> })}
             {slider}
             {buttons}
+            {tilt_controls}
         </CardFrame>
     }
 }
@@ -188,6 +257,7 @@ mod tests {
             value: StateValue::Cover(CoverState {
                 state: Some("open".into()),
                 position: Some(100),
+                tilt: None,
             }),
             ..Default::default()
         };
@@ -196,7 +266,8 @@ mod tests {
             guess.value,
             StateValue::Cover(CoverState {
                 state: Some("open".into()),
-                position: Some(30)
+                position: Some(30),
+                tilt: None,
             })
         );
     }

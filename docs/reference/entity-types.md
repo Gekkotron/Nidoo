@@ -31,6 +31,21 @@ Only `device` (device-based discovery) is folded by routing: it expands into one
 
 A `climate` offers presets when it publishes both `preset_mode_command_topic` and `preset_modes`. The state comes from `preset_mode_state_topic` (through `preset_mode_value_template`, or `value_template`), and the `set_preset` command `{preset}` publishes on the command topic through `preset_mode_command_template`; a preset not in `preset_modes` is refused. As in Home Assistant, a non-empty `preset_modes` implies `none` (no preset): when the list lacks it, Nidoo offers it first, unless the config sets `preset_modes_complete` to `true`. The app translates `none`, `eco`, `away`, `boost`, `comfort`, `home`, `sleep` and `activity` and shows any other name as published. The Home Assistant bridge publishes the same keys for a climate that supports presets, with `preset_modes_complete`, so `none` is offered only when the Home Assistant entity lists it.
 
+### Cover tilt
+
+A cover whose discovery config has a `tilt_command_topic` can tilt its slats; the position keys work as before.
+
+| Config key (abbreviation) | Meaning |
+| --- | --- |
+| `tilt_command_topic` (`tilt_cmd_t`) | Where the tilt is sent. Without it the cover has no tilt control. |
+| `tilt_command_template` (`tilt_cmd_tpl`) | Optional. Sees the device value as `value`, plus `tilt_position`, `tilt_min` and `tilt_max`. |
+| `tilt_status_topic` (`tilt_status_t`), `tilt_status_template` (`tilt_status_tpl`) | Where the tilt is read, and how. |
+| `tilt_min`, `tilt_max` | The device's range, default `0` to `100`. Nidoo shows and sends tilt as 0–100 %, scaled to this range: with `0` to `180`, 90 reads as 50 %. |
+| `tilt_opened_value`, `tilt_closed_value` (`tilt_opnd_val`, `tilt_clsd_val`) | The device values that **Open slats** and **Close slats** send, default `100` and `0`. |
+
+The commands are `set_tilt` `{percent}`, `open_tilt` and `close_tilt`. The flow editor, group entities and the Assistant do not offer tilt.
+
+
 ## The type table
 
 [`crates/nidoo-core/src/types/table.json`](https://github.com/Gekkotron/Nidoo/blob/main/crates/nidoo-core/src/types/table.json) is shaped `{"version": 1, "types": {"<component>": {…}}}`. Each entry says where the entity shows, which field is its primary state, which controls it offers, what puts it in alert style and how its history is charted.

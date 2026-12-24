@@ -1754,3 +1754,84 @@ fn a_turn_on_without_colour_temperature_reads_as_before() {
         json!({"type": "turn_on", "brightness": 10})
     );
 }
+
+fn venetian(extra: Value) -> Entity {
+    let mut config = json!({
+        "command_topic": "home/venetian/set",
+        "tilt_command_topic": "home/venetian/tilt/set",
+        "tilt_min": 0,
+        "tilt_max": 180,
+    });
+    if let (Some(config), Value::Object(extra)) = (config.as_object_mut(), extra) {
+        config.extend(extra);
+    }
+    common::entity("cover", config)
+}
+
+#[test]
+fn cover_tilt_is_scaled_to_the_device_range() {
+    let cover = venetian(json!({}));
+    assert_eq!(
+        ok(&cover, &Command::SetTilt { percent: 50 }),
+        vec![publish("home/venetian/tilt/set", "90")]
+    );
+    assert!(matches!(
+        err(
+            &cover,
+            &EntityState::default(),
+            &Command::SetTilt { percent: 101 }
+        ),
+        CommandError::OutOfRange(_)
+    ));
+
+    // Defaults: range 0..=100, opened 100, closed 0.
+    let default = common::entity("cover", json!({"tilt_command_topic": "home/v/tilt"}));
+    assert_eq!(
+        ok(&default, &Command::SetTilt { percent: 30 }),
+        vec![publish("home/v/tilt", "30")]
+    );
+    assert_eq!(
+        ok(&default, &Command::OpenTilt),
+        vec![publish("home/v/tilt", "100")]
+    );
+    assert_eq!(
+        ok(&default, &Command::CloseTilt),
+        vec![publish("home/v/tilt", "0")]
+    );
+}
+
+#[test]
+fn cover_tilt_goes_through_the_command_template() {
+    let cover = venetian(json!({
+        "tilt_command_template": r#"{"tilt":{{ value }},"pct":{{ tilt_position }}}"#,
+        "tilt_opened_value": 90,
+        "tilt_closed_value": 10,
+    }));
+    let payload = |command| {
+        let publishes = ok(&cover, &command);
+        assert_eq!(publishes[0].topic, "home/venetian/tilt/set");
+        json_payload(&publishes[0])
+    };
+    assert_eq!(
+        payload(Command::SetTilt { percent: 50 }),
+        json!({"tilt": 90, "pct": 50})
+    );
+    // The open and close values are device values, sent as they are (Home Assistant).
+    assert_eq!(payload(Command::OpenTilt), json!({"tilt": 90, "pct": 90}));
+    assert_eq!(payload(Command::CloseTilt), json!({"tilt": 10, "pct": 10}));
+}
+
+#[test]
+fn a_cover_without_tilt_refuses_tilt_commands() {
+    let plain = common::entity("cover", json!({"command_topic": "home/door/set"}));
+    for command in [
+        Command::SetTilt { percent: 1 },
+        Command::OpenTilt,
+        Command::CloseTilt,
+    ] {
+        assert_eq!(
+            err(&plain, &EntityState::default(), &command),
+            CommandError::MissingTopic("tilt_command_topic".to_owned())
+        );
+    }
+}

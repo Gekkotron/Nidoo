@@ -1,5 +1,6 @@
 //! Cover: `state_topic` (+ `value_template`) matched against the `state_*` words, and
-//! `position_topic` (+ `position_template`) normalised to 0 (closed) ..= 100 (open).
+//! `position_topic` (+ `position_template`) normalised to 0 (closed) ..= 100 (open), and
+//! `tilt_status_topic` (+ `tilt_status_template`) normalised from `tilt_min..=tilt_max`.
 
 use serde_json::Value;
 
@@ -27,6 +28,18 @@ pub(super) fn apply(
         _ => CoverState::default(),
     };
     let mut applied = Applied::NotForThisEntity;
+
+    match message.read("tilt_status_topic", &["tilt_status_template"])? {
+        Read::Other => {}
+        Read::Value(text) => match util::parse_number(&text).and_then(|t| tilt(config, t)) {
+            Some(tilt) => {
+                cover.tilt = Some(tilt);
+                applied = Applied::Changed;
+            }
+            None => applied = util::strongest(applied, Applied::Unchanged),
+        },
+        Read::Missing | Read::None => applied = util::strongest(applied, Applied::Unchanged),
+    }
 
     // Position first, so a "stopped" state resolves against the position of this message.
     match message.read("position_topic", &["position_template"])? {
@@ -75,6 +88,16 @@ fn normalise(config: &Value, raw: f64) -> Option<u8> {
         return None;
     }
     util::to_u8_100((raw - closed) / range * 100.0)
+}
+
+/// The raw tilt mapped from `tilt_min..=tilt_max` (defaults 0..=100) onto 0..=100.
+fn tilt(config: &Value, raw: f64) -> Option<u8> {
+    let (min, max) = crate::config::tilt_range(config);
+    let range = max - min;
+    if range.abs() <= f64::EPSILON {
+        return None;
+    }
+    util::to_u8_100((raw - min) / range * 100.0)
 }
 
 /// The states a cover is kept in: a received `stopped` resolves to `open` or `closed`.

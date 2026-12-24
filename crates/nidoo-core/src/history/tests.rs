@@ -175,6 +175,7 @@ fn num_of_each_kind() {
         num_of(&StateValue::Cover(CoverState {
             state: None,
             position: Some(40),
+            tilt: None,
         })),
         Some(40.0)
     );

@@ -132,6 +132,7 @@ pub fn unmarked_cover(id: &str, name: &str, area: &str, can_position: bool) -> E
     e.state.value = StateValue::Cover(CoverState {
         state: Some("open".into()),
         position: can_position.then_some(100),
+        tilt: None,
     });
     e
 }
