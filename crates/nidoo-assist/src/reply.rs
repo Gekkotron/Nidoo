@@ -281,7 +281,7 @@ pub fn done(done: &Done, results: &[ActionResult], house: &House, simulate: bool
             unable,
         } => {
             let mut text = lights(
-                house.area_name(area),
+                area.as_deref().map(|a| house.area_name(a)),
                 *on,
                 (colour.as_deref(), *brightness),
                 names,
@@ -634,8 +634,9 @@ fn one_failed(name: &str, why: &str, place: &str, lang: Lang) -> String {
     }
 }
 
+/// Lights of a room (`area`) or of the whole house (`None`).
 fn lights(
-    area: &str,
+    area: Option<&str>,
     on: bool,
     (colour, brightness): (Option<&str>, Option<u8>),
     names: &[String],
@@ -667,23 +668,34 @@ fn lights(
     } else {
         format!("{n} lumières")
     };
+    // " dans le Salon" after a room, nothing for the whole house.
+    let place = area.map(|a| format!(" {}", dans(a))).unwrap_or_default();
     if n == 1 {
         let name = &names[0];
         let label = device_label("Lumière", feminine_light, name);
         return match failed.first() {
-            Some((_, why)) => one_failed(name, why, &format!(" {}", dans(area)), lang),
-            None if skipped == 1 => format!("{label} déjà {verb_f} {}.", dans(area)),
-            None => format!("{label} {verb_f} {}.", dans(area)),
+            Some((_, why)) => one_failed(name, why, &place, lang),
+            None if skipped == 1 => format!("{label} déjà {verb_f}{place}."),
+            None => format!("{label} {verb_f}{place}."),
         };
     }
     if !failed.is_empty() && failed.len() == n {
-        return none_answered(&failed, &format!(" {}", dans(area)), lang);
+        return none_answered(&failed, &place, lang);
     }
-    let verb = agree(area, verb_m, verb_f);
-    let mut text = if skipped == n {
-        format!("{} déjà {verb} ({count}).", room(area))
-    } else {
-        format!("{} {verb} ({count}).", room(area))
+    let already = if skipped == n { "déjà " } else { "" };
+    let mut text = match area {
+        Some(area) => {
+            let verb = agree(area, verb_m, verb_f);
+            format!("{} {already}{verb} ({count}).", room(area))
+        }
+        None => {
+            let verb = if on {
+                format!("allumées{how}")
+            } else {
+                "éteintes".into()
+            };
+            format!("Toutes les lumières {already}{verb} ({count}).")
+        }
     };
     text.push_str(&some_failed(&failed, n, lang));
     text
@@ -732,7 +744,7 @@ pub fn lack(colour: bool, brightness: bool, lang: Lang) -> Lack {
 
 /// [`lights`] in English: "Desk lamp on in the Office.", "Living room lights on (3 lights)."
 fn lights_en(
-    area: &str,
+    area: Option<&str>,
     on: bool,
     (colour, brightness): (Option<&str>, Option<u8>),
     names: &[String],
@@ -752,7 +764,7 @@ fn lights_en(
         .iter()
         .filter(|r| **r == ActionResult::Skipped)
         .count();
-    let place = format!(" {}", in_the(area));
+    let place = area.map(|a| format!(" {}", in_the(a))).unwrap_or_default();
     if n == 1 {
         let name = &names[0];
         let label = device_label_en("Light", &[Class::Light, Class::LightNamed], name);
@@ -766,10 +778,13 @@ fn lights_en(
         return none_answered(&failed, &place, lang);
     }
     let already = if skipped == n { "already " } else { "" };
-    let mut text = format!(
-        "{} lights {already}{verb} ({n} lights).",
-        room_in(area, lang)
-    );
+    let mut text = match area {
+        Some(area) => format!(
+            "{} lights {already}{verb} ({n} lights).",
+            room_in(area, lang)
+        ),
+        None => format!("All lights {already}{verb} ({n} lights)."),
+    };
     text.push_str(&some_failed(&failed, n, lang));
     text
 }

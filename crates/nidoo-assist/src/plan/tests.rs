@@ -372,7 +372,7 @@ fn done_names_the_lights_in_action_order() {
     assert_eq!(
         done,
         Done::Lights {
-            area: "salon".into(),
+            area: Some("salon".into()),
             on: false,
             names: vec!["Led".into()],
             colour: None,
@@ -405,7 +405,7 @@ fn colour_goes_to_the_lights_that_take_one() {
     assert_eq!(
         *done,
         Done::Lights {
-            area: "salon".into(),
+            area: Some("salon".into()),
             on: true,
             names: vec!["Lampe table".into(), "Led".into()],
             colour: Some("rouge".into()),
@@ -432,7 +432,7 @@ fn colour_without_a_colour_light_answers() {
     // No room said: only rooms with a colour light are possible.
     assert!(matches!(
         p("allume en vert"),
-        Plan::Act { done: Done::Lights { area, .. }, .. } if area == "salon"
+        Plan::Act { done: Done::Lights { area, .. }, .. } if area.as_deref() == Some("salon")
     ));
 }
 
@@ -463,7 +463,7 @@ fn brightness_goes_to_the_lights_that_dim() {
     assert_eq!(
         *done,
         Done::Lights {
-            area: "salon".into(),
+            area: Some("salon".into()),
             on: true,
             names: vec!["Lampe table".into(), "Led".into()],
             colour: None,

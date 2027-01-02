@@ -432,3 +432,32 @@ pub fn person_rooms() -> Fixture {
     }
     f
 }
+
+/// A house whose area ids are English and names French, as discovery leaves them once renamed:
+/// `living` "Salon" (lights Canapé, Table and Télé), `office` "Bureau", `bath` "Salle de bain",
+/// `stair` "Escalier", `upstairs` "Étage" and `dehors` "Dehors" (a light and a shutter), one
+/// light each otherwise.
+pub fn english_ids() -> Fixture {
+    let mut f = house();
+    f.areas = vec![
+        area("living", "Salon"),
+        area("office", "Bureau"),
+        area("bath", "Salle de bain"),
+        area("stair", "Escalier"),
+        area("upstairs", "Étage"),
+        area("dehors", "Dehors"),
+    ];
+    f.entities = vec![
+        light("light_canape", "Canapé", "living", false),
+        light("light_table", "Table", "living", false),
+        light("light_tele", "Télé", "living", false),
+        light("light_bureau", "Plafonnier", "office", true),
+        light("light_bain", "Miroir", "bath", false),
+        light("light_escalier", "Escalier", "stair", false),
+        light("light_etage", "Palier", "upstairs", false),
+        light("light_dehors", "Lumière dehors", "dehors", true),
+        cover("cover_dehors", "Pergola", "dehors", true),
+    ];
+    f.zones = Vec::new();
+    f
+}

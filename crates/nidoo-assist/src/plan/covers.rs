@@ -1,6 +1,8 @@
 //! Shutters and other covers: open, close and position.
 
-use super::{Action, Done, MAX_CHOICES, Plan, Request, answer, areas_of, named, pick_room, say};
+use super::{
+    Action, Done, MAX_CHOICES, Plan, Request, answer, areas_of, named, pick_room, say, split_room,
+};
 use crate::house::House;
 use crate::reply::{cannot_in, dans, de, place};
 use crate::room::{RoomMatch, name_words, resolve_room};
@@ -50,6 +52,12 @@ pub(super) fn covers(
         ..Default::default()
     };
     let en = house.lang == Lang::En;
+    // "le volet pergola dehors": the words before the room name the device.
+    let split = split_room(names, room, house);
+    let (names, room) = match &split {
+        Some((n, r)) => (&n[..], &r[..]),
+        None => (names, room),
+    };
     let together: Vec<String> = names.iter().chain(room).cloned().collect();
     // Words that name no shutter but do name a room are the room ("ferme le salon" form).
     let (names, room) = if en

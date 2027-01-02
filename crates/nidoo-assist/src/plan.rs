@@ -119,11 +119,11 @@ pub enum Action {
 /// What the actions do, for the reply. `names` are in the actions' order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Done {
-    /// `colour`: the colour's name in the house's language ("rouge", "red"); `brightness`: the
-    /// percent asked; `unable`: the room's lights left as they were because they take no colour
-    /// or no brightness.
+    /// `area`: `None` for the whole house; `colour`: the colour's name in the house's language
+    /// ("rouge", "red"); `brightness`: the percent asked; `unable`: the room's lights left as
+    /// they were because they take no colour or no brightness.
     Lights {
-        area: String,
+        area: Option<String>,
         on: bool,
         names: Vec<String>,
         colour: Option<String>,
@@ -263,12 +263,12 @@ pub fn plan_request(req: &Request, house: &House) -> Plan {
     match &req.intent {
         Intent::Lights {
             on,
+            all,
             names,
             room,
             colour,
             brightness,
-            ..
-        } => lights(req, *on, *colour, *brightness, names, room, house),
+        } => lights(req, *on, *all, *colour, *brightness, names, room, house),
         Intent::ReadTemp { room, outdoor } => read_temp(req, room, *outdoor, house),
         Intent::SetTemp { change, room } => set_temp(req, *change, room, house),
         Intent::Feel { warmer, room } => feel(req, *warmer, room, house),
@@ -410,6 +410,26 @@ fn areas_of(lights: &[&EntityView], house: &House) -> Vec<String> {
         .filter(|a| lights.iter().any(|l| l.area == a.id))
         .map(|a| a.id.clone())
         .collect()
+}
+
+/// Room words that name no room but whose end does ("canapé salon", "table salon"): that end is
+/// the room and the words before it join the device's name. `None` when the words name a room,
+/// or no end of them names exactly one.
+fn split_room(
+    names: &[String],
+    room: &[String],
+    house: &House,
+) -> Option<(Vec<String>, Vec<String>)> {
+    if room.len() < 2 || !matches!(resolve_room(house, room), RoomMatch::Unknown) {
+        return None;
+    }
+    (1..room.len()).find_map(|k| match resolve_room(house, &room[k..]) {
+        RoomMatch::One(_) => Some((
+            names.iter().chain(&room[..k]).cloned().collect(),
+            room[k..].to_vec(),
+        )),
+        _ => None,
+    })
 }
 
 /// The room of a request: the answered one, else the one the words name, else the only

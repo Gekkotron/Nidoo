@@ -4,7 +4,7 @@ use crate::plan::Done;
 
 fn lights_done(on: bool, names: &[&str]) -> Done {
     Done::Lights {
-        area: "salon".into(),
+        area: Some("salon".into()),
         on,
         names: names.iter().map(|n| n.to_string()).collect(),
         colour: None,
@@ -17,7 +17,7 @@ fn lights_done(on: bool, names: &[&str]) -> Done {
 fn brightness_reply_shapes() {
     use ActionResult::{Ok, Skipped};
     let dimmed = |names: &[&str], colour: Option<&str>, unable: &[&str]| Done::Lights {
-        area: "salon".into(),
+        area: Some("salon".into()),
         on: true,
         names: names.iter().map(|n| n.to_string()).collect(),
         colour: colour.map(Into::into),
@@ -53,7 +53,7 @@ fn brightness_reply_shapes() {
 fn colour_reply_shapes() {
     use ActionResult::{Ok, Skipped};
     let coloured = |names: &[&str], unable: &[&str]| Done::Lights {
-        area: "salon".into(),
+        area: Some("salon".into()),
         on: true,
         names: names.iter().map(|n| n.to_string()).collect(),
         colour: Some("rouge".into()),
@@ -646,7 +646,7 @@ fn english_lights_replies() {
 #[test]
 fn english_colour_replies() {
     let coloured = |names: &[&str], unable: &[&str]| Done::Lights {
-        area: "salon".into(),
+        area: Some("salon".into()),
         on: true,
         names: names.iter().map(|n| n.to_string()).collect(),
         colour: Some("red".into()),

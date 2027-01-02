@@ -1347,6 +1347,8 @@ fn split_names(toks: &[Tok], roles: &[Option<Role>]) -> (Vec<String>, Vec<String
                 continue;
             }
             (Tok::Free(w), _) => w.clone(),
+            // "la lumière dehors": an outdoor word names the outdoor area here.
+            (Tok::Known(Class::Outdoor, w), _) => w.clone(),
             (Tok::Number(n), Some(Role::Name)) => number_text(*n),
             _ => continue,
         };
