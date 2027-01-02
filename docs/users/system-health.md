@@ -122,12 +122,14 @@ Diagnostic and config sensors are not checked by default. These are device figur
 
 | Sensor | Unit | Accepted range |
 | --- | --- | --- |
-| Temperature | °C | -50 to 150 |
+| Temperature | °C | -50 to 1 372 |
 | Humidity, battery, moisture | % | 0 to 100 |
 | Illuminance | any | 0 or more |
 | Pressure | hPa | 800 to 1200 |
 | Voltage | V | 0 to 300 |
 | CO2 | ppm | 0 to 10 000 |
+
+The temperature ceiling is the top of a type K thermocouple's range, so a stove's flue probe or an oven probe running at several hundred degrees is not flagged.
 
 The impossible-value check works from the first day.
 
