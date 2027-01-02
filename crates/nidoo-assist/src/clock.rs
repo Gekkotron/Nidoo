@@ -352,10 +352,14 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                                 .any(|list| list.contains(&t))
                     }),
                 };
+                // "10 minutes et un minuteur de 5 minutes": that "un" is the next timer's article.
+                let article =
+                    after_and && *n == 1.0 && text(i + 1).is_some_and(|t| w.timer.contains(&t));
                 if let Some((u, at)) = last
                     && at == i
                     && u > 1.0
                     && (!after_and || ends)
+                    && !article
                 {
                     total += n * u / 60.0;
                     used.push(i);
@@ -746,6 +750,15 @@ mod tests {
         assert_eq!(en("timer for 10 minutes and 1 more"), start(600));
         assert_eq!(
             fr("minuteur de 10 minutes et un autre de 5 minutes"),
+            start(900)
+        );
+        // The "un" before the next timer word is its article, not one more second.
+        assert_eq!(
+            fr("mets un minuteur de 10 minutes et un minuteur de 5 minutes"),
+            start(900)
+        );
+        assert_eq!(
+            en("set a timer for 10 minutes and a timer for 5 minutes"),
             start(900)
         );
         assert_eq!(fr("minuteur 1 heure et 30 ?"), start(5400));
