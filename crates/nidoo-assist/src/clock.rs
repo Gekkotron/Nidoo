@@ -120,7 +120,8 @@ pub fn parse(words: &[Word], lang: Lang) -> Option<Intent> {
             .any(|x| x.text().is_some_and(|t| list.contains(&t)))
     };
     // A device word makes it a house sentence ("allume la lumière dans 10 minutes" is not a
-    // timer, and not understood).
+    // timer, and not understood), and so does a word about how warm it is or about outdoors
+    // ("il fait combien dans le salon à cette heure ?", "how cold is it outside today?").
     let house_word = words.iter().filter_map(Word::text).any(|t| {
         matches!(
             class_in(t, lang),
@@ -131,6 +132,10 @@ pub fn parse(words: &[Word], lang: Lang) -> Option<Intent> {
                     | Class::Heating
                     | Class::Temperature
                     | Class::Degree
+                    | Class::Fait
+                    | Class::Cold
+                    | Class::Hot
+                    | Class::Outdoor
                     | Class::Tv
                     | Class::Plug
                     | Class::Vacuum
@@ -209,8 +214,10 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
     let text = |i: usize| words.get(i).and_then(Word::text);
     let mut total = 0.0;
     let mut used = Vec::new();
-    // The unit said last: a bare number after it counts in the next smaller unit ("1 h 30").
-    let mut last: Option<f64> = None;
+    // The unit said last and the index right after it: a bare number there, and only there,
+    // counts in the next smaller unit ("1 h 30"). One said later is another matter ("10 minutes
+    // pour une pizza").
+    let mut last: Option<(f64, usize)> = None;
     let mut i = 0;
     while i < words.len() {
         match &words[i] {
@@ -218,8 +225,8 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                 if let Some(u) = unit(i + 1) {
                     total += n * u;
                     used.extend([i, i + 1]);
-                    last = Some(u);
                     i += 2;
+                    last = Some((u, i));
                     // "une heure et demie"
                     if text(i).is_some_and(|t| w.and.contains(&t)) {
                         let mut j = i + 1;
@@ -234,22 +241,22 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                     }
                     continue;
                 }
-                match last {
-                    Some(u) if u > 1.0 => {
-                        total += n * u / 60.0;
-                        used.push(i);
-                        last = Some(u / 60.0);
-                    }
-                    _ => {}
+                if let Some((u, at)) = last
+                    && at == i
+                    && u > 1.0
+                {
+                    total += n * u / 60.0;
+                    used.push(i);
                 }
+                last = None;
             }
             Word::Text(t) if w.one.contains(&t.as_str()) && unit(i + 1).is_some() => {
                 // "an hour", "a minute"
                 let u = unit(i + 1).unwrap_or(0.0);
                 total += u;
                 used.extend([i, i + 1]);
-                last = Some(u);
                 i += 2;
+                last = Some((u, i));
                 if text(i).is_some_and(|t| w.and.contains(&t))
                     && text(i + 1).is_some_and(|t| w.one.contains(&t))
                     && text(i + 2).is_some_and(|t| w.half.contains(&t))
@@ -273,8 +280,8 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                     if i > 0 && matches!(words[i - 1], Word::Number(n) if n == 1.0) {
                         used.push(i - 1);
                     }
-                    last = Some(u);
                     i = j + 1;
+                    last = Some((u, i));
                     continue;
                 }
             }
@@ -340,6 +347,13 @@ mod tests {
         assert_eq!(fr("minuteur une heure et demie"), start(5400));
         assert_eq!(fr("mets un minuteur d'une demi-heure"), start(1800));
         assert_eq!(fr("minuteur 2 min 30"), start(150));
+        // A number said later is not part of the duration.
+        assert_eq!(fr("minuteur d'une heure pour un gâteau"), start(3600));
+        assert_eq!(
+            fr("mets un minuteur de 10 minutes pour une pizza"),
+            start(600)
+        );
+        assert_eq!(fr("minuteur de 2 minutes pour 1 œuf"), start(120));
         assert_eq!(fr("minuteur de 45 secondes"), start(45));
         assert_eq!(
             fr("peux-tu mettre un minuteur de 3 minutes s'il te plaît"),
@@ -453,11 +467,51 @@ mod tests {
             "éteins la lumière du salon",
             "joue un été avec toi",
             "mets le salon à 20",
+            "il fait combien dans le salon à cette heure ?",
+            "il fait chaud dans le salon à cette heure ?",
+            "il fait froid à cette heure ?",
+            "est-ce qu'il fait combien dans le salon ?",
         ] {
             assert_eq!(fr(s), None, "{s}");
         }
-        for s in ["what's the temperature today?", "turn off the lights"] {
+        for s in [
+            "what's the temperature today?",
+            "turn off the lights",
+            "how cold is it outside today?",
+            "how warm is the living room today?",
+            "how hot is it at this time?",
+            "what's it like outside today?",
+        ] {
             assert_eq!(en(s), None, "{s}");
+        }
+    }
+
+    /// A temperature question that names the hour or the day is still read as one.
+    #[test]
+    fn temperature_questions_stay_temperature_questions() {
+        let read = |s: &str, lang: Lang| {
+            let ws = words(s);
+            parse(&ws, lang).or_else(|| crate::intent::parse_in(&ws, lang))
+        };
+        for s in [
+            "il fait combien dans le salon à cette heure ?",
+            "il fait chaud dans le salon à cette heure ?",
+            "est-ce qu'il fait combien dans le salon ?",
+        ] {
+            assert!(
+                matches!(read(s, Lang::Fr), Some(Intent::ReadTemp { .. })),
+                "{s}"
+            );
+        }
+        for s in [
+            "how cold is it outside today?",
+            "how warm is the living room today?",
+            "how hot is it at this time?",
+        ] {
+            assert!(
+                matches!(read(s, Lang::En), Some(Intent::ReadTemp { .. })),
+                "{s}"
+            );
         }
     }
 }
