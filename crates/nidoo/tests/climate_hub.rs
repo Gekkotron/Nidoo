@@ -523,8 +523,8 @@ mod engine {
 
     use chrono::TimeZone;
     use nidoo_climate::doc::{
-        Decision, DeviceTarget, HeaterDrive, HouseSettings, Mode, Override, OverrideOrigin, Season,
-        Source,
+        Decision, DeviceTarget, FanState, HeaterDrive, HouseSettings, Mode, Override,
+        OverrideOrigin, Season, Source,
     };
     use nidoo_climate::view::PresenceView;
 
@@ -1017,6 +1017,7 @@ mod engine {
         // The decision the engine retained before the restart: 20 °C, applied.
         let decision = Decision {
             eco_restore: BTreeMap::new(),
+            fan_curve: BTreeMap::new(),
             adjust: None,
             zone: "living".into(),
             mode: Some(Mode::Heat),
@@ -1080,6 +1081,7 @@ mod engine {
             let (entities, at) = both(first, at);
             let decision = Decision {
                 eco_restore: BTreeMap::new(),
+                fan_curve: BTreeMap::new(),
                 adjust: None,
                 zone: zone.into(),
                 mode: Some(Mode::Heat),
@@ -1235,6 +1237,7 @@ mod engine {
         );
         let decision = Decision {
             eco_restore: BTreeMap::new(),
+            fan_curve: BTreeMap::new(),
             adjust: None,
             zone: "living".into(),
             mode: Some(Mode::Heat),
@@ -2192,6 +2195,100 @@ mod engine {
         );
     }
 
+    /// Heat rules at 22 °C with a two-step fan curve on unit 0's first two non-`auto` modes
+    /// (returned): the second from 1 °C under the target. The fan starts at `auto` and the room
+    /// at 20 °C.
+    fn curve_rig_settings(rig: &mut Rig) -> (ZoneSettings, String, String) {
+        let fans = other_fans(rig);
+        let (low, high) = (fans[0].clone(), fans[1].clone());
+        rig.sim.fans.insert(0, "auto".to_owned());
+        rig.sim.report(&rig.hub, 0);
+        let step = |above: f64, fan_mode: &str| nidoo_climate::doc::FanStep {
+            above,
+            fan_mode: fan_mode.to_owned(),
+        };
+        let settings = ZoneSettings {
+            fan: nidoo_climate::doc::FanCurveSettings {
+                enabled: true,
+                steps: vec![step(0.0, &low), step(1.0, &high)],
+            },
+            ..heat_rules(22.0)
+        };
+        (settings, low, high)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_fan_curve_follows_the_gap_pauses_in_eco_and_puts_the_fan_back() {
+        let mut rig = Rig::new(None).await;
+        let (settings, low, high) = curve_rig_settings(&mut rig);
+        rig.settings(settings.clone());
+        // 2 °C under the target: the fast step.
+        assert_eq!(fan_commands(&rig.pass(0).await), vec![high.clone()]);
+        let run = &rig.zone().decision.unwrap().fan_curve[&rig.id];
+        assert_eq!(
+            (run.was.as_str(), run.state.clone()),
+            ("auto", FanState::Set)
+        );
+        assert!(fan_commands(&rig.pass(60).await).is_empty(), "sent once");
+        // The room warms to 0.5 °C under: the slow step.
+        rig.sim.set(&rig.hub, 0, "heat", 22.0, 21.5);
+        assert_eq!(fan_commands(&rig.pass(120).await), vec![low.clone()]);
+        // Eco (with no fan action) pauses the curve: nothing sent, memory kept.
+        rig.sim.set(&rig.hub, 0, "heat", 22.0, 20.0);
+        rig.hub
+            .set_climate_eco("living", eco_for(&rig, 600))
+            .await
+            .unwrap();
+        let out = rig.pass(180).await;
+        assert_eq!(temperature_commands(&out), vec![16.0]);
+        assert!(fan_commands(&out).is_empty(), "{out:?}");
+        assert!(rig.zone().decision.unwrap().fan_curve.contains_key(&rig.id));
+        // Back on the schedule: the curve goes on from the gap.
+        rig.hub.clear_climate_eco("living").await.unwrap();
+        assert_eq!(fan_commands(&rig.pass(240).await), vec![high.clone()]);
+        // Turned off: the fan it found comes back, once.
+        let off = ZoneSettings {
+            fan: nidoo_climate::doc::FanCurveSettings {
+                enabled: false,
+                ..settings.fan.clone()
+            },
+            ..settings
+        };
+        rig.settings(off);
+        assert_eq!(fan_commands(&rig.pass(300).await), vec!["auto".to_owned()]);
+        assert!(rig.zone().decision.unwrap().fan_curve.is_empty());
+        assert!(fan_commands(&rig.pass(360).await).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_fan_moved_by_hand_is_kept_until_the_target_changes() {
+        let mut rig = Rig::new(None).await;
+        let (settings, low, high) = curve_rig_settings(&mut rig);
+        rig.settings(settings.clone());
+        assert_eq!(fan_commands(&rig.pass(0).await), vec![high.clone()]);
+        rig.sim.fans.insert(0, low.clone());
+        rig.sim.report(&rig.hub, 0);
+        assert!(fan_commands(&rig.pass(60).await).is_empty());
+        assert!(
+            fan_commands(&rig.pass(120).await).is_empty(),
+            "still the user's"
+        );
+        assert_eq!(
+            rig.zone().decision.unwrap().fan_curve[&rig.id].state,
+            FanState::Released
+        );
+        // A new target takes the fan back.
+        rig.settings(curve_with_base(settings, 23.0));
+        assert_eq!(fan_commands(&rig.pass(180).await), vec![high]);
+    }
+
+    fn curve_with_base(settings: ZoneSettings, base: f64) -> ZoneSettings {
+        ZoneSettings {
+            rules: heat_rules(base).rules,
+            ..settings
+        }
+    }
+
     /// The fan commands sent to unit `n`.
     fn fan_commands_to(out: &[Publish], n: u8) -> Vec<String> {
         let topic = format!("daikin/192.0.2.15{n}/ha/fan_mode/set");
@@ -2376,6 +2473,7 @@ mod engine {
         rig.sim.set(&rig.hub, 0, "heat", 22.0, 19.0);
         let decision = Decision {
             eco_restore: BTreeMap::new(),
+            fan_curve: BTreeMap::new(),
             adjust: None,
             zone: "living".into(),
             mode: Some(Mode::Heat),
@@ -2736,6 +2834,7 @@ mod engine {
         rig.sim.set(&rig.hub, 0, "heat", 18.5, 20.0);
         let decision = Decision {
             eco_restore: BTreeMap::new(),
+            fan_curve: BTreeMap::new(),
             adjust: Some(-0.5),
             zone: "living".into(),
             mode: Some(Mode::Heat),

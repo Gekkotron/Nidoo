@@ -574,6 +574,7 @@ mod tests {
             at,
             entities: BTreeMap::new(),
             eco_restore: BTreeMap::new(),
+            fan_curve: BTreeMap::new(),
             adjust: None,
             heaters: BTreeMap::new(),
         }

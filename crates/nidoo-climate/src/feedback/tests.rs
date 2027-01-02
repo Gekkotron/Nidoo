@@ -360,6 +360,7 @@ fn decision(source: Source, setpoint: Option<Setpoint>, adjust: Option<f64>) -> 
         at: NOW,
         entities: BTreeMap::new(),
         eco_restore: BTreeMap::new(),
+        fan_curve: BTreeMap::new(),
         adjust,
         heaters: BTreeMap::new(),
     }

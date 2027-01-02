@@ -59,7 +59,8 @@ impl NidooMcp {
         Ok(Json(self.hub.climate_view()?))
     }
 
-    /// Replaces a zone's settings (`state` `off`, `pending` or `active`, targets, rules). New
+    /// Replaces a zone's settings (`state` `off`, `pending` or `active`, targets, rules, `fan`:
+    /// the fan speed by gap, `enabled` and `steps` of `above` degrees and `fan_mode`). New
     /// non-empty rules count as approved: a pending zone becomes active. A device another zone
     /// lists in `entities` is refused. The reason of a refusal is returned so you can fix the
     /// document and retry.

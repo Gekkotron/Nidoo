@@ -2,6 +2,7 @@
 
 pub(crate) mod alerts;
 pub(crate) mod engine;
+pub(crate) mod fan_io;
 pub(crate) mod heater_io;
 pub(crate) mod hub;
 pub(crate) mod inputs;

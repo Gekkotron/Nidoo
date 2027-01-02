@@ -1460,6 +1460,7 @@ fn zone_without_heaters_is_unchanged() {
         at: NOW,
         entities: BTreeMap::from([("trv".into(), target(Some(20.5), "heat", false))]),
         eco_restore: BTreeMap::new(),
+        fan_curve: BTreeMap::new(),
         adjust: None,
         heaters: BTreeMap::new(),
     };

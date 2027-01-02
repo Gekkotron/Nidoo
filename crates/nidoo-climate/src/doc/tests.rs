@@ -210,6 +210,7 @@ fn decision(at: u64) -> Decision {
         at,
         entities: BTreeMap::new(),
         eco_restore: BTreeMap::new(),
+        fan_curve: BTreeMap::new(),
         adjust: None,
         heaters: BTreeMap::new(),
     }
@@ -426,6 +427,7 @@ fn decision_eco_restore_is_optional() {
         at: 1,
         entities: BTreeMap::new(),
         eco_restore: BTreeMap::new(),
+        fan_curve: BTreeMap::new(),
         adjust: None,
         heaters: BTreeMap::new(),
     };
@@ -539,4 +541,133 @@ fn heated_by_validates_against_heaters_and_units() {
     s.rules.heat = None;
     s.rules.cool = Some(rules_with_block_heated_by(&["stove"]));
     assert!(s.validate().unwrap_err().contains("cool block 0"));
+}
+
+fn step(above: f64, fan_mode: &str) -> FanStep {
+    FanStep {
+        above,
+        fan_mode: fan_mode.into(),
+    }
+}
+
+#[test]
+fn fan_curve_defaults_and_shape() {
+    let z: ZoneSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(z.fan, FanCurveSettings::default());
+    assert!(!z.fan.enabled && z.fan.steps.is_empty());
+    let f: FanCurveSettings = serde_json::from_str(
+        r#"{"enabled":true,"steps":[{"above":0,"fan_mode":"1"},{"above":1.5,"fan_mode":"2"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(f.steps, vec![step(0.0, "1"), step(1.5, "2")]);
+    // Off and empty, the block is left out of the settings document.
+    let s = serde_json::to_value(ZoneSettings::default()).unwrap();
+    assert!(s.get("fan").is_none(), "{s}");
+}
+
+#[test]
+fn fan_curve_validation() {
+    let check = |fan: FanCurveSettings| {
+        ZoneSettings {
+            fan,
+            ..ZoneSettings::default()
+        }
+        .validate()
+    };
+    let on = |steps: Vec<FanStep>| FanCurveSettings {
+        enabled: true,
+        steps,
+    };
+    assert!(check(on(vec![step(0.0, "low"), step(1.0, "high")])).is_ok());
+    // Off, the steps may be anything but still must be well formed once saved.
+    assert!(check(FanCurveSettings::default()).is_ok());
+    assert!(check(on(vec![])).unwrap_err().contains("fan"));
+    assert!(
+        check(on(vec![step(1.0, "low"), step(1.0, "high")]))
+            .unwrap_err()
+            .contains("increasing")
+    );
+    assert!(
+        check(on(vec![step(2.0, "low"), step(1.0, "high")]))
+            .unwrap_err()
+            .contains("increasing")
+    );
+    assert!(
+        check(on(vec![step(0.0, " ")]))
+            .unwrap_err()
+            .contains("empty")
+    );
+    assert!(
+        check(on(vec![step(f64::NAN, "low")]))
+            .unwrap_err()
+            .contains("above")
+    );
+    assert!(
+        check(on(vec![step(-11.0, "low")]))
+            .unwrap_err()
+            .contains("above")
+    );
+    let many = (0..=FAN_STEPS_MAX).map(|i| step(i as f64, "x")).collect();
+    assert!(check(on(many)).unwrap_err().contains("steps"));
+}
+
+#[test]
+fn fan_curve_run_is_optional_in_a_decision() {
+    let d = decision(1);
+    let s = serde_json::to_string(&d).unwrap();
+    assert!(!s.contains("fan_curve"), "{s}");
+    let mut with = d.clone();
+    with.fan_curve.insert(
+        "ac".into(),
+        FanCurveRun {
+            was: "auto".into(),
+            set: "3".into(),
+            state: FanState::Set,
+            step: 2,
+            target: 20.0,
+        },
+    );
+    let back: Decision = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+    assert_eq!(back, with);
+    assert!(!with.same_outcome(&d));
+}
+
+fn five() -> FanCurveSettings {
+    FanCurveSettings {
+        enabled: true,
+        steps: vec![
+            step(0.0, "1"),
+            step(0.5, "2"),
+            step(1.0, "3"),
+            step(2.0, "4"),
+            step(3.0, "5"),
+        ],
+    }
+}
+
+#[test]
+fn fan_step_follows_the_gap_up_at_once() {
+    let f = five();
+    assert_eq!(f.step_for(-1.0, None), Some(0), "under the first step");
+    assert_eq!(f.step_for(0.0, None), Some(0));
+    assert_eq!(f.step_for(0.49, None), Some(0));
+    assert_eq!(f.step_for(0.5, None), Some(1));
+    assert_eq!(f.step_for(1.2, Some(0)), Some(2));
+    assert_eq!(f.step_for(2.0, Some(2)), Some(3));
+    assert_eq!(f.step_for(9.0, Some(1)), Some(4));
+    assert_eq!(FanCurveSettings::default().step_for(1.0, None), None);
+}
+
+#[test]
+fn fan_step_goes_down_with_hysteresis() {
+    let f = five();
+    // At step 3 (from 2.0): holds down to 1.8, then drops.
+    assert_eq!(f.step_for(1.85, Some(3)), Some(3));
+    assert_eq!(f.step_for(1.79, Some(3)), Some(2));
+    // A big fall goes straight to where the gap lands, with the same margin.
+    assert_eq!(f.step_for(0.35, Some(4)), Some(1));
+    assert_eq!(f.step_for(0.25, Some(4)), Some(0));
+    // A step out of range after the steps changed counts as the last one.
+    assert_eq!(f.step_for(2.9, Some(9)), Some(4));
+    assert_eq!(f.step_for(0.0, Some(9)), Some(0));
 }

@@ -29,6 +29,7 @@ fn zone_view(state: ZoneState) -> ZoneView {
 fn decided(mut z: ZoneView, setpoint: Setpoint) -> ZoneView {
     z.decision = Some(Decision {
         eco_restore: Default::default(),
+        fan_curve: Default::default(),
         adjust: None,
         zone: z.zone.clone(),
         mode: Some(Mode::Heat),
