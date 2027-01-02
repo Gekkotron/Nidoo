@@ -31,6 +31,9 @@ struct Words {
     filler: &'static [&'static str],
     /// The room words come after one of these ("dans la cuisine").
     room: &'static [&'static str],
+    /// Words that, like the filler, the room linkers and a timer word, may come right after a
+    /// duration: "1 heure et 30 sur le minuteur", "1 hour and 30 starting now".
+    after: &'static [&'static str],
     /// The word of the hour of the day.
     time: &'static [&'static str],
     /// A question about the time or the date.
@@ -83,8 +86,21 @@ const FR: Words = Words {
         "me", "m", "nouveau", "petit",
     ],
     room: &["dans", "au", "a", "chez"],
+    after: &[
+        "sur",
+        "en",
+        "maintenant",
+        "des",
+        "tout",
+        "merci",
+        "stp",
+        "svp",
+        "s",
+    ],
     time: &["heure"],
-    asks: &["quelle", "quel", "?", "as", "avez", "donne", "dis", "sais"],
+    asks: &[
+        "quelle", "quel", "?", "as", "avez", "donne", "donner", "donnez", "dis", "sais",
+    ],
     day: &["jour", "date"],
     question: &[
         "est",
@@ -92,6 +108,11 @@ const FR: Words = Words {
         "c",
         "ce",
         "qu",
+        "que",
+        "pouvez",
+        "en",
+        "moment",
+        "deja",
         "quoi",
         "as",
         "avez",
@@ -131,8 +152,9 @@ const EN: Words = Words {
         "can", "could", "you", "new", "my",
     ],
     room: &["in", "at"],
+    after: &["on", "now", "right", "starting", "from", "to", "thanks"],
     time: &["time"],
-    asks: &["what", "whats", "?", "tell", "the", "got"],
+    asks: &["what", "whats", "which", "?", "tell", "give", "the", "got"],
     day: &["day", "date", "today"],
     question: &[
         "is",
@@ -140,7 +162,10 @@ const EN: Words = Words {
         "s",
         "do",
         "you",
+        "have",
         "know",
+        "at",
+        "moment",
         "now",
         "right",
         "currently",
@@ -247,9 +272,15 @@ pub fn parse(words: &[Word], lang: Lang) -> Option<Intent> {
     }
     // "quel jour sommes-nous ?", "on est le combien ?", "what's the date?"
     let day = has(w.day) && has(w.asks);
+    // "c'est le combien ?" is the date; "c'est combien ?" is not.
+    let le_combien = words
+        .windows(2)
+        .any(|p| p[0].is("le") && p[1].is("combien"));
     let combien = lang == Lang::Fr
         && has(&["combien"])
-        && (has(&["sommes"]) || (has(&["on"]) && has(&["est"])));
+        && (has(&["sommes"])
+            || (has(&["on"]) && has(&["est"]))
+            || (le_combien && has(&["c"]) && has(&["est"])));
     if day || combien {
         return Some(Intent::Date);
     }
@@ -309,13 +340,17 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                     continue;
                 }
                 // After "et"/"and", only a number that ends the duration: "1 h et 30 dans la
-                // cuisine", not "10 minutes et un rappel" or "10 minutes and 1 more".
+                // cuisine", "1 h et 30 sur le minuteur", not "10 minutes et un rappel" or "10
+                // minutes and 1 more".
                 let after_and = i > 0 && text(i - 1).is_some_and(|t| w.and.contains(&t));
                 let ends = match words.get(i + 1) {
                     None => true,
-                    Some(x) => x
-                        .text()
-                        .is_some_and(|t| t == "?" || w.filler.contains(&t) || w.room.contains(&t)),
+                    Some(x) => x.text().is_some_and(|t| {
+                        t == "?"
+                            || [w.filler, w.room, w.after, w.timer]
+                                .iter()
+                                .any(|list| list.contains(&t))
+                    }),
                 };
                 if let Some((u, at)) = last
                     && at == i
@@ -624,6 +659,63 @@ mod tests {
             assert_eq!(en(s), Some(Intent::Time), "{s}");
         }
         assert_eq!(en("what day is it today?"), Some(Intent::Date));
+    }
+
+    /// The ordinary words that carry a question about the time or the date do not hide it.
+    #[test]
+    fn carrier_words_around_the_time_and_the_date() {
+        for s in [
+            "est-ce que tu as l'heure ?",
+            "est-ce que tu sais quelle heure il est ?",
+            "peux-tu me donner l'heure ?",
+            "peux-tu me donner l'heure",
+            "pouvez-vous me donner l'heure ?",
+            "il est quelle heure en ce moment ?",
+        ] {
+            assert_eq!(fr(s), Some(Intent::Time), "{s}");
+        }
+        for s in [
+            "have you got the time?",
+            "do you have the time?",
+            "do you have the time",
+            "what time is it at the moment?",
+        ] {
+            assert_eq!(en(s), Some(Intent::Time), "{s}");
+        }
+        for s in [
+            "c'est le combien aujourd'hui ?",
+            "c'est le combien ?",
+            "on est quel jour déjà ?",
+        ] {
+            assert_eq!(fr(s), Some(Intent::Date), "{s}");
+        }
+        for s in ["which day is it?", "which day is it"] {
+            assert_eq!(en(s), Some(Intent::Date), "{s}");
+        }
+        // Still not a price or a reading.
+        assert_eq!(fr("c'est combien ?"), None);
+        assert_eq!(fr("c'est combien la consommation en ce moment ?"), None);
+        assert_eq!(en("do you have the weather?"), None);
+    }
+
+    /// A word that is not part of the duration may follow the bare number after "et"/"and".
+    #[test]
+    fn a_count_after_and_before_the_rest_of_the_sentence() {
+        assert_eq!(fr("mets 1 heure et 30 sur le minuteur"), start(5400));
+        assert_eq!(fr("mets 2 minutes et 30 sur le minuteur"), start(150));
+        assert_eq!(
+            fr("lance le minuteur pour 1 heure et 30 maintenant"),
+            start(5400)
+        );
+        assert!(matches!(
+            fr("un minuteur de 1 heure et 30 en cuisine"),
+            Some(Intent::Timer(TimerIntent::Start { secs: 5400, .. }))
+        ));
+        assert_eq!(fr("1 heure et 30 minuteur"), start(5400));
+        assert_eq!(en("a 1 hour and 30 timer"), start(5400));
+        assert_eq!(en("set the timer to 1 hour and 30 now"), start(5400));
+        assert_eq!(en("timer for 2 minutes and 30 starting now"), start(150));
+        assert_eq!(en("put 1 hour and 30 on the timer"), start(5400));
     }
 
     /// A word about warmth or outdoors does not hide a timer sentence.
