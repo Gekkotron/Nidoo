@@ -36,6 +36,10 @@ struct Words {
     /// A question about the time or the date.
     asks: &'static [&'static str],
     day: &'static [&'static str],
+    /// The other words a plain question about the time or the date may hold, besides the
+    /// filler, `time`, `asks` and `day` words: any other word makes it another question ("à
+    /// quelle heure se couche le soleil ?", "what's the weather today?").
+    question: &'static [&'static str],
 }
 
 const FR: Words = Words {
@@ -82,6 +86,34 @@ const FR: Words = Words {
     time: &["heure"],
     asks: &["quelle", "quel", "?", "as", "avez", "donne", "dis", "sais"],
     day: &["jour", "date"],
+    question: &[
+        "est",
+        "t",
+        "c",
+        "ce",
+        "qu",
+        "quoi",
+        "as",
+        "avez",
+        "dire",
+        "dites",
+        "sais",
+        "savez",
+        "on",
+        "nous",
+        "sommes",
+        "combien",
+        "maintenant",
+        "actuellement",
+        "exactement",
+        "precisement",
+        "aujourd",
+        "hui",
+        "aujourdhui",
+        "semaine",
+        "bonjour",
+        "salut",
+    ],
 };
 
 const EN: Words = Words {
@@ -102,6 +134,23 @@ const EN: Words = Words {
     time: &["time"],
     asks: &["what", "whats", "?", "tell", "the", "got"],
     day: &["day", "date", "today"],
+    question: &[
+        "is",
+        "it",
+        "s",
+        "do",
+        "you",
+        "know",
+        "now",
+        "right",
+        "currently",
+        "exactly",
+        "current",
+        "todays",
+        "week",
+        "hi",
+        "hello",
+    ],
 };
 
 fn words_of(lang: Lang) -> &'static Words {
@@ -119,37 +168,39 @@ pub fn parse(words: &[Word], lang: Lang) -> Option<Intent> {
             .iter()
             .any(|x| x.text().is_some_and(|t| list.contains(&t)))
     };
+    let timer = has(w.timer);
     // A device word makes it a house sentence ("allume la lumière dans 10 minutes" is not a
     // timer, and not understood), and so does a word about how warm it is or about outdoors
-    // ("il fait combien dans le salon à cette heure ?", "how cold is it outside today?").
-    let house_word = words.iter().filter_map(Word::text).any(|t| {
-        matches!(
-            class_in(t, lang),
-            Some(
-                Class::Light
-                    | Class::LightNamed
-                    | Class::Cover
-                    | Class::Heating
-                    | Class::Temperature
-                    | Class::Degree
-                    | Class::Fait
-                    | Class::Cold
-                    | Class::Hot
-                    | Class::Outdoor
-                    | Class::Tv
-                    | Class::Plug
-                    | Class::Vacuum
-                    | Class::Media
-                    | Class::Sound
-                    | Class::OtherDevice
-                    | Class::Negation
-            )
-        )
-    });
+    // when no timer is named ("il fait combien dans le salon à cette heure ?", "how cold is it
+    // outside today?"); with one it is a timer still ("when does the timer run out?", "minuteur
+    // de 10 minutes pour le chocolat chaud").
+    let house_word = words
+        .iter()
+        .filter_map(Word::text)
+        .any(|t| match class_in(t, lang) {
+            Some(Class::Fait | Class::Cold | Class::Hot | Class::Outdoor) => !timer,
+            class => matches!(
+                class,
+                Some(
+                    Class::Light
+                        | Class::LightNamed
+                        | Class::Cover
+                        | Class::Heating
+                        | Class::Temperature
+                        | Class::Degree
+                        | Class::Tv
+                        | Class::Plug
+                        | Class::Vacuum
+                        | Class::Media
+                        | Class::Sound
+                        | Class::OtherDevice
+                        | Class::Negation
+                )
+            ),
+        });
     if house_word {
         return None;
     }
-    let timer = has(w.timer);
     let duration = duration(words, w);
     if timer || duration.is_some() {
         if has(w.cancel) {
@@ -183,12 +234,22 @@ pub fn parse(words: &[Word], lang: Lang) -> Option<Intent> {
     if number {
         return None;
     }
+    let plain = words.iter().filter_map(Word::text).all(|t| {
+        [w.filler, w.question, w.time, w.asks, w.day]
+            .iter()
+            .any(|list| list.contains(&t))
+    });
+    if !plain {
+        return None;
+    }
     if has(w.time) && has(w.asks) {
         return Some(Intent::Time);
     }
     // "quel jour sommes-nous ?", "on est le combien ?", "what's the date?"
     let day = has(w.day) && has(w.asks);
-    let combien = lang == Lang::Fr && has(&["combien"]) && has(&["est", "sommes"]);
+    let combien = lang == Lang::Fr
+        && has(&["combien"])
+        && (has(&["sommes"]) || (has(&["on"]) && has(&["est"])));
     if day || combien {
         return Some(Intent::Date);
     }
@@ -205,7 +266,10 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
             Some(3600.0)
         } else if w.minutes.contains(&t) {
             Some(60.0)
-        } else if w.seconds.contains(&t) {
+        } else if w.seconds.contains(&t)
+            // The "s" of "s'il te plaît" is not one.
+            && !(t == "s" && words.get(i + 1).and_then(Word::text) == Some("il"))
+        {
             Some(1.0)
         } else {
             None
@@ -244,9 +308,19 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                     }
                     continue;
                 }
+                // After "et"/"and", only a number that ends the duration: "1 h et 30 dans la
+                // cuisine", not "10 minutes et un rappel" or "10 minutes and 1 more".
+                let after_and = i > 0 && text(i - 1).is_some_and(|t| w.and.contains(&t));
+                let ends = match words.get(i + 1) {
+                    None => true,
+                    Some(x) => x
+                        .text()
+                        .is_some_and(|t| t == "?" || w.filler.contains(&t) || w.room.contains(&t)),
+                };
                 if let Some((u, at)) = last
                     && at == i
                     && u > 1.0
+                    && (!after_and || ends)
                 {
                     total += n * u / 60.0;
                     used.push(i);
@@ -500,6 +574,97 @@ mod tests {
         ] {
             assert_eq!(en(s), None, "{s}");
         }
+    }
+
+    /// The French "s" of "s'il te plaît" is not a seconds unit.
+    #[test]
+    fn s_il_te_plait_is_not_seconds() {
+        assert_eq!(
+            fr("minuteur 3 s'il te plaît"),
+            Some(Intent::Timer(TimerIntent::Hint))
+        );
+        assert_eq!(fr("minuteur de 3 s"), start(3));
+        assert_eq!(fr("minuteur de 5 minutes s'il te plaît"), start(300));
+        assert_eq!(fr("minuteur de 2 minutes et 30 s'il te plaît"), start(150));
+    }
+
+    /// Only a plain question about the time or the date is answered with it.
+    #[test]
+    fn other_questions_are_not_the_time_or_the_date() {
+        for s in [
+            "le salon est à combien ?",
+            "c'est combien la consommation ?",
+            "à quelle heure se couche le soleil ?",
+            "quelle heure est le rendez-vous ?",
+        ] {
+            assert_eq!(fr(s), None, "{s}");
+        }
+        for s in [
+            "what time does the sun set?",
+            "what's the weather today?",
+            "what day is the bin collection?",
+        ] {
+            assert_eq!(en(s), None, "{s}");
+        }
+        for s in [
+            "tu peux me dire quelle heure il est ?",
+            "c'est quoi l'heure ?",
+            "il est quelle heure maintenant ?",
+        ] {
+            assert_eq!(fr(s), Some(Intent::Time), "{s}");
+        }
+        for s in [
+            "quel jour on est aujourd'hui ?",
+            "on est quel jour de la semaine ?",
+            "nous sommes le combien ?",
+        ] {
+            assert_eq!(fr(s), Some(Intent::Date), "{s}");
+        }
+        for s in ["do you know what time it is?", "what time is it now"] {
+            assert_eq!(en(s), Some(Intent::Time), "{s}");
+        }
+        assert_eq!(en("what day is it today?"), Some(Intent::Date));
+    }
+
+    /// A word about warmth or outdoors does not hide a timer sentence.
+    #[test]
+    fn a_weather_word_in_a_timer_sentence() {
+        let remaining = Some(Intent::Timer(TimerIntent::Remaining));
+        assert_eq!(en("when does the timer run out?"), remaining);
+        assert_eq!(en("how long until the timer runs out?"), remaining);
+        assert_eq!(en("cool, set a timer for 5 minutes"), start(300));
+        assert_eq!(
+            en("set a timer for 5 minutes for the hot chocolate"),
+            start(300)
+        );
+        assert_eq!(
+            fr("minuteur de 10 minutes pour le chocolat chaud"),
+            start(600)
+        );
+        assert_eq!(fr("minuteur de 10 minutes dehors"), start(600));
+        // A device word still makes it a house sentence.
+        assert_eq!(fr("minuteur pour le chauffage de 10 minutes"), None);
+    }
+
+    /// After "et"/"and", only a number that ends the duration counts in the smaller unit.
+    #[test]
+    fn a_count_after_and_is_not_part_of_the_duration() {
+        assert_eq!(fr("minuteur de 10 minutes et un rappel"), start(600));
+        assert_eq!(fr("minuteur de 10 minutes et 2 oeufs"), start(600));
+        assert_eq!(en("timer for 10 minutes and 1 more"), start(600));
+        assert_eq!(
+            fr("minuteur de 10 minutes et un autre de 5 minutes"),
+            start(900)
+        );
+        assert_eq!(fr("minuteur 1 heure et 30 ?"), start(5400));
+        assert_eq!(en("timer for 2 minutes and 30 please"), start(150));
+        assert_eq!(
+            fr("minuteur d'une heure et 30 dans la cuisine"),
+            Some(Intent::Timer(TimerIntent::Start {
+                secs: 5400,
+                room: vec!["cuisine".into()],
+            }))
+        );
     }
 
     /// A temperature question that names the hour or the day is still read as one.
