@@ -189,6 +189,7 @@ fn zone(id: &str, name: &str, state: ZoneState, setpoint: Option<f64>) -> ZoneVi
             at: 0,
             entities: Default::default(),
             eco_restore: Default::default(),
+            fan_curve: Default::default(),
             adjust: None,
             heaters: Default::default(),
         }),
@@ -735,10 +736,14 @@ const DECISIONS_URL: &str = "/api/v1/climate/zones/living-room/decisions?limit=5
 
 /// One room's panel, in English, over a zone the test can change.
 async fn mount_panel(current: RwSignal<ZoneView>) -> Element {
+    mount_panel_in(current, House::new()).await
+}
+
+async fn mount_panel_in(current: RwSignal<ZoneView>, house: House) -> Element {
     let host = host();
     let mounted = leptos::mount::mount_to(host.clone().unchecked_into(), move || {
         provide_context(Toasts::new());
-        provide_context(House::new());
+        provide_context(house);
         provide_context(nidoo_web::components::now::install_now());
         provide_context(RwSignal::new(Lang::En));
         view! {
@@ -957,6 +962,121 @@ async fn correction_fields_fold_under_advanced() {
         .unwrap()
         .expect("still there");
     assert!(fold.has_attribute("open"), "still open");
+}
+
+const ZONE_URL: &str = "/api/v1/climate/zones/living-room";
+
+/// A house with one climate unit, `climate.living`, listing fan speeds 1 to 3.
+fn house_with_fans() -> House {
+    let house = House::new();
+    let unit = nidoo_api::EntityView {
+        id: "climate.living".into(),
+        device_id: None,
+        name: "AC".into(),
+        device_name: None,
+        label: None,
+        kind: nidoo_core::model::Kind::Climate,
+        component: "climate".into(),
+        protocol_kind: nidoo_core::model::Kind::Climate,
+        device_class: None,
+        unit: None,
+        icon: None,
+        category: nidoo_core::model::EntityCategory::Primary,
+        enabled_by_default: true,
+        area: "living-room".into(),
+        part_of: None,
+        capabilities: nidoo_core::model::Capabilities {
+            fan_modes: vec!["1".into(), "2".into(), "3".into()],
+            ..Default::default()
+        },
+        ui: Default::default(),
+        state: Default::default(),
+    };
+    house
+        .entities
+        .set([(unit.id.clone(), unit)].into_iter().collect());
+    house
+}
+
+fn fan_room() -> ZoneView {
+    let mut z = zone("living-room", "Living room", ZoneState::Active, Some(19.0));
+    z.entities = vec!["climate.living".into()];
+    z
+}
+
+/// The zone settings of the last PUT to the zone.
+fn saved_settings(stub: &FetchStub) -> ZoneSettings {
+    let put = stub
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PUT" && r.url == ZONE_URL)
+        .last()
+        .expect("a PUT of the zone");
+    serde_json::from_str(&put.body).unwrap()
+}
+
+#[wasm_bindgen_test]
+async fn the_fan_curve_turns_on_with_a_first_step() {
+    let stub = FetchStub::install();
+    reply_decisions(&stub);
+    stub.reply("PUT", ZONE_URL, 200, "{}");
+    let host = mount_panel_in(RwSignal::new(fan_room()), house_with_fans()).await;
+    let dialog = open_room_settings(&host).await;
+    let card = dialog
+        .query_selector(".climate-fan-card")
+        .unwrap()
+        .expect("the fan curve card");
+    let text = card.text_content().unwrap_or_default();
+    assert!(text.contains("Fan speed by gap"), "{text}");
+    assert!(text.contains("the faster the fan runs"), "{text}");
+    card.query_selector("[role=switch]")
+        .unwrap()
+        .expect("its switch")
+        .unchecked_into::<HtmlElement>()
+        .click();
+    settle().await;
+    let fan = saved_settings(&stub).fan;
+    assert!(fan.enabled);
+    assert_eq!(
+        fan.steps,
+        vec![nidoo_climate::doc::FanStep {
+            above: 0.0,
+            fan_mode: "1".into()
+        }]
+    );
+}
+
+#[wasm_bindgen_test]
+async fn a_fan_step_is_added_one_degree_and_one_speed_further() {
+    let stub = FetchStub::install();
+    reply_decisions(&stub);
+    stub.reply("PUT", ZONE_URL, 200, "{}");
+    let step = |above: f64, m: &str| nidoo_climate::doc::FanStep {
+        above,
+        fan_mode: m.into(),
+    };
+    let mut z = fan_room();
+    z.settings.fan = nidoo_climate::doc::FanCurveSettings {
+        enabled: true,
+        steps: vec![step(0.0, "1"), step(1.0, "2")],
+    };
+    let host = mount_panel_in(RwSignal::new(z), house_with_fans()).await;
+    let dialog = open_room_settings(&host).await;
+    assert_eq!(
+        dialog
+            .query_selector_all(".climate-fan-step")
+            .unwrap()
+            .length(),
+        2
+    );
+    find_button(&dialog, "Add a step")
+        .expect("Add a step")
+        .click();
+    settle().await;
+    assert_eq!(
+        saved_settings(&stub).fan.steps,
+        vec![step(0.0, "1"), step(1.0, "2"), step(2.0, "3")]
+    );
 }
 
 #[wasm_bindgen_test]

@@ -35,6 +35,7 @@ fn decision(applied: bool, at: u64, entities: Vec<(&str, DeviceTarget)>) -> Deci
             .map(|(k, v)| (k.to_string(), v))
             .collect(),
         eco_restore: BTreeMap::new(),
+        fan_curve: BTreeMap::new(),
         adjust: None,
         heaters: BTreeMap::new(),
     }

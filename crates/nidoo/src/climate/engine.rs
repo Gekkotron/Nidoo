@@ -624,11 +624,14 @@ impl Hub {
                 }
             }
         }
-        let previous_restore = self
+        let (previous_restore, previous_curve) = self
             .last_decision(zone)
-            .map(|d| d.eco_restore)
+            .map(|d| (d.eco_restore, d.fan_curve))
             .unwrap_or_default();
-        self.command_fans(&inp, &mut decision, &previous_restore, now)
+        let eco_commanded = self
+            .command_fans(&inp, &mut decision, &previous_restore, now)
+            .await;
+        self.command_fan_curve(&inp, &mut decision, &previous_curve, &eco_commanded, now)
             .await;
         alerts::sync_safety(self, zone, || self.zone_display_name(zone), &decision, now);
         self.publish_decision(zone, decision, now);
@@ -878,7 +881,7 @@ impl Hub {
 
     /// Sets the fan mode of `id` for eco (spec §7). Shares the failure count and pause of the
     /// target commands, but not their resend spacing, so it can follow one in the same pass.
-    async fn command_fan(&self, id: &str, fan_mode: &str, now: u64) -> bool {
+    pub(super) async fn command_fan(&self, id: &str, fan_mode: &str, now: u64) -> bool {
         let link = self.connection();
         if !matches!(*link.borrow(), ConnectionStatus::Online) || self.command_paused(id, now) {
             return false;
@@ -898,14 +901,14 @@ impl Hub {
 
     /// Sends the fan commands of eco for `decision` and keeps what to put back in it. Only an
     /// active zone sets fans; a zone switched off or back to pending puts back what eco changed,
-    /// once, and so does a unit that left the zone.
+    /// once, and so does a unit that left the zone. Returns the units it sent a fan command to.
     async fn command_fans(
         &self,
         inp: &OwnedZoneInputs,
         decision: &mut Decision,
         previous: &BTreeMap<String, FanRestore>,
         now: u64,
-    ) {
+    ) -> Vec<String> {
         let (here, departed): (BTreeMap<_, _>, BTreeMap<_, _>) = previous
             .clone()
             .into_iter()
@@ -918,6 +921,7 @@ impl Hub {
             &inp.house.eco.actions,
             inp.settings.state != ZoneState::Active,
         );
+        let commanded = commands.iter().map(|c| c.entity.clone()).collect();
         for command in commands {
             let landed = self
                 .command_fan(&command.entity, &command.fan_mode, now)
@@ -940,11 +944,12 @@ impl Hub {
         }
         memory.append(&mut kept);
         decision.eco_restore = memory;
+        commanded
     }
 
     /// Puts back the fans eco changed on units that left the zone, if still at the eco value,
     /// and forgets them; returns the ones whose restore did not land, to try again.
-    async fn restore_departed(
+    pub(super) async fn restore_departed(
         &self,
         departed: BTreeMap<String, FanRestore>,
         now: u64,
@@ -1191,6 +1196,7 @@ pub(super) fn no_safety(zone: &str) -> Decision {
         at: 0,
         entities: Default::default(),
         eco_restore: Default::default(),
+        fan_curve: Default::default(),
         adjust: None,
         heaters: BTreeMap::new(),
     }

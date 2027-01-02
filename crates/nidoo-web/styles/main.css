@@ -11957,6 +11957,24 @@ dialog.popup::backdrop {
   gap: 8px;
 }
 
+/* The fan curve card (climate/fan_curve_card.rs): one row per step. */
+.climate-fan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.climate-fan-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.climate-fan-card > .btn {
+  align-self: flex-start;
+}
+
 /* The overlay history page: picker and period bar over the stacked chart. */
 .history-overlay__controls {
   display: flex;

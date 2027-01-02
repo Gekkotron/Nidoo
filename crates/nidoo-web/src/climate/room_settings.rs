@@ -1,5 +1,5 @@
 //! A room's settings popup, opened by the card's ⚙: the room thermometer, its correction, room
-//! presence, learning and the recent decisions.
+//! presence, the fan curve, learning and the recent decisions.
 //!
 //! The decision list lives here, outside the popup's content, so a refetch while the popup is
 //! open keeps it; it is fetched when the popup opens and again on each zone change while open.
@@ -13,6 +13,7 @@ use nidoo_climate::view::{DecisionLog, ZoneView};
 use crate::api::climate as api;
 use crate::climate::correction_card::CorrectionCard;
 use crate::climate::entity_field::{ThermometerField, label_with_room};
+use crate::climate::fan_curve_card::FanCurveCard;
 use crate::climate::heaters_card::{HeatersCard, zone_labels};
 use crate::climate::presence_card::PresenceCard;
 use crate::climate::{act, decision_line, learn_status_text, row_line};
@@ -157,6 +158,9 @@ pub fn RoomSettings(
                 </section>
                 <section class="climate-room-settings__section">
                     <PresenceCard zone=zone tz=tz on_changed=on_changed />
+                </section>
+                <section class="climate-room-settings__section">
+                    <FanCurveCard zone=zone on_changed=on_changed />
                 </section>
                 <section class="climate-room-settings__section">
                     <h3 class="climate-room-settings__heading">{move || t(ClimateText::Learning)}</h3>

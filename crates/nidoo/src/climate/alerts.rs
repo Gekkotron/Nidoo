@@ -213,6 +213,7 @@ mod tests {
             at: 0,
             entities: Default::default(),
             eco_restore: Default::default(),
+            fan_curve: Default::default(),
             adjust: None,
             heaters: std::collections::BTreeMap::new(),
         }

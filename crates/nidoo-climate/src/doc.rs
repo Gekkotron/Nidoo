@@ -562,6 +562,94 @@ impl PresenceSettings {
     }
 }
 
+/// Most steps a fan curve may have.
+pub const FAN_STEPS_MAX: usize = 10;
+
+/// How far under a step's `above` the gap must fall before the fan drops below that step.
+pub const FAN_HYSTERESIS: f64 = 0.2;
+
+/// One step of a room's fan curve: from a gap of `above` degrees between the room and its
+/// target, the room's climate units run their fan at `fan_mode`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct FanStep {
+    /// The gap, in degrees, from which this step applies: target − reading in heat, reading −
+    /// target in cool. It may be negative (the room already past its target).
+    pub above: f64,
+    pub fan_mode: String,
+}
+
+/// Fan curve: the further the room is from its target, the faster its climate units' fans run.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct FanCurveSettings {
+    pub enabled: bool,
+    /// In increasing order of `above`. Under the first step's `above`, the first step applies.
+    pub steps: Vec<FanStep>,
+}
+
+impl FanCurveSettings {
+    fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.enabled && self.steps.is_empty() {
+            return Err("fan: an enabled fan curve needs at least one step".into());
+        }
+        if self.steps.len() > FAN_STEPS_MAX {
+            return Err(format!("fan: at most {FAN_STEPS_MAX} steps"));
+        }
+        for (i, s) in self.steps.iter().enumerate() {
+            if !(s.above.is_finite() && (-10.0..=20.0).contains(&s.above)) {
+                return Err(format!("fan step {i}: above must be within -10..=20"));
+            }
+            if s.fan_mode.trim().is_empty() {
+                return Err(format!("fan step {i}: fan_mode must not be empty"));
+            }
+            if i > 0 && s.above <= self.steps[i - 1].above {
+                return Err(format!(
+                    "fan step {i}: above must be increasing from one step to the next"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The step for a gap of `gap` degrees, given the step the fan was at (`previous`): up as
+    /// soon as the gap reaches a step, down only once it is [`FAN_HYSTERESIS`] under the step
+    /// it leaves. `None` without steps.
+    pub fn step_for(&self, gap: f64, previous: Option<usize>) -> Option<usize> {
+        let reached = |margin: f64| {
+            self.steps
+                .iter()
+                .rposition(|s| gap + margin >= s.above)
+                .unwrap_or(0)
+        };
+        let last = self.steps.len().checked_sub(1)?;
+        let up = reached(0.0);
+        Some(match previous.map(|p| p.min(last)) {
+            Some(p) if up < p => reached(FAN_HYSTERESIS).min(p),
+            _ => up,
+        })
+    }
+}
+
+/// What the fan curve remembers of one unit between passes: the fan it had before the curve
+/// first changed it (`was`), what the curve wants (`set`), the step (`step`), and the room target
+/// of the last pass (`target`), which also ends a hand change's release when it moves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct FanCurveRun {
+    pub was: String,
+    pub set: String,
+    #[serde(default)]
+    pub state: FanState,
+    pub step: usize,
+    pub target: f64,
+}
+
 /// How the engine drives an on/off heater.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -635,6 +723,9 @@ pub struct ZoneSettings {
     pub rules: Rules,
     pub feedback: FeedbackSettings,
     pub presence: PresenceSettings,
+    /// The fan curve of the room's climate units.
+    #[serde(skip_serializing_if = "FanCurveSettings::is_unset")]
+    pub fan: FanCurveSettings,
     pub approved_at: Option<u64>,
     pub approved_proposal: Option<String>,
     pub rejected: Vec<Rejection>,
@@ -660,6 +751,7 @@ impl Default for ZoneSettings {
             rules: Rules::default(),
             feedback: FeedbackSettings::default(),
             presence: PresenceSettings::default(),
+            fan: FanCurveSettings::default(),
             approved_at: None,
             approved_proposal: None,
             rejected: Vec::new(),
@@ -677,6 +769,7 @@ impl ZoneSettings {
         }
         self.feedback.validate()?;
         self.presence.validate()?;
+        self.fan.validate()?;
         for (i, h) in self.heaters.iter().enumerate() {
             if h.entity.starts_with("group_") {
                 return Err(format!("heater {}: a group cannot be a heater", h.entity));
@@ -818,6 +911,9 @@ pub struct Decision {
     /// Entity -> the fan mode eco changed and what it was, to put back when eco ends.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub eco_restore: BTreeMap<String, FanRestore>,
+    /// Entity -> where the fan curve stands with its fan.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fan_curve: BTreeMap<String, FanCurveRun>,
     /// The offset applied to the zone's unheld devices; `None` when 0 or inactive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adjust: Option<f64>,
@@ -841,6 +937,7 @@ impl Decision {
             && self.applied == other.applied
             && self.entities == other.entities
             && self.eco_restore == other.eco_restore
+            && self.fan_curve == other.fan_curve
             && self.adjust == other.adjust
             && self.heaters == other.heaters
     }

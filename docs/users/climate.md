@@ -35,6 +35,7 @@ The **⚙** on the card opens the room's settings:
 - **Room thermometer**: Automatic (the room's own temperature sensor when it has one, else the mean of its climate devices' readings) or a sensor you pick.
 - **Thermometer correction**: the switch, a one-line summary of the step, tolerance and interval, and its seven numbers folded under **Advanced settings** (see [Thermometer correction](#thermometer-correction)).
 - **Room presence** (see [Room presence](#room-presence)).
+- **Fan speed by gap** (see [Fan speed by gap](#fan-speed-by-gap)).
 - **Learning**: where the learner stands, and **Learn now** to run it on demand.
 - **Recent decisions**: the engine's last decisions for the room.
 
@@ -131,7 +132,7 @@ The engine keeps deciding when history is off; only the learner pauses.
 Eco saves energy while a room, or the whole house, is empty. It is set once for the house, in the climate settings (`eco` in the house document):
 
 - `heat` (16 °C by default) and `cool` (28 °C): what a zone holds in eco. Eco never uses more than the schedule: in heat the zone takes the lower of `heat` and its schedule, in cool the higher of `cool` and its schedule, a schedule `off` stays off, and a zone with no rules for the season stays idle.
-- `actions`: extra settings for the zone's climate units while in eco. Today one kind exists, the fan speed: `[{"fan_mode": "low"}]`. Only units that list that fan mode get it; the others are left alone. When eco ends, each fan goes back to the speed it had, unless someone changed it in the meantime.
+- `actions`: extra settings for the zone's climate units while in eco. Today one kind exists, the fan speed: `[{"fan_mode": "low"}]`. Only units that list that fan mode get it; the others are left alone. When eco ends, each fan goes back to the speed it had, unless someone changed it in the meantime. A room's [fan speed by gap](#fan-speed-by-gap) pauses during eco and picks up again when it ends.
 
 Eco starts two ways, and a zone is in eco while either one applies:
 
@@ -168,6 +169,29 @@ Eco covers a house nobody is in. **Room presence** covers a room nobody is in wh
 It acts only during a schedule **block** of an active room with a temperature target: outside blocks the room is already at its base. In heat the block is lowered by `setback` (2 °C), never under the rules' base or the frost limit; in cool it is raised by `setback`, never over the base. Safety, overrides, holiday, eco and the whole house's "nobody home" come first, and a temperature set by hand on a unit still holds that unit.
 
 The decision's source is `empty`, shown as **Empty room** under **Recent decisions**, with a reason such as "No one in the room for 30 min: 17.0 °C (19.0 − 2.0)". The card says whether the room counts as occupied or since when it is empty. The [thermometer correction](#thermometer-correction) works on top, against the lowered target, and keeps its offset when the setback starts or ends. The learner ignores the time a room spent set back. The settings live in the zone's `presence` block (`enabled`, `sensors`, `empty_after_min`, `back_after_min`, `setback`); over MCP, `set_climate_zone` takes them and `get_climate_zone` shows the live state (`presence.empty_since`).
+
+## Fan speed by gap
+
+With **Fan speed by gap** on, the further the room is from its target, the faster the room's climate units run their fan. It is off by default and set per room, on the **Fan speed by gap** card in the room's settings. The switch is greyed out when none of the room's climate units has fan speeds.
+
+The card lists steps, each **From a gap of** a number of degrees, with a fan speed picked from the speeds the room's units list. **Add a step** adds one 1 °C past the last step, at the next speed; **✕** removes one, and removing the last step turns the curve off. A room can have up to 10 steps, and they are kept in order of gap. With five fan speeds, for example:
+
+| From a gap of | Fan speed |
+| --- | --- |
+| 0 °C | 1 |
+| 0.5 °C | 2 |
+| 1 °C | 3 |
+| 2 °C | 4 |
+| 3 °C | 5 |
+
+- **The gap** is the room target minus the room reading in heat, and the room reading minus the target in cool. It uses the room's target (the schedule block, the empty-room setback or the boost), not the corrected target sent to the unit. A step's gap can be negative, for a room already past its target.
+- **Which step.** The last step whose gap the room reaches. Under the first step's gap, the first step applies. The fan moves up as soon as the gap reaches a step. It moves down only once the gap is 0.2 °C under the step it leaves, so it does not flap at a step's edge. The 0.2 °C is not a setting.
+- **When it runs.** In an active room, under the schedule, a room set back while empty, or a boost. Under eco, away, holiday, safety, a mode-only override or an idle room it pauses: it sends nothing and picks up again afterwards. That leaves eco's own fan speed (see [Eco](#eco)) in charge during eco.
+- **Which units.** Only units the engine drives: not held by hand, not off, and listing the step's fan speed. A unit that does not list that speed is left alone.
+- **Hand changes.** A fan speed changed by hand is left alone until the room's target changes (the next schedule block, a boost, a setback starting or ending). Then the curve takes the fan again.
+- **Turning it off.** When the curve is switched off, the room is switched off or back to pending, or a unit leaves the room, each unit gets back the fan speed it had before the curve first changed it. That happens once, and only if the fan is still at the speed the curve set.
+
+The decision's `fan_curve` gives, per unit, the speed it had before (`was`), the speed the curve wants (`set`), the step and the target of the last pass, and `state` (`set`, `sent` while a command has not been seen landing, or `released` after a hand change). A hub restart keeps it. The settings live in the zone's `fan` block: `enabled` and `steps`, a list of `{"above": <degrees>, "fan_mode": "<speed>"}` in increasing order of `above`, each within −10 to 20. An enabled curve needs at least one step. Over MCP, `set_climate_zone` takes it.
 
 ## The learner and proposals
 

@@ -51,6 +51,7 @@ fn decision(source: Source, targets: &[(&str, &str, bool)]) -> Decision {
             })
             .collect(),
         eco_restore: BTreeMap::new(),
+        fan_curve: BTreeMap::new(),
         adjust: None,
         heaters: BTreeMap::new(),
     }
