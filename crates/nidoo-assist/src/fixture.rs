@@ -11,7 +11,7 @@ use nidoo_core::model::{
     MediaPlayerState, StateValue, VacuumState,
 };
 
-use crate::house::{HeatRange, House};
+use crate::house::{HeatRange, House, TimerView};
 
 /// The fixed "now" of the fixture, Unix seconds.
 pub const NOW: u64 = 1_800_000_000;
@@ -26,6 +26,8 @@ pub struct Fixture {
     pub stale_after_min: u32,
     pub range: HeatRange,
     pub now: u64,
+    pub utc_offset_s: i32,
+    pub timers: Vec<TimerView>,
 }
 
 impl Fixture {
@@ -38,6 +40,8 @@ impl Fixture {
             stale_after_min: self.stale_after_min,
             range: self.range,
             now: self.now,
+            utc_offset_s: self.utc_offset_s,
+            timers: &self.timers,
             lang: nidoo_core::flow::Lang::Fr,
         }
     }
@@ -396,6 +400,9 @@ pub fn house() -> Fixture {
         stale_after_min: 60,
         range: HeatRange::default(),
         now: NOW,
+        // Paris in winter.
+        utc_offset_s: 3600,
+        timers: Vec::new(),
     }
 }
 

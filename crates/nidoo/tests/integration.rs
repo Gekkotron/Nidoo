@@ -7,6 +7,7 @@ mod alarm_hub;
 mod ambiances;
 mod assist_db;
 mod assist_hub;
+mod assist_timers;
 mod backup_archive;
 mod backup_db;
 mod backup_ftp;

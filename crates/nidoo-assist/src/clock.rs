@@ -1,0 +1,463 @@
+//! The time, the date and timers: "quelle heure est-il ?", "quel jour sommes-nous ?", "mets un
+//! minuteur de 10 minutes", "combien de temps reste-t-il ?", "annule le minuteur".
+//!
+//! Read before the house intents, and strictly: a sentence with a device word, or that is not
+//! plainly one of these, is left to them.
+
+use nidoo_core::flow::Lang;
+
+use crate::intent::{Intent, TimerIntent};
+use crate::lexicon::{Class, class_in};
+use crate::text::Word;
+
+/// The longest timer, in seconds.
+pub const MAX_TIMER_S: u32 = 24 * 3600;
+
+/// The words of one language this module reads.
+struct Words {
+    timer: &'static [&'static str],
+    cancel: &'static [&'static str],
+    remain: &'static [&'static str],
+    hours: &'static [&'static str],
+    minutes: &'static [&'static str],
+    seconds: &'static [&'static str],
+    /// "demi-heure", "half an hour".
+    half: &'static [&'static str],
+    /// "a minute", "an hour": an article that counts one.
+    one: &'static [&'static str],
+    /// "et demie", "and a half": a half of the unit before.
+    and: &'static [&'static str],
+    /// Words that may surround a timer sentence without changing it.
+    filler: &'static [&'static str],
+    /// The room words come after one of these ("dans la cuisine").
+    room: &'static [&'static str],
+    /// The word of the hour of the day.
+    time: &'static [&'static str],
+    /// A question about the time or the date.
+    asks: &'static [&'static str],
+    day: &'static [&'static str],
+}
+
+const FR: Words = Words {
+    timer: &[
+        "minuteur",
+        "minuteurs",
+        "minuterie",
+        "timer",
+        "timers",
+        "chrono",
+        "chronometre",
+        "rebours",
+    ],
+    cancel: &[
+        "annule",
+        "annuler",
+        "annulez",
+        "arrete",
+        "arreter",
+        "arretez",
+        "stop",
+        "stoppe",
+        "supprime",
+        "supprimer",
+        "enleve",
+        "retire",
+        "coupe",
+        "eteins",
+        "eteint",
+    ],
+    remain: &["reste", "restant", "restante", "restent"],
+    hours: &["heure", "heures", "h"],
+    minutes: &["minute", "minutes", "min", "mn"],
+    seconds: &["seconde", "secondes", "sec", "s"],
+    half: &["demi", "demie"],
+    one: &[],
+    and: &["et"],
+    filler: &[
+        "euh", "ok", "okay", "alors", "merci", "stp", "svp", "s", "il", "te", "vous", "plait",
+        "un", "une", "le", "la", "l", "de", "d", "du", "pour", "peux", "tu", "pourrais", "moi",
+        "me", "m", "nouveau", "petit",
+    ],
+    room: &["dans", "au", "a", "chez"],
+    time: &["heure"],
+    asks: &["quelle", "quel", "?", "as", "avez", "donne", "dis", "sais"],
+    day: &["jour", "date"],
+};
+
+const EN: Words = Words {
+    timer: &["timer", "timers", "countdown"],
+    cancel: &["cancel", "stop", "delete", "remove", "clear", "kill", "end"],
+    remain: &["left", "remaining", "remain"],
+    hours: &["hour", "hours", "hr", "hrs", "h"],
+    minutes: &["minute", "minutes", "min", "mins"],
+    seconds: &["second", "seconds", "sec", "secs", "s"],
+    half: &["half"],
+    one: &["a", "an"],
+    and: &["and"],
+    filler: &[
+        "um", "uh", "ok", "okay", "please", "thanks", "hey", "a", "an", "the", "for", "of", "me",
+        "can", "could", "you", "new", "my",
+    ],
+    room: &["in", "at"],
+    time: &["time"],
+    asks: &["what", "whats", "?", "tell", "the", "got"],
+    day: &["day", "date", "today"],
+};
+
+fn words_of(lang: Lang) -> &'static Words {
+    match lang {
+        Lang::Fr => &FR,
+        Lang::En => &EN,
+    }
+}
+
+/// The time, the date or a timer the sentence asks for; `None` leaves it to the house intents.
+pub fn parse(words: &[Word], lang: Lang) -> Option<Intent> {
+    let w = words_of(lang);
+    let has = |list: &[&str]| {
+        words
+            .iter()
+            .any(|x| x.text().is_some_and(|t| list.contains(&t)))
+    };
+    // A device word makes it a house sentence ("allume la lumière dans 10 minutes" is not a
+    // timer, and not understood).
+    let house_word = words.iter().filter_map(Word::text).any(|t| {
+        matches!(
+            class_in(t, lang),
+            Some(
+                Class::Light
+                    | Class::LightNamed
+                    | Class::Cover
+                    | Class::Heating
+                    | Class::Temperature
+                    | Class::Degree
+                    | Class::Tv
+                    | Class::Plug
+                    | Class::Vacuum
+                    | Class::Media
+                    | Class::Sound
+                    | Class::OtherDevice
+                    | Class::Negation
+            )
+        )
+    });
+    if house_word {
+        return None;
+    }
+    let timer = has(w.timer);
+    let duration = duration(words, w);
+    if timer || duration.is_some() {
+        if has(w.cancel) {
+            return timer.then_some(Intent::Timer(TimerIntent::Cancel));
+        }
+        if let Some((secs, used)) = duration {
+            let room = room_words(words, w, &used);
+            // With no timer word, only a duration said on its own ("dix minutes").
+            let bare = words
+                .iter()
+                .enumerate()
+                .all(|(i, x)| used.contains(&i) || x.text().is_some_and(|t| w.filler.contains(&t)));
+            if !timer && !bare {
+                return None;
+            }
+            if !(1..=MAX_TIMER_S).contains(&secs) {
+                return Some(Intent::Timer(TimerIntent::Range));
+            }
+            return Some(Intent::Timer(TimerIntent::Start { secs, room }));
+        }
+        if has(w.remain) || has(&["combien", "how", "?"]) {
+            return Some(Intent::Timer(TimerIntent::Remaining));
+        }
+        return Some(Intent::Timer(TimerIntent::Hint));
+    }
+    // "combien de temps reste-t-il ?", "how much time is left?"
+    if has(w.remain) && has(&["temps", "time", "long"]) {
+        return Some(Intent::Timer(TimerIntent::Remaining));
+    }
+    let number = words.iter().any(|x| !matches!(x, Word::Text(_)));
+    if number {
+        return None;
+    }
+    if has(w.time) && has(w.asks) {
+        return Some(Intent::Time);
+    }
+    // "quel jour sommes-nous ?", "on est le combien ?", "what's the date?"
+    let day = has(w.day) && has(w.asks);
+    let combien = lang == Lang::Fr && has(&["combien"]) && has(&["est", "sommes"]);
+    if day || combien {
+        return Some(Intent::Date);
+    }
+    None
+}
+
+/// A duration said in the sentence, in seconds, and the indexes of the words that said it:
+/// "10 minutes", "1 heure 30", "une heure et demie", "une demi-heure", "an hour and a half",
+/// "2 min 30 s". `None` when no unit is said with a number.
+fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
+    let unit = |i: usize| -> Option<f64> {
+        let t = words.get(i)?.text()?;
+        if w.hours.contains(&t) {
+            Some(3600.0)
+        } else if w.minutes.contains(&t) {
+            Some(60.0)
+        } else if w.seconds.contains(&t) {
+            Some(1.0)
+        } else {
+            None
+        }
+    };
+    let text = |i: usize| words.get(i).and_then(Word::text);
+    let mut total = 0.0;
+    let mut used = Vec::new();
+    // The unit said last: a bare number after it counts in the next smaller unit ("1 h 30").
+    let mut last: Option<f64> = None;
+    let mut i = 0;
+    while i < words.len() {
+        match &words[i] {
+            Word::Number(n) => {
+                if let Some(u) = unit(i + 1) {
+                    total += n * u;
+                    used.extend([i, i + 1]);
+                    last = Some(u);
+                    i += 2;
+                    // "une heure et demie"
+                    if text(i).is_some_and(|t| w.and.contains(&t)) {
+                        let mut j = i + 1;
+                        if text(j).is_some_and(|t| w.one.contains(&t)) {
+                            j += 1;
+                        }
+                        if text(j).is_some_and(|t| w.half.contains(&t)) {
+                            total += u / 2.0;
+                            used.extend(i..=j);
+                            i = j + 1;
+                        }
+                    }
+                    continue;
+                }
+                match last {
+                    Some(u) if u > 1.0 => {
+                        total += n * u / 60.0;
+                        used.push(i);
+                        last = Some(u / 60.0);
+                    }
+                    _ => {}
+                }
+            }
+            Word::Text(t) if w.one.contains(&t.as_str()) && unit(i + 1).is_some() => {
+                // "an hour", "a minute"
+                let u = unit(i + 1).unwrap_or(0.0);
+                total += u;
+                used.extend([i, i + 1]);
+                last = Some(u);
+                i += 2;
+                if text(i).is_some_and(|t| w.and.contains(&t))
+                    && text(i + 1).is_some_and(|t| w.one.contains(&t))
+                    && text(i + 2).is_some_and(|t| w.half.contains(&t))
+                {
+                    total += u / 2.0;
+                    used.extend(i..=i + 2);
+                    i += 3;
+                }
+                continue;
+            }
+            Word::Text(t) if w.half.contains(&t.as_str()) => {
+                // "une demi-heure", "half an hour", "half a minute"
+                let mut j = i + 1;
+                if text(j).is_some_and(|t| w.one.contains(&t)) {
+                    j += 1;
+                }
+                if let Some(u) = unit(j) {
+                    total += u / 2.0;
+                    used.extend(i..=j);
+                    // "une demi-heure": the article before it is part of it.
+                    if i > 0 && matches!(words[i - 1], Word::Number(n) if n == 1.0) {
+                        used.push(i - 1);
+                    }
+                    last = Some(u);
+                    i = j + 1;
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if used.is_empty() {
+        return None;
+    }
+    used.sort_unstable();
+    used.dedup();
+    Some((total.round() as u32, used))
+}
+
+/// The words after a room linker that are not part of the duration: "dans la cuisine".
+fn room_words(words: &[Word], w: &Words, used: &[usize]) -> Vec<String> {
+    let Some(at) = words
+        .iter()
+        .enumerate()
+        .position(|(i, x)| !used.contains(&i) && x.text().is_some_and(|t| w.room.contains(&t)))
+    else {
+        return Vec::new();
+    };
+    words
+        .iter()
+        .enumerate()
+        .skip(at + 1)
+        .filter(|(i, _)| !used.contains(i))
+        .filter_map(|(_, x)| x.text())
+        .filter(|t| !w.filler.contains(t) && !w.timer.contains(t) && *t != "?")
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::words;
+
+    fn fr(s: &str) -> Option<Intent> {
+        parse(&words(s), Lang::Fr)
+    }
+
+    fn en(s: &str) -> Option<Intent> {
+        parse(&words(s), Lang::En)
+    }
+
+    fn start(secs: u32) -> Option<Intent> {
+        Some(Intent::Timer(TimerIntent::Start {
+            secs,
+            room: Vec::new(),
+        }))
+    }
+
+    #[test]
+    fn timers_in_french() {
+        assert_eq!(fr("mets un minuteur de 10 minutes"), start(600));
+        assert_eq!(fr("Minuteur 5 minutes."), start(300));
+        assert_eq!(fr("lance un minuteur de dix minutes"), start(600));
+        assert_eq!(fr("minuteur d'une heure"), start(3600));
+        assert_eq!(fr("minuteur 1 heure 30"), start(5400));
+        assert_eq!(fr("minuteur une heure et demie"), start(5400));
+        assert_eq!(fr("mets un minuteur d'une demi-heure"), start(1800));
+        assert_eq!(fr("minuteur 2 min 30"), start(150));
+        assert_eq!(fr("minuteur de 45 secondes"), start(45));
+        assert_eq!(
+            fr("peux-tu mettre un minuteur de 3 minutes s'il te plaît"),
+            start(180)
+        );
+    }
+
+    #[test]
+    fn timers_in_english() {
+        assert_eq!(en("set a timer for 10 minutes"), start(600));
+        assert_eq!(en("Ten minutes."), start(600));
+        assert_eq!(en("timer 5 minutes"), start(300));
+        assert_eq!(en("set a timer for an hour"), start(3600));
+        assert_eq!(en("start a timer for half an hour"), start(1800));
+        assert_eq!(en("set a timer for an hour and a half"), start(5400));
+        assert_eq!(en("10 minute timer"), start(600));
+    }
+
+    #[test]
+    fn a_bare_duration_is_a_timer() {
+        assert_eq!(fr("Dix minutes."), start(600));
+        assert_eq!(fr("euh 5 minutes"), start(300));
+        assert_eq!(fr("attends 5 minutes"), None);
+    }
+
+    #[test]
+    fn a_room_after_the_duration() {
+        assert_eq!(
+            fr("mets un minuteur de 10 minutes dans la cuisine"),
+            Some(Intent::Timer(TimerIntent::Start {
+                secs: 600,
+                room: vec!["cuisine".into()],
+            }))
+        );
+    }
+
+    #[test]
+    fn out_of_range() {
+        assert_eq!(
+            fr("minuteur de 30 heures"),
+            Some(Intent::Timer(TimerIntent::Range))
+        );
+    }
+
+    #[test]
+    fn remaining_and_cancel() {
+        let remaining = Some(Intent::Timer(TimerIntent::Remaining));
+        let cancel = Some(Intent::Timer(TimerIntent::Cancel));
+        assert_eq!(fr("combien de temps reste-t-il ?"), remaining);
+        assert_eq!(fr("il reste combien sur le minuteur ?"), remaining);
+        assert_eq!(fr("minuteur ?"), remaining);
+        assert_eq!(en("how much time is left?"), remaining);
+        assert_eq!(en("how long left on the timer"), remaining);
+        assert_eq!(fr("annule le minuteur"), cancel);
+        assert_eq!(fr("arrête le minuteur"), cancel);
+        assert_eq!(en("cancel the timer"), cancel);
+        assert_eq!(en("stop the timer"), cancel);
+    }
+
+    #[test]
+    fn a_timer_with_no_duration_gets_a_hint() {
+        assert_eq!(
+            fr("mets un minuteur"),
+            Some(Intent::Timer(TimerIntent::Hint))
+        );
+    }
+
+    #[test]
+    fn the_time() {
+        for s in [
+            "quelle heure est-il ?",
+            "il est quelle heure",
+            "Quelle heure il est ?",
+            "t'as l'heure ?",
+        ] {
+            assert_eq!(fr(s), Some(Intent::Time), "{s}");
+        }
+        for s in ["what time is it?", "what's the time", "tell me the time"] {
+            assert_eq!(en(s), Some(Intent::Time), "{s}");
+        }
+    }
+
+    #[test]
+    fn the_date() {
+        for s in [
+            "quel jour sommes-nous ?",
+            "on est quel jour",
+            "quelle est la date ?",
+            "on est le combien ?",
+        ] {
+            assert_eq!(fr(s), Some(Intent::Date), "{s}");
+        }
+        for s in [
+            "what day is it?",
+            "what's the date today",
+            "what's today's date?",
+        ] {
+            assert_eq!(en(s), Some(Intent::Date), "{s}");
+        }
+    }
+
+    #[test]
+    fn house_sentences_are_left_alone() {
+        for s in [
+            "allume la lumière dans 10 minutes",
+            "mets le chauffage pendant 2 heures",
+            "monte le son",
+            "règle la chambre à 19",
+            "il fait combien dehors ?",
+            "quelle température dans le salon ?",
+            "éteins la lumière du salon",
+            "joue un été avec toi",
+            "mets le salon à 20",
+        ] {
+            assert_eq!(fr(s), None, "{s}");
+        }
+        for s in ["what's the temperature today?", "turn off the lights"] {
+            assert_eq!(en(s), None, "{s}");
+        }
+    }
+}

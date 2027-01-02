@@ -47,7 +47,7 @@ fn speaker_area(e: &EntityView, house: &House) -> String {
 
 /// The room a volume or mute request is for: answered, else named, else the speaker's, else
 /// the only room with such a control, else a question.
-fn speaker_room(
+pub(super) fn speaker_room(
     req: &Request,
     room: &[String],
     class: &str,

@@ -357,11 +357,58 @@ pub fn done(done: &Done, results: &[ActionResult], house: &House, simulate: bool
         Done::Vacuum { action, room, .. } => {
             vacuum(*action, room.as_deref(), results.first(), lang)
         }
+        Done::Timer { secs, .. } => {
+            let d = duration_in(*secs, lang);
+            match (results.first(), en) {
+                (Some(ActionResult::Failed(why)), false) => format!("Minuteur non lancé : {why}."),
+                (Some(ActionResult::Failed(why)), true) => format!("Timer not set: {why}."),
+                (_, false) => format!("Minuteur de {d} lancé."),
+                (_, true) => format!("Timer set for {d}."),
+            }
+        }
+        Done::TimersCancelled { count } => match (count, en) {
+            (1, false) => "Minuteur annulé.".to_string(),
+            (n, false) => format!("{n} minuteurs annulés."),
+            (1, true) => "Timer cancelled.".to_string(),
+            (n, true) => format!("{n} timers cancelled."),
+        },
     };
     match (simulate, en) {
         (false, _) => text,
         (true, false) => format!("Simulation : {text}"),
         (true, true) => format!("Simulation: {text}"),
+    }
+}
+
+/// A duration said in words: "1 heure 30 minutes", "45 secondes", "2 hours".
+pub fn duration_in(secs: u32, lang: Lang) -> String {
+    let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
+    let unit = |n: u32, fr: &str, en: &str| {
+        let word = match lang {
+            Lang::Fr => fr,
+            Lang::En => en,
+        };
+        format!("{n} {word}{}", if n > 1 { "s" } else { "" })
+    };
+    let mut parts = Vec::new();
+    if h > 0 {
+        parts.push(unit(h, "heure", "hour"));
+    }
+    if m > 0 {
+        parts.push(unit(m, "minute", "minute"));
+    }
+    if s > 0 || parts.is_empty() {
+        parts.push(unit(s, "seconde", "second"));
+    }
+    parts.join(" ")
+}
+
+/// What the speakers say when a timer of `secs` seconds ends.
+pub fn timer_done(secs: u32, lang: Lang) -> String {
+    let d = duration_in(secs, lang);
+    match lang {
+        Lang::Fr => format!("Le minuteur de {d} est terminé."),
+        Lang::En => format!("The timer for {d} is done."),
     }
 }
 

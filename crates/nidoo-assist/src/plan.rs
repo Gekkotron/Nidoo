@@ -5,6 +5,7 @@ use nidoo_api::search::fold;
 use nidoo_core::flow::Lang;
 use nidoo_core::model::{Command, SwitchType};
 
+use crate::clock;
 use crate::house::House;
 use crate::intent::{Intent, MediaIntent, VacuumIntent, parse_in, play_by_name_in};
 use crate::reply::{number, room_in};
@@ -19,6 +20,7 @@ mod reading;
 mod setpoint;
 mod speaker;
 mod switches;
+mod timer;
 mod vacuum;
 
 use covers::covers;
@@ -29,6 +31,7 @@ pub use setpoint::MAX_FROM_READING;
 use setpoint::{feel, heating_no_value, set_temp};
 use speaker::{mute, volume};
 use switches::switches;
+use timer::{date, time, timer};
 use vacuum::vacuum;
 
 /// The most choices a question offers.
@@ -114,6 +117,15 @@ pub enum Action {
         entity: String,
         command: Command,
     },
+    /// A timer of `secs` seconds that rings in `area`.
+    Timer {
+        area: String,
+        secs: u32,
+    },
+    /// Stops the running timer `id`.
+    CancelTimer {
+        id: String,
+    },
 }
 
 /// What the actions do, for the reply. `names` are in the actions' order.
@@ -164,6 +176,10 @@ pub enum Done {
         room: Option<String>,
         name: String,
     },
+    /// A timer of `secs` seconds started, ringing in `area`.
+    Timer { area: String, secs: u32 },
+    /// `count` running timers stopped.
+    TimersCancelled { count: usize },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -245,7 +261,9 @@ pub fn plan_heard(sentence: &str, house: &House, speaker_room: Option<&str>) -> 
     if house.lang == Lang::Fr && ws.first().is_some_and(|w| w.is("mais")) {
         ws[0] = Word::Text("mets".into());
     }
-    let mut plan = match play_by_name_in(sentence, house.lang).or_else(|| parse_in(&ws, house.lang))
+    let mut plan = match play_by_name_in(sentence, house.lang)
+        .or_else(|| clock::parse(&ws, house.lang))
+        .or_else(|| parse_in(&ws, house.lang))
     {
         Some(intent) => {
             let mut req = Request::new(intent);
@@ -302,6 +320,9 @@ pub fn plan_request(req: &Request, house: &House) -> Plan {
         Intent::Volume { change, room } => volume(req, *change, room, house),
         Intent::Mute { on, room } => mute(req, *on, room, house),
         Intent::Vacuum { action, room } => vacuum(req, *action, room, house),
+        Intent::Time => time(house),
+        Intent::Date => date(house),
+        Intent::Timer(what) => timer(req, what, house),
         Intent::MediaHint => answer(
             say(
                 house,

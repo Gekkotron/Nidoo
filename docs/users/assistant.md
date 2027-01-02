@@ -1,7 +1,7 @@
 ---
 title: Assistant
 sidebar_position: 19
-description: Short French or English sentences typed on the Assistant page switch lights, open shutters, turn TVs and plugs on and off, send the robot vacuum to a room, control the music and the speakers' volume, set heating setpoints and read temperatures, with safety checks, a Simulation switch, a Wrong button and learned shortcuts that map a phrase to a sentence.
+description: Short French or English sentences typed on the Assistant page switch lights, open shutters, turn TVs and plugs on and off, send the robot vacuum to a room, control the music and the speakers' volume, set heating setpoints and read temperatures, tell the time and the date and run timers, with safety checks, a Simulation switch, a Wrong button and learned shortcuts that map a phrase to a sentence.
 ---
 
 The **Assistant** understands short French or English sentences about the house and acts on them or answers, with a one-line reply. Open it from **Assistant** in the sidebar, or from the round button in the bottom-right corner of every page, which opens the conversation as a small chat panel over the page you are on.
@@ -22,6 +22,8 @@ The Assistant reads each sentence in the language it is written in, and answers 
 | "turn off the TV", "switch on the coffee plug" | « éteins la télé », « allume la prise café » |
 | "play Shape of You", "pause", "next song", "turn the volume up", "mute the kitchen", "what's playing?" | « joue Shape of You », « pause », « chanson suivante », « monte le son », « coupe le son de la cuisine », « qu'est-ce qu'on écoute ? » |
 | "vacuum the kitchen", "start the vacuum", "send the vacuum home" | « aspire la cuisine », « lance l'aspirateur », « renvoie l'aspirateur à la base » |
+| "what time is it?", "what's the date?" | « quelle heure est-il ? », « quel jour sommes-nous ? » |
+| "set a timer for 10 minutes", "how much time is left?", "cancel the timer" | « mets un minuteur de 10 minutes », « combien de temps reste-t-il ? », « annule le minuteur » |
 
 In English a colour is said after "in" or "to", or as the last word ("turn the lamp red"); before the light word it is part of a name ("the red lamp"). Numbers can be digits or words ("nineteen point five"). Answer a question with "yes", "no", "cancel" or a room's name. Satellites still speak French.
 
@@ -29,10 +31,15 @@ In English a colour is said after "in" or "to", or as the last word ("turn the l
 
 Rooms are your own rooms, by name ("salon", "la chambre de Léa", "chez Léa", "Léa"). Accents, capitals and a one-letter typo in a long word don't matter. A room named after its person ("Léa") is called "la chambre de Léa" in the replies, the room buttons and the examples.
 
+When no room has the words said, the usual room nouns are tried in the other language: "bathroom" finds a room named "Salle de bain", "stairs" one named "Escalier", "upstairs" "Étage", "outside" "Dehors", "garden" "Jardin", and the other way round (« salle de bain » finds a room whose id is `bath`). "Dehors", "extérieur" and "outside" name your outdoor room in a lights, shutters, TV or plug sentence (« allume la lumière dehors », "turn off the outside light"); in a temperature question they still read the outdoor temperature.
+
+A device's name may come before the room with no "de" between them: « allume la lumière du canapé au salon », « allume la lumière table salon » switch the light named "Canapé" or "Table" of the Salon. When no light of the room has that name, the assistant asks which one.
+
 **Lights**, on or off, for a room or for named lights in it:
 
 - « allume la lumière du salon », « éteins le salon », « éteins tout dans le bureau »
 - « éteins la led du salon », « allume la lampe de la chambre »
+- the whole house: « éteins toutes les lumières », « éteins les lumières de la maison », « éteins tout », « allume les lumières partout »; "turn off all the lights", "turn everything off". The reply counts them: "Toutes les lumières éteintes (8 lumières)."
 
 A room's lights are the ones a mood's "lights" action uses: every light of the room, the ones hidden from the dashboard included, but not groups. Lights already in the wanted state are left alone; an offline light gets no command and the reply says it did not answer.
 
@@ -125,6 +132,20 @@ With one player in the house, it is the one. With several, a sentence heard by a
 Without a room, a sentence heard by a satellite changes that satellite's room; typed on the page, the assistant asks "Dans quelle pièce ?" among the rooms with a satellite. Only the Music volume changes, never the Speech volume.
 
 **Temperatures**: « quelle température fait-il dans le salon ? », « il fait combien au bureau ? », « il fait combien dehors ? ». A room's temperature is its climate zone's reading, else its thermometer; outdoors is the climate engine's outdoor sensor, else the weather. An old reading is said with its age.
+
+**Time and date**: « quelle heure est-il ? », « il est quelle heure ? », « t'as l'heure ? » answer "Il est 14 h 05."; « quel jour sommes-nous ? », « quelle est la date ? », « on est le combien ? » answer "Nous sommes le samedi 2 janvier.". In English: "It's 2:05 PM.", "It's Saturday, January 2.". Both come from the house time zone (`[flows] timezone`).
+
+**Timers**:
+
+| Sentence | Does | Reply |
+|---|---|---|
+| « mets un minuteur de 10 minutes », « minuteur 5 minutes », « lance un minuteur d'une heure et demie », « dix minutes » | starts a timer | "Minuteur de 10 minutes lancé." |
+| « combien de temps reste-t-il ? », « il reste combien sur le minuteur ? » | reads the running timers | "Il reste 4 minutes 12 secondes." |
+| « annule le minuteur », « arrête le minuteur » | stops every running timer | "Minuteur annulé." |
+
+A duration is a number and a unit (secondes, minutes, heures, or "s", "min", "h"), in digits or words: « 1 heure 30 », « 2 min 30 », « une demi-heure », « une heure et demie »; "an hour and a half", "half an hour" in English. A duration said on its own (« dix minutes ») starts a timer too; with any other word it needs "minuteur" ("timer"). A timer goes from 1 second to 24 hours, and several can run at once.
+
+When a timer ends, the [sound satellites](sound.md) of its room say "Le minuteur de 10 minutes est terminé." ("The timer for 10 minutes is done."), once, with the hub's voice in the language it was set in. A timer set through a satellite rings in that satellite's room; typed on the page, the assistant asks "Dans quelle pièce ?" among the rooms with a satellite, or takes the room said (« mets un minuteur de 5 minutes dans le bureau »). Without [speech](#voice) set up, or with no satellite that can speak in the room, the timer is not started and the reply says why. Timers are kept in the hub's memory: a restart of the hub drops them.
 
 ## Safety
 
