@@ -178,7 +178,7 @@ The hub also keeps a connection timeout (5000 ms) that no screen or route sets. 
 
 ## Push
 
-**Settings → Notifications.** Push notifications, sent by the hub through Firebase Cloud Messaging. Without a key the hub keeps the alert history and sends nothing, with one warning at start. See [Push notifications](../users/push-notifications.md).
+**Settings → Notifications.** Push notifications, sent by the hub through Firebase Cloud Messaging and, optionally, to ntfy. Without a key the hub keeps the alert history and sends nothing, with one warning at start. See [Push notifications](../users/push-notifications.md).
 
 | Field | Default | Description |
 | --- | --- | --- |
@@ -188,6 +188,11 @@ The hub also keeps a connection timeout (5000 ms) that no screen or route sets. 
 | `max_retries` | `10` | No screen. Attempts before a queued alert is given up. |
 | `history_size` | `100` | No screen. Alerts kept in the history. |
 | `history_days` | `7` | No screen. Days an alert stays in the history. |
+| `ntfy.url` | none | ntfy server, `http://` or `https://`, no login in it. Set with `ntfy.topic` or not at all. |
+| `ntfy.topic` | `""` | Letters, digits, `-`, `_`, 64 at most. |
+| `ntfy.token` | none | Access token (a secret). A read shows `ntfy.token_set`. A new server address needs it again. |
+| `ntfy.hub_url` | none | The address your phone reaches the hub at; only then are a link and a camera snapshot sent. |
+| `ntfy.sends` | all `true` | `alarm`, `camera`, `flow`, `device_health`. See [ntfy](../users/push-notifications.md#ntfy). |
 
 ## Climate
 

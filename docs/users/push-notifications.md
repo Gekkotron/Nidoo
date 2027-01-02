@@ -1,10 +1,10 @@
 ---
 title: Push notifications
 sidebar_position: 8
-description: How the hub sends alerts to the Android app through Firebase Cloud Messaging, the topics it uses and its settings.
+description: How the hub sends alerts to the Android app through Firebase Cloud Messaging and to ntfy, the topics it uses and its settings.
 ---
 
-The hub sends the house's push notifications to the Android app through Firebase Cloud Messaging. Without a Firebase key it keeps the alert history and sends nothing, with one warning at start. The hub starts either way.
+The hub sends the house's push notifications to the Android app through Firebase Cloud Messaging, and, when set up, to an [ntfy](#ntfy) topic. The two channels are independent: either works without the other, and a failure of one never holds back the other. Without a Firebase key the hub keeps the alert history and sends nothing to the app, with one warning at start. The hub starts either way.
 
 ## Turn it on
 
@@ -12,9 +12,52 @@ Open **Settings → Notifications** (or the Notifications card in the Services s
 
 Without a key the hub keeps the alert history and sends nothing, with one warning at start. A key that is not valid stops the save with an error. The key is never logged or returned by the API.
 
+## ntfy
+
+[ntfy](https://ntfy.sh) delivers notifications over plain HTTP to its own app, on Android and **iPhone**, or to a browser. It needs neither the Nidoo app nor a Firebase account, and the server can be your own.
+
+Under **Settings → Notifications** (or the Notifications card of the setup wizard), fill in:
+
+| Field | Meaning |
+| --- | --- |
+| Server address | `https://ntfy.sh` or your own server, `http://` or `https://`. A LAN address is fine. |
+| Topic | Letters, digits, `-` and `_`, 64 at most. Subscribe to the same topic in the ntfy app. |
+| Access token | Only for a protected topic. Sent as `Authorization: Bearer`. It is write-only: the hub never returns or logs it. Moving to another server asks for it again. |
+| Hub address for your phone | Optional: see [Links and snapshots](#links-and-snapshots). |
+| Send to ntfy | Which alerts go there, all by default (below). |
+
+On a public server anyone who knows the topic can read it, and publish to it: pick a long, random one, or protect it with a token.
+
+| Switch | Alerts |
+| --- | --- |
+| Alarm | Everything on the `alarm` channel: triggers, offline sensors, arming and disarming. |
+| Camera alerts | Everything on the `camera` channel, such as [Frigate](cameras.md) events. |
+| Automations and other notifications | Flow `notify` cards, the MCP tool and producers on the broker. |
+| Device and system health | The hub's own `system` alerts: device health, sensors, outages, restarts, history drops and backups. |
+
+Each alert is one `POST <server>/<topic>` with the body as the message, the title, tags for its channel and this priority:
+
+| Alert | ntfy priority |
+| --- | --- |
+| Silent | 2 |
+| Alarm channel, or `critical` | 5 |
+| `warning`, or the security or camera channel | 4 |
+| Everything else | 3 |
+
+The alert id is sent as `X-Sequence-ID`, so on a recent ntfy server an update replaces the notification it updates (an older one shows both). A `cancel` sends nothing, and alert buttons such as **Disarm** are not shown: reply from the app or the web UI. Messages wait for the server one at a time (10 s each, 64 at most) and are **not retried**: a failure is logged.
+
+### Links and snapshots
+
+A snapshot's address is usually on your LAN and behind Frigate's login, so the hub sends none by default. Set **Hub address for your phone** to the address your phone reaches the hub at (a VPN address, a reverse proxy, or the LAN address if only used at home) and:
+
+- tapping a notification opens that address;
+- a camera alert whose picture the hub serves attaches it as `<hub address>/api/v1/media?url=…`, fetched by your phone through the hub.
+
+The hub has no login, so think twice before making that address reachable from the internet. With a Frigate **media address** different from its API address, snapshots point there and are not attached.
+
 ## Configuration
 
-The key is the only field with a screen. The topics and limits keep these defaults, and change through `PUT /api/v1/settings/push` or the `set_settings` MCP tool (send the whole section back; see the [Settings reference](../reference/configuration.md#push)):
+The Firebase key and ntfy are the only fields with a screen. The topics and limits keep these defaults, and change through `PUT /api/v1/settings/push` or the `set_settings` MCP tool (send the whole section back; see the [Settings reference](../reference/configuration.md#push)):
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -23,6 +66,7 @@ The key is the only field with a screen. The topics and limits keep these defaul
 | `max_retries` | `10` | Attempts before a queued alert is given up. |
 | `history_size` | `100` | Alerts kept in the history. |
 | `history_days` | `7` | Days an alert stays in the history. |
+| `ntfy` | off | `{url, topic, token, hub_url, sends: {alarm, camera, flow, device_health}}`. A read shows `token_set` instead of `token`. Leaving `ntfy` out of a save keeps it; `"url": null` with no topic turns it off, and `"token": null` removes the token. |
 
 ## How it works
 

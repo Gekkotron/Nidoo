@@ -4,6 +4,7 @@
 pub mod basic;
 pub mod energy;
 pub mod keys;
+mod ntfy;
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -411,7 +412,8 @@ impl ServiceFlags {
                 let v = get_section("push").await.ok()?;
                 let project = v["project_id"].as_str().map(str::to_owned);
                 Some((
-                    v["service_account"]["set"].as_bool().unwrap_or(false),
+                    v["service_account"]["set"].as_bool().unwrap_or(false)
+                        || v["ntfy"]["url"].as_str().is_some(),
                     project,
                 ))
             },

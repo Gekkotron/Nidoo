@@ -3662,6 +3662,7 @@ name = "nidoo-push"
 version = "0.1.137"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "jsonwebtoken",
  "nidoo-core",
@@ -5962,7 +5963,7 @@ dependencies = [
  "log",
  "md-5 0.11.0",
  "memchr",
- "rand 0.10.3",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "sha2 0.11.1",

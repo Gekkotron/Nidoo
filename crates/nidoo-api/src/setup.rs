@@ -257,6 +257,52 @@ pub struct FrigateInput {
     pub live: bool,
 }
 
+/// Which alerts go to ntfy. All of them by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct NtfySends {
+    pub alarm: bool,
+    pub camera: bool,
+    /// Flows, MCP and producers on the broker.
+    pub flow: bool,
+    /// The hub's own system alerts.
+    pub device_health: bool,
+}
+
+impl Default for NtfySends {
+    fn default() -> Self {
+        Self {
+            alarm: true,
+            camera: true,
+            flow: true,
+            device_health: true,
+        }
+    }
+}
+
+/// The ntfy channel as a read shows it: the access token is never returned.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NtfyView {
+    pub url: Option<String>,
+    pub topic: String,
+    pub token_set: bool,
+    /// The address phones reach the hub at, for links and camera snapshots.
+    pub hub_url: Option<String>,
+    pub sends: NtfySends,
+}
+
+/// The ntfy channel in a `PUT`: a left-out field takes its default, except the token, which
+/// follows `Secret`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NtfyInput {
+    pub url: Option<String>,
+    pub topic: String,
+    pub token: Secret,
+    pub hub_url: Option<String>,
+    pub sends: NtfySends,
+}
+
 /// The push section as a read shows it: the service-account key itself is never returned,
 /// only the project id it names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -268,6 +314,8 @@ pub struct PushView {
     pub max_retries: u32,
     pub history_size: usize,
     pub history_days: u64,
+    #[serde(default)]
+    pub ntfy: NtfyView,
 }
 
 /// The push section in a `PUT`. A `PUT` replaces the whole section: a left-out field takes its
@@ -286,6 +334,9 @@ pub struct PushInput {
     pub history_size: Option<usize>,
     #[serde(default)]
     pub history_days: Option<u64>,
+    /// Left out, the stored ntfy settings stay as they are.
+    #[serde(default)]
+    pub ntfy: Option<NtfyInput>,
 }
 
 /// Where the setup stands, as `GET /api/v1/setup` reports it.
