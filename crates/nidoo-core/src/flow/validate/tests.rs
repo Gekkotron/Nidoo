@@ -2,6 +2,7 @@ use super::*;
 use crate::flow::{
     AskAnswer, AskParams, Edge, FlowLabelParams, MathParams, Node, NodeKind, reference_flow,
 };
+use crate::flow::{ReservedTopics, publish_topic_error};
 use crate::flow::{command_with_number, parse_formula};
 
 fn edge(from: &str, to: &str, port: Option<&str>) -> Edge {
@@ -1673,14 +1674,16 @@ fn command_with_number_cases() {
             &Command::TurnOn {
                 brightness: None,
                 color: Some(colour),
-                effect: None
+                effect: None,
+                color_temp: None,
             },
             127.5
         ),
         Some(Command::TurnOn {
             brightness: Some(128),
             color: Some(colour),
-            effect: None
+            effect: None,
+            color_temp: None,
         })
     );
     assert_eq!(command_with_number(&Command::Toggle, 1.0), None);
@@ -1794,6 +1797,188 @@ fn if_without_entity_after_wake_up_is_refused() {
         validate(&f),
         Err(FlowError::IfNeedsEntity { node: "i".into() })
     );
+}
+
+fn mqtt_flow(params: serde_json::Value) -> Flow {
+    let mut f = schedule_flow("*/10 * * * *", "act");
+    f.nodes.push(
+        serde_json::from_value(serde_json::json!(
+            { "id": "p", "type": "action.mqtt_publish", "params": params }
+        ))
+        .unwrap(),
+    );
+    f
+}
+
+fn refused(params: serde_json::Value) -> String {
+    match validate(&mqtt_flow(params)) {
+        Err(FlowError::BadMqtt { node, reason }) => {
+            assert_eq!(node, "p");
+            reason
+        }
+        other => panic!("expected BadMqtt, got {other:?}"),
+    }
+}
+
+#[track_caller]
+fn refused_topics(topics: &[&str]) {
+    for topic in topics {
+        let reason = refused(serde_json::json!({ "topic": topic, "payload": "x" }));
+        assert!(!reason.is_empty(), "{topic}");
+    }
+}
+
+#[test]
+fn mqtt_publish_accepts_device_topics() {
+    for topic in [
+        "cmnd/plug/POWER",
+        "valetudo/robot/BasicControlCapability/operation/set",
+        "nidoo/esp/garage/set",
+        "nidoo/uix/a",
+        "zigbee2mqtt/lamp/set",
+    ] {
+        let flow = mqtt_flow(serde_json::json!(
+            { "topic": topic, "payload": "{{\"v\":1}}", "qos": 1, "retain": true }
+        ));
+        assert_eq!(validate(&flow), Ok(()), "{topic}");
+    }
+}
+
+#[test]
+fn mqtt_publish_refuses_wildcards() {
+    refused_topics(&["a/+/b", "a/#", "+", "#"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_sys_and_other_dollar_topics() {
+    refused_topics(&["$SYS/broker/log", "$share/g/a"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_empty_and_control_characters() {
+    refused_topics(&["", "  ", "a/\u{0}", "a/\nb"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_hub_reserved_trees() {
+    for d in ["nidoo", "homeassistant"] {
+        for tree in ["ui", "automation", "virtual", "push"] {
+            refused(serde_json::json!({ "topic": format!("{d}/{tree}/x") }));
+            refused(serde_json::json!({ "topic": format!("{d}/{tree}") }));
+        }
+    }
+    refused_topics(&["nidoo/flow_labels"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_alarm_topics() {
+    refused_topics(&[
+        "nidoo/alarm/panel/set",
+        "nidoo/alarm/settings",
+        "nidoo/alarm/state",
+    ]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_push_topics() {
+    refused_topics(&[
+        "nidoo/push/notification/x",
+        "nidoo/push/tokens/abc",
+        "nidoo/push/responses",
+    ]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_group_definitions() {
+    refused_topics(&[
+        "nidoo/group/living_lights/definition",
+        "nidoo/group/_migrated",
+        "homeassistant/group/living_lights/definition",
+    ]);
+    // The state topic of a group is its command topic too.
+    assert_eq!(
+        publish_topic_error("nidoo/group/living_lights", &ReservedTopics::default()),
+        None
+    );
+}
+
+#[test]
+fn mqtt_publish_refuses_the_network_weather_and_solar_topics() {
+    refused_topics(&[
+        "nidoo/network/nas/definition",
+        "nidoo/network/nas",
+        "nidoo/weather/temperature",
+        "nidoo/solar/cache",
+        "nidoo/solar/availability",
+    ]);
+}
+
+#[test]
+fn mqtt_publish_refuses_the_home_assistant_state_but_not_its_commands() {
+    // The hub mirrors Home Assistant entities there: a flow could mark the bridge offline.
+    refused_topics(&[
+        "nidoo/ha/bridge/availability",
+        "nidoo/ha/ha_light_kitchen/state",
+        "nidoo/ha/ha_light_kitchen/availability",
+        "homeassistant/ha/ha_cover_garage/position",
+    ]);
+    for topic in [
+        "nidoo/ha/ha_light_kitchen/set",
+        "nidoo/ha/ha_light_kitchen/brightness/set",
+    ] {
+        assert_eq!(
+            publish_topic_error(topic, &ReservedTopics::default()),
+            None,
+            "{topic}"
+        );
+    }
+}
+
+#[test]
+fn mqtt_publish_refuses_a_topic_longer_than_mqtt_allows() {
+    // MQTT writes a topic's length on two bytes.
+    let longest = "a".repeat(65_535);
+    assert_eq!(
+        publish_topic_error(&longest, &ReservedTopics::default()),
+        None
+    );
+    let reason = publish_topic_error(&format!("{longest}b"), &ReservedTopics::default());
+    assert!(reason.is_some_and(|r| r.contains("65535")));
+}
+
+#[test]
+fn mqtt_publish_refuses_discovery_configs() {
+    // A discovery config could name the alarm panel as a command topic.
+    refused_topics(&["nidoo/switch/x/config", "homeassistant/button/a/b/config"]);
+}
+
+#[test]
+fn mqtt_publish_refuses_qos_2_and_a_payload_that_does_not_parse() {
+    assert!(refused(serde_json::json!({ "topic": "a", "qos": 2 })).contains("qos"));
+    let reason = refused(serde_json::json!({ "topic": "a", "payload": "{\"v\":" }));
+    assert!(
+        reason.starts_with("payload:") && reason.contains("{{"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn mqtt_publish_checks_the_configured_prefixes() {
+    let reserved = ReservedTopics {
+        discovery: vec!["ha".into()],
+        trees: vec!["house/push".into()],
+        alarm: "house/alarm".into(),
+    };
+    for topic in [
+        "ha/ui/x",
+        "ha/group/x/definition",
+        "ha/network/x/definition",
+        "house/push/responses",
+        "house/alarm/panel/set",
+    ] {
+        assert!(publish_topic_error(topic, &reserved).is_some(), "{topic}");
+    }
+    assert_eq!(publish_topic_error("house/esp", &reserved), None);
 }
 
 #[test]

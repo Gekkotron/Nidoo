@@ -232,7 +232,7 @@ fn vacuum(config: &mut Map<String, Value>, topic: &str, members: &[EntityView]) 
 }
 
 /// The discovery config for group `id`; `members` are its present, matching entities.
-/// Colour temperature is not offered: the command set has no way to set it.
+/// Colour temperature is not offered yet: a group has no range of its own.
 pub fn build_config(prefix: &str, id: &str, spec: &GroupSpec, members: &[EntityView]) -> Value {
     let topic = state_topic(prefix, id);
     let mut config = Map::new();

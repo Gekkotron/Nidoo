@@ -116,6 +116,7 @@ fn ColourPanel(id: String, entity: Memo<Option<EntityView>>) -> impl IntoView {
                 brightness: None,
                 color: Some(hs),
                 effect: None,
+                color_temp: None,
             },
             guess,
         );

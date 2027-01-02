@@ -27,7 +27,8 @@ pub enum AlarmMode {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
-    /// `brightness` is 0..=255; `color` carries no brightness; `effect` is one of the light's effects.
+    /// `brightness` is 0..=255; `color` carries no brightness; `effect` is one of the light's
+    /// effects; `color_temp` is in mireds, within the light's range, and excludes `color`.
     TurnOn {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         brightness: Option<u8>,
@@ -35,6 +36,8 @@ pub enum Command {
         color: Option<Hs>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effect: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color_temp: Option<u16>,
     },
     TurnOff,
     Toggle,
@@ -45,6 +48,14 @@ pub enum Command {
     Open,
     Close,
     Stop,
+    /// Tilts a cover's slats; `percent` is 0 ..= 100 of the device's tilt range.
+    SetTilt {
+        percent: u8,
+    },
+    /// Sends the cover's `tilt_opened_value`.
+    OpenTilt,
+    /// Sends the cover's `tilt_closed_value`.
+    CloseTilt,
     SetTemperature {
         temperature: f64,
     },
@@ -53,6 +64,10 @@ pub enum Command {
     },
     SetFanMode {
         mode: String,
+    },
+    /// One of a climate's `preset_modes`.
+    SetPreset {
+        preset: String,
     },
     SetNumber {
         value: f64,
@@ -118,9 +133,13 @@ impl Command {
             | Self::SetPosition { .. }
             | Self::Open
             | Self::Close
+            | Self::SetTilt { .. }
+            | Self::OpenTilt
+            | Self::CloseTilt
             | Self::SetTemperature { .. }
             | Self::SetHvacMode { .. }
             | Self::SetFanMode { .. }
+            | Self::SetPreset { .. }
             | Self::SetNumber { .. }
             | Self::SelectOption { .. }
             | Self::SetFanSpeed { .. } => true,
@@ -153,6 +172,7 @@ mod tests {
                 brightness: Some(255),
                 color: None,
                 effect: None,
+                color_temp: None,
             },
             Command::TurnOff,
             Command::SetPosition { position: 40 },

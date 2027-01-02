@@ -20,9 +20,9 @@ stt = ["dep:sherpa-onnx"]
 
 [dependencies]
 ptts = { version = "=0.6.0", default-features = false, features = ["hf"], optional = true }
-xn = { version = "=0.2.13", optional = true }
+xn = { version = "=0.2.16", optional = true }
 # Speech input: Parakeet + Silero VAD (its build script downloads the prebuilt libraries).
-sherpa-onnx = { version = "=2.0.1", optional = true }
+sherpa-onnx = { version = "=2.0.4", optional = true }
 if-addrs = "0.13"
 anyhow.workspace = true
 axum.workspace = true
@@ -52,8 +52,8 @@ serde_json.workspace = true
 reqwest = { workspace = true, features = ["query"] }
 base64 = "0.22"
 getrandom = "0.2"
-pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-sha2 = "0.10"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+sha2 = "0.11"
 nidoo-voice = { path = "../nidoo-voice" }
 tar = "0.4"
 bytes = "1"

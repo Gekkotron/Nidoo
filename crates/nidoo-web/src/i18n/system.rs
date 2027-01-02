@@ -55,6 +55,7 @@ pub enum SystemText {
     SupervisorHint,
     Supervise,
     SupervisorRecovered,
+    WatchDiagnostic,
     Sensitivity,
     SensitivityLow,
     SensitivityNormal,
@@ -137,13 +138,17 @@ pub fn system_text(lang: Lang, k: SystemText) -> &'static str {
         UnitSecond => ("s", "s"),
         SupervisorTitle => ("Sensor supervisor", "Surveillance des capteurs"),
         SupervisorHint => (
-            "Flags numeric sensors that look stuck, stop reporting or read an impossible value. Each sensor learns its own normal from 14 days of history.",
-            "Repère les capteurs numériques qui semblent bloqués, ne donnent plus de nouvelles ou affichent une valeur impossible. Chaque capteur apprend son fonctionnement normal sur 14 jours d'historique.",
+            "Flags numeric sensors that look stuck, stop reporting or read an impossible value. Diagnostic sensors, such as a Zigbee link quality, are left out unless you watch them. Each sensor learns its own normal from 14 days of history.",
+            "Repère les capteurs numériques qui semblent bloqués, ne donnent plus de nouvelles ou affichent une valeur impossible. Les capteurs de diagnostic, comme la qualité de liaison Zigbee, sont exclus sauf si vous les surveillez. Chaque capteur apprend son fonctionnement normal sur 14 jours d'historique.",
         ),
         Supervise => ("Supervise sensors", "Surveiller les capteurs"),
         SupervisorRecovered => (
             "Tell me when it is back to normal",
             "M'avertir du retour à la normale",
+        ),
+        WatchDiagnostic => (
+            "Watch diagnostic sensors",
+            "Surveiller les capteurs de diagnostic",
         ),
         Sensitivity => ("Sensitivity", "Sensibilité"),
         SensitivityLow => ("Low", "Faible"),
@@ -231,11 +236,11 @@ mod tests {
             | UnitHour | UnitMinute | UnitGb | UnitMb | Back | Server | HubLine
             | RestartsHeading | NoRestarts | DownFor | StopClean | StopUnexpected
             | StopTaskFailed | TaskSeparator | StopFirst | UnitSecond | SupervisorTitle
-            | SupervisorHint | Supervise | SupervisorRecovered | Sensitivity | SensitivityLow
-            | SensitivityNormal | SensitivityHigh | IgnoredSensors | AddSensor | Unignore
-            | OpenProblems | NoProblems | Mute | NeedsDatabase | CheckStuck | CheckSilent
-            | CheckImpossible | For | LogsHeading | NoLogs | LevelError | LevelWarn | LevelInfo
-            | LevelDebug | Refresh => true,
+            | SupervisorHint | Supervise | SupervisorRecovered | WatchDiagnostic | Sensitivity
+            | SensitivityLow | SensitivityNormal | SensitivityHigh | IgnoredSensors | AddSensor
+            | Unignore | OpenProblems | NoProblems | Mute | NeedsDatabase | CheckStuck
+            | CheckSilent | CheckImpossible | For | LogsHeading | NoLogs | LevelError
+            | LevelWarn | LevelInfo | LevelDebug | Refresh => true,
         }
     }
 
@@ -292,6 +297,7 @@ mod tests {
             SupervisorHint,
             Supervise,
             SupervisorRecovered,
+            WatchDiagnostic,
             Sensitivity,
             SensitivityLow,
             SensitivityNormal,

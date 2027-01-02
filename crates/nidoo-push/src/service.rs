@@ -601,6 +601,7 @@ impl PushService {
                     topic: topic.clone(),
                     payload: String::new(),
                     retain: true,
+                    qos: 1,
                 });
                 st.tokens.remove(&topic);
                 tracing::warn!(%topic, "cleared invalid token");
@@ -613,6 +614,7 @@ impl PushService {
             topic: self.history_topic(),
             payload: st.history.to_json(),
             retain: true,
+            qos: 1,
         });
     }
 

@@ -971,6 +971,7 @@ mod tests {
                     brightness: None,
                     color: None,
                     effect: None,
+                    color_temp: None,
                 },
             }],
             done: nidoo_assist::Done::Mute {

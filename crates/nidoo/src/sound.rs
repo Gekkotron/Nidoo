@@ -221,6 +221,7 @@ impl Hub {
             topic: remove_topic(sid),
             payload: "PRESS".to_owned(),
             retain: false,
+            qos: 1,
         })
         .map_err(RemoveError::Publish)?;
         for (id, _) in entities.iter().filter(|(_, has)| *has) {
@@ -271,6 +272,7 @@ impl Hub {
             topic: SPEAK_TOPIC.to_owned(),
             payload: payload.to_string(),
             retain: false,
+            qos: 1,
         })
         .map_err(SpeakError::Publish)?;
         Ok((ticket.id, players))

@@ -160,6 +160,7 @@ pub(super) fn mute(req: &Request, on: bool, room: &[String], house: &House) -> P
             brightness: None,
             color: None,
             effect: None,
+            color_temp: None,
         }
     } else {
         Command::TurnOff

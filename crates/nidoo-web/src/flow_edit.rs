@@ -412,6 +412,7 @@ pub fn next_node_id(flow: &Flow, kind: &NodeKind) -> String {
         NodeKind::TriggerWakeUp(_) => "wake_up",
         NodeKind::ClimateHold(_) => "climate_hold",
         NodeKind::ClimateEco(_) => "climate_eco",
+        NodeKind::MqttPublish(_) => "mqtt",
         NodeKind::Notify(_) => "notify",
         NodeKind::Speak(_) => "speak",
         NodeKind::Ask(_) => "ask",

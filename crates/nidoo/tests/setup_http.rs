@@ -2085,8 +2085,8 @@ async fn ha_test_counts_the_entities_or_reports_a_bad_token() {
         .await;
     assert_eq!(code, StatusCode::OK, "{body}");
     assert_eq!(body["ok"], true, "{body}");
-    // The light and the sensor; HA's MQTT switch and the vacuum stay out.
-    assert_eq!(body["detail"]["entities"], 2);
+    // The light, the sensor and the vacuum; HA's MQTT switch and the water heater stay out.
+    assert_eq!(body["detail"]["entities"], 3);
     assert_eq!(body["detail"]["version"], "2026.11.1");
     let (_, body) = s
         .post(

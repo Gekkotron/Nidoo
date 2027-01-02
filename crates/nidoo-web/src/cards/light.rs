@@ -1,4 +1,5 @@
-//! The light card: a power toggle, a brightness slider and a colour entry.
+//! The light card: a power toggle, a brightness slider, a colour entry and, for a tunable
+//! white light, a warm-to-cool slider.
 
 use leptos::prelude::*;
 use nidoo_api::EntityView;
@@ -46,6 +47,16 @@ pub fn has_colour(color_modes: &std::collections::BTreeSet<String>) -> bool {
         .any(|mode| color_modes.contains(*mode))
 }
 
+/// A colour temperature in mireds as Kelvin, rounded to the ten people read.
+pub(crate) fn kelvin_of(mireds: u16) -> u32 {
+    (100_000.0 / f64::from(mireds.max(1))).round() as u32 * 10
+}
+
+/// Kelvin as mireds, the unit the command carries.
+pub(crate) fn mireds_of(kelvin: u32) -> u16 {
+    (1_000_000.0 / f64::from(kelvin)).round() as u16
+}
+
 /// The turn-on or turn-off command for a toggle to `on`.
 pub(crate) fn power_command(on: bool) -> Command {
     if on {
@@ -53,6 +64,7 @@ pub(crate) fn power_command(on: bool) -> Command {
             brightness: None,
             color: None,
             effect: None,
+            color_temp: None,
         }
     } else {
         Command::TurnOff
@@ -106,6 +118,7 @@ pub fn LightCard(entity: EntityView) -> impl IntoView {
                     brightness: Some(value),
                     color: None,
                     effect: None,
+                    color_temp: None,
                 },
                 guess,
             );
@@ -128,6 +141,66 @@ pub fn LightCard(entity: EntityView) -> impl IntoView {
                 step="1"
                 aria-label=move || t(Key::Brightness)
                 prop:value=level.to_string()
+                on:change=on_change
+            />
+        }
+    });
+
+    let range = entity
+        .capabilities
+        .min_mireds
+        .zip(entity.capabilities.max_mireds);
+    let temperature = range.map(|(min, max)| {
+        let id = entity.id.clone();
+        let state = entity.state.clone();
+        // The mired range as Kelvin, warm (most mireds) first.
+        let (warm, cool) = (kelvin_of(max), kelvin_of(min));
+        let current = light
+            .as_ref()
+            .and_then(|l| l.color_temp)
+            .map(|m| kelvin_of(u16::try_from(m).unwrap_or(u16::MAX)).clamp(warm, cool));
+        let shown = current.map_or_else(|| "—".to_owned(), |k| format!("{k}\u{a0}K"));
+        let on_change = move |ev: leptos::ev::Event| {
+            let Ok(kelvin) = event_target_value(&ev).parse::<u32>() else {
+                return;
+            };
+            let mireds = mireds_of(kelvin).clamp(min, max);
+            let guess = match &state.value {
+                StateValue::Light(l) => Some(EntityState {
+                    value: StateValue::Light(nidoo_core::model::LightState {
+                        on: true,
+                        hs: None,
+                        color_temp: Some(u32::from(mireds)),
+                        ..l.clone()
+                    }),
+                    ..state.clone()
+                }),
+                _ => None,
+            };
+            sender.send(
+                &id,
+                Command::TurnOn {
+                    brightness: None,
+                    color: None,
+                    effect: None,
+                    color_temp: Some(mireds),
+                },
+                guess,
+            );
+        };
+        view! {
+            <div class="level">
+                <span class="level__label">{move || td(DeviceText::ColourTemperature)}</span>
+                <span class="level__value">{shown}</span>
+            </div>
+            <input
+                class="slider slider--temperature"
+                type="range"
+                min=warm.to_string()
+                max=cool.to_string()
+                step="10"
+                aria-label=move || td(DeviceText::ColourTemperature)
+                prop:value=current.unwrap_or(warm.midpoint(cool)).to_string()
                 on:change=on_change
             />
         }
@@ -167,7 +240,7 @@ pub fn LightCard(entity: EntityView) -> impl IntoView {
             trailing=trailing
             state_line=state_line
         >
-            <div class="light__level">{slider}{swatch}</div>
+            <div class="light__level">{slider}{swatch}{temperature}</div>
         </CardFrame>
     }
 }
@@ -177,6 +250,17 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::has_colour;
+
+    #[test]
+    fn kelvin_and_mireds_round_trip_on_whole_tens() {
+        assert_eq!(super::kelvin_of(370), 2700);
+        assert_eq!(super::kelvin_of(153), 6540);
+        assert_eq!(super::kelvin_of(500), 2000);
+        assert_eq!(super::mireds_of(2700), 370);
+        assert_eq!(super::mireds_of(6540), 153);
+        // A zero never divides.
+        assert_eq!(super::mireds_of(0), u16::MAX);
+    }
 
     fn modes(list: &[&str]) -> BTreeSet<String> {
         list.iter().map(|m| (*m).to_owned()).collect()

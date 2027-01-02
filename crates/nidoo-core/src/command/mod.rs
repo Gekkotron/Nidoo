@@ -24,6 +24,8 @@ pub struct Publish {
     pub topic: String,
     pub payload: String,
     pub retain: bool,
+    /// 0 (at most once) or 1 (at least once).
+    pub qos: u8,
 }
 
 /// Why a command could not be mapped; nothing was published.
@@ -81,9 +83,13 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::Open => "open",
         Command::Close => "close",
         Command::Stop => "stop",
+        Command::SetTilt { .. } => "set_tilt",
+        Command::OpenTilt => "open_tilt",
+        Command::CloseTilt => "close_tilt",
         Command::SetTemperature { .. } => "set_temperature",
         Command::SetHvacMode { .. } => "set_hvac_mode",
         Command::SetFanMode { .. } => "set_fan_mode",
+        Command::SetPreset { .. } => "set_preset",
         Command::SetNumber { .. } => "set_number",
         Command::SelectOption { .. } => "select_option",
         Command::Press => "press",
@@ -171,6 +177,7 @@ impl Mapper<'_> {
             topic,
             payload,
             retain,
+            qos: 1,
         })
     }
 }

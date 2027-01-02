@@ -27,7 +27,7 @@ const SUFFIXES: [&str; 9] = [
 /// (`hvac_action`, a media player's `supported_features`, nearly all of them while the entity
 /// is unavailable), so the mirror keeps the last value of each: a plain state change then
 /// never republishes the config, and controls do not appear and disappear. Features add up.
-const CAPABILITIES: [&str; 14] = [
+const CAPABILITIES: [&str; 15] = [
     "supported_features",
     "supported_color_modes",
     "min_color_temp_kelvin",
@@ -39,6 +39,7 @@ const CAPABILITIES: [&str; 14] = [
     "max_temp",
     "target_temp_step",
     "preset_modes",
+    "fan_speed_list",
     "device_class",
     "unit_of_measurement",
     "state_class",
@@ -76,6 +77,7 @@ fn retained(topic: String, payload: String) -> Publish {
         topic,
         payload,
         retain: true,
+        qos: 1,
     }
 }
 
@@ -175,13 +177,18 @@ impl Mirror {
         {
             return None;
         }
+        translate::discovery(&self.prefix, &self.shown(state), &self.registries)
+    }
+
+    /// `state` with the [`CAPABILITIES`] its entity has shown: what discovery is built from.
+    fn shown(&self, state: &HaState) -> HaState {
         let mut state = state.clone();
-        if let Some(capabilities) = self.capabilities.get(entity_id) {
+        if let Some(capabilities) = self.capabilities.get(&state.entity_id) {
             for (key, value) in capabilities {
                 state.attributes.insert(key.clone(), value.clone());
             }
         }
-        translate::discovery(&self.prefix, &state, &self.registries)
+        state
     }
 
     /// Stores `state`, and keeps the [`CAPABILITIES`] it shows.
@@ -253,7 +260,7 @@ impl Mirror {
         ) else {
             return;
         };
-        for (suffix, payload) in translate::states(state) {
+        for (suffix, payload) in translate::states_with(state, &self.shown(state)) {
             out.push(retained(
                 translate::state_topic(&self.prefix, &object_id, suffix),
                 payload,
@@ -374,7 +381,10 @@ mod tests {
         let mut m = mirror();
         let out = m.load(
             Registries::default(),
-            vec![state("switch.plug", "on"), state("vacuum.robot", "docked")],
+            vec![
+                state("switch.plug", "on"),
+                state("water_heater.tank", "eco"),
+            ],
             &[],
         );
         let t = topics(&out);
@@ -392,7 +402,37 @@ mod tests {
             m.entity_of("ha_switch_plug").as_deref(),
             Some("switch.plug")
         );
-        assert_eq!(m.entity_of("ha_vacuum_robot"), None);
+        assert_eq!(m.entity_of("ha_water_heater_tank"), None);
+    }
+
+    /// A climate that drops preset support while off: HA omits `preset_modes` and
+    /// `preset_mode`, the config keeps its preset topic, so the retained preset is cleared.
+    #[test]
+    fn a_climate_that_drops_preset_support_clears_its_preset() {
+        let mut m = mirror();
+        let climate = |word: &str, attributes: Value| {
+            HaState::from_value(&json!({"entity_id": "climate.living", "state": word,
+                                        "attributes": attributes}))
+            .unwrap()
+        };
+        let out = m.load(
+            Registries::default(),
+            vec![climate(
+                "heat",
+                json!({"supported_features": 17, "preset_modes": ["away", "eco"],
+                       "preset_mode": "eco"}),
+            )],
+            &[],
+        );
+        assert!(topics(&out).contains(&("nidoo/ha/ha_climate_living/preset", "eco")));
+        let out = m.on_state(&json!({
+            "entity_id": "climate.living",
+            "new_state": {"entity_id": "climate.living", "state": "off",
+                          "attributes": {"supported_features": 1}}
+        }));
+        let t = topics(&out);
+        assert!(t.contains(&("nidoo/ha/ha_climate_living/preset", "None")));
+        assert!(!t.iter().any(|(topic, _)| topic.ends_with("/config")));
     }
 
     #[test]
@@ -634,5 +674,21 @@ mod tests {
         m.on_state(&json!({"entity_id": "media_player.tv", "new_state": null}));
         let out = m.on_state(&player("playing", json!({"supported_features": 1})));
         assert!(configs(&out)[0].payload.contains(r#"["pause"]"#));
+    }
+
+    #[test]
+    fn a_vacuum_keeps_its_fan_speed_control_while_unavailable() {
+        let mut m = mirror();
+        let vacuum = |word: &str, attributes: Value| {
+            json!({"entity_id": "vacuum.robot",
+                   "new_state": {"entity_id": "vacuum.robot", "state": word,
+                                 "attributes": attributes}})
+        };
+        m.on_state(&vacuum(
+            "docked",
+            json!({"supported_features": 8192 | 32, "fan_speed_list": ["quiet"]}),
+        ));
+        let out = m.on_state(&vacuum("unavailable", json!({})));
+        assert!(configs(&out).is_empty(), "{:?}", topics(&out));
     }
 }

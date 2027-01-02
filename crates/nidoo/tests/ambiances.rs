@@ -338,6 +338,7 @@ fn turn_on() -> Command {
         brightness: None,
         color: None,
         effect: None,
+        color_temp: None,
     }
 }
 

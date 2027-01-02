@@ -64,6 +64,7 @@ impl Hub {
             topic: topic.clone(),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_alarm(&topic, payload.as_bytes(), true);
         let enabled = settings.enabled;
@@ -149,6 +150,7 @@ impl Hub {
                 topic: topic.clone(),
                 payload: config.clone(),
                 retain: true,
+                qos: 1,
             })?;
             self.ingest(&topic, config.as_bytes());
             let runtime = lock(&self.alarm.runtime).clone();
@@ -158,6 +160,7 @@ impl Hub {
                 topic: topic.clone(),
                 payload: String::new(),
                 retain: true,
+                qos: 1,
             })?;
             self.ingest(&topic, b"");
             for stale in [
@@ -168,6 +171,7 @@ impl Hub {
                     topic: stale,
                     payload: String::new(),
                     retain: true,
+                    qos: 1,
                 })?;
             }
             Ok(())
@@ -191,6 +195,7 @@ impl Hub {
                 topic: topic.clone(),
                 payload: payload.clone(),
                 retain: true,
+                qos: 1,
             })?;
             self.ingest(&topic, payload.as_bytes());
         }
@@ -205,6 +210,7 @@ impl Hub {
             topic: topics::runtime_topic(&self.alarm.prefix),
             payload,
             retain: true,
+            qos: 1,
         })?;
         *lock(&self.alarm.runtime) = rt.clone();
         self.alarm.runtime_loaded.store(true, Ordering::SeqCst);

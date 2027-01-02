@@ -29,12 +29,15 @@ pub struct LightState {
     pub effect: Option<String>,
 }
 
-/// A cover's state; `position` is normalised to 0 (closed) ..= 100 (open).
+/// A cover's state; `position` is normalised to 0 (closed) ..= 100 (open), `tilt` (the slats of
+/// a venetian blind) to 0 ..= 100 of the device's `tilt_min..=tilt_max`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct CoverState {
     pub state: Option<String>,
     pub position: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<u8>,
 }
 
 /// A climate's state.
@@ -45,6 +48,7 @@ pub struct ClimateState {
     pub target: Option<f64>,
     pub mode: Option<String>,
     pub fan_mode: Option<String>,
+    pub preset: Option<String>,
     pub action: Option<String>,
 }
 

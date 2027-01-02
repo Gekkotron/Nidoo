@@ -69,16 +69,19 @@ impl Hub {
             topic: config_topic.clone(),
             payload: config.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.publish(Publish {
             topic: availability_topic(prefix, id),
             payload: if spec.enabled { "online" } else { "offline" }.to_owned(),
             retain: true,
+            qos: 1,
         })?;
         self.publish(Publish {
             topic: definition_topic.clone(),
             payload: definition.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest(&definition_topic, definition.as_bytes());
         self.ingest(&config_topic, config.as_bytes());
@@ -125,6 +128,7 @@ impl Hub {
                 topic,
                 payload: String::new(),
                 retain: true,
+                qos: 1,
             })?;
         }
         self.ingest(&definition_topic, b"");

@@ -72,6 +72,7 @@ impl Hub {
             topic: self.dashboard_topic(id),
             payload: String::new(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_dashboard(id, b"");
         Ok(())
@@ -131,6 +132,7 @@ impl Hub {
             topic: self.dashboard_topic(&dashboard.id),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_dashboard(&dashboard.id, payload.as_bytes());
         Ok(())

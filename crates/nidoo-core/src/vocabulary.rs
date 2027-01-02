@@ -40,6 +40,12 @@ pub enum Param {
     Colour {
         key: String,
     },
+    /// A white temperature: the command carries mireds, people read Kelvin.
+    Kelvin {
+        key: String,
+        min_mireds: u16,
+        max_mireds: u16,
+    },
     Text {
         key: String,
         secret: bool,
@@ -54,6 +60,7 @@ impl Param {
             Param::Number { key, .. }
             | Param::Choice { key, .. }
             | Param::Colour { key }
+            | Param::Kelvin { key, .. }
             | Param::Text { key, .. } => key,
         }
     }
@@ -213,6 +220,7 @@ pub fn actions(kind: Kind, component: &str, caps: &Capabilities) -> Vec<Action> 
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             });
             if caps.brightness {
                 on.params.push(Param::Number {
@@ -223,6 +231,13 @@ pub fn actions(kind: Kind, component: &str, caps: &Capabilities) -> Vec<Action> 
                     unit: Some("%".to_owned()),
                     factor: 2.55,
                     optional: true,
+                });
+            }
+            if let (Some(min_mireds), Some(max_mireds)) = (caps.min_mireds, caps.max_mireds) {
+                on.params.push(Param::Kelvin {
+                    key: "color_temp".to_owned(),
+                    min_mireds,
+                    max_mireds,
                 });
             }
             if caps
@@ -248,6 +263,7 @@ pub fn actions(kind: Kind, component: &str, caps: &Capabilities) -> Vec<Action> 
                 brightness: None,
                 color: None,
                 effect: None,
+                color_temp: None,
             }),
             bare(Command::TurnOff),
             bare(Command::Toggle),
@@ -287,6 +303,11 @@ pub fn actions(kind: Kind, component: &str, caps: &Capabilities) -> Vec<Action> 
                     .iter()
                     .map(|mode| bare(Command::SetFanMode { mode: mode.clone() })),
             );
+            list.extend(caps.preset_modes.iter().map(|preset| {
+                bare(Command::SetPreset {
+                    preset: preset.clone(),
+                })
+            }));
             list
         }
         Kind::Number => {

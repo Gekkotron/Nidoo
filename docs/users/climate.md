@@ -108,6 +108,8 @@ Per-device overrides (hand changes) sit on top of the rules and hold their devic
 
 A temperature set by hand on a device holds until the zone's next scheduled change, at most `manual_hold_max_min` minutes (240 by default). Only an active zone watches for hand changes: what is set by hand while a zone is off is not held when it is switched back on, and the schedule applies.
 
+**Presets.** A thermostat or valve that lists `preset_modes` (eco, comfort, away, boost…) shows them as chips on its sheet. The engine never sets a preset. A preset change counts as a hand change exactly when it moves the device's target or mode, under the rule above, and the target it set is held; a preset that moves neither creates no hold, and the engine sends nothing until what it wants differs from the device. A target the engine writes later may make the device leave its preset.
+
 **Who heats** depends on the source. The room's on/off heaters (see [Heaters](#heaters)) take part only in heat, and only in an active or pending zone:
 
 - **Schedule block**: the block's **Heated by**, or the **Default heater** when the block has none.

@@ -31,7 +31,8 @@ fn duration(lang: Lang, secs: u64) -> String {
     }
 }
 
-/// One open problem: "Tank temperature — stuck for 14 h". The time counts from when the
+/// One open problem: "Tank temperature · Kitchen — stuck for 14 h", the room left out when the
+/// sensor has none or its name already says it. The time counts from when the
 /// condition started, not from when the supervisor noticed it.
 pub fn problem_line(lang: Lang, p: &ProblemView, now: u64) -> String {
     let t = |k| system_text(lang, k);
@@ -46,9 +47,14 @@ pub fn problem_line(lang: Lang, p: &ProblemView, now: u64) -> String {
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(0);
     let lasted = before + now.saturating_sub(p.opened_at);
+    let name = match &p.room {
+        Some(room) if !p.name.to_lowercase().contains(&room.to_lowercase()) => {
+            format!("{} · {room}", p.name)
+        }
+        _ => p.name.clone(),
+    };
     format!(
-        "{} — {what} {} {}",
-        p.name,
+        "{name} — {what} {} {}",
         t(SystemText::For),
         duration(lang, lasted)
     )
@@ -177,6 +183,12 @@ pub fn SupervisorCard() -> impl IntoView {
                 label=Signal::derive(move || t(SystemText::SupervisorRecovered).to_owned())
                 on=Signal::derive(move || settings().notify_recovered)
                 on_toggle=switch(|s| s.notify_recovered, |s, on| s.notify_recovered = on)
+                busy=saving
+            />
+            <SwitchRow
+                label=Signal::derive(move || t(SystemText::WatchDiagnostic).to_owned())
+                on=Signal::derive(move || settings().watch_diagnostic)
+                on_toggle=switch(|s| s.watch_diagnostic, |s, on| s.watch_diagnostic = on)
                 busy=saving
             />
             <p class="system__label">{move || t(SystemText::Sensitivity)}</p>
@@ -308,6 +320,7 @@ mod tests {
         ProblemView {
             entity_id: "sensor.x".into(),
             name: name.into(),
+            room: None,
             check: check.into(),
             opened_at,
             evidence: json!({"value": 15.0, "unit": "°C", "for_secs": for_secs, "usual_secs": 10800}),
@@ -339,6 +352,22 @@ mod tests {
         assert_eq!(
             problem_line(Lang::Fr, &p, NOW),
             "Garage — muette depuis 10 min"
+        );
+    }
+
+    #[test]
+    fn problem_lines_say_the_room_once() {
+        const NOW: u64 = 1_800_000_000;
+        let mut p = problem("stuck", "Fumée", 8 * 3600, NOW);
+        p.room = Some("Cuisine".into());
+        assert_eq!(
+            problem_line(Lang::Fr, &p, NOW),
+            "Fumée · Cuisine — bloquée depuis 8 h"
+        );
+        p.name = "Fumée CUISINE".into();
+        assert_eq!(
+            problem_line(Lang::Fr, &p, NOW),
+            "Fumée CUISINE — bloquée depuis 8 h"
         );
     }
 

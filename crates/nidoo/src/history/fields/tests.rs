@@ -55,6 +55,7 @@ fn a_field_the_main_chart_draws_gets_no_track() {
         StateValue::Cover(nidoo_core::model::CoverState {
             state: Some("open".into()),
             position: Some(position),
+            tilt: None,
         })
     };
     let tracks = build_tracks(&TrackInput {

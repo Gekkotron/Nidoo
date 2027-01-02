@@ -638,7 +638,7 @@ fn entity(id: &str, kind: Kind, value: StateValue) -> EntityView {
     e
 }
 
-/// A dashboard `d_cards` with one widget of `kind` on `entity_id`, mounted over `entity`.
+/// A dashboard `id` with one widget of `kind` and `span` on `entity`, mounted with `entity` in the house.
 fn mount_card(
     id: &str,
     kind: WidgetKind,

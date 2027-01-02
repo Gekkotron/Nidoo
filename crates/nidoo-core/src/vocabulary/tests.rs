@@ -276,3 +276,23 @@ fn media_player_play_playlist_action_has_defaults_and_no_params() {
     );
     assert!(list[1].params.is_empty());
 }
+
+#[test]
+fn tunable_white_turn_on_has_a_colour_temperature_within_its_range() {
+    let caps = Capabilities {
+        brightness: true,
+        color_modes: ["color_temp".to_owned()].into(),
+        min_mireds: Some(153),
+        max_mireds: Some(454),
+        ..Default::default()
+    };
+    let list = actions(Kind::Light, "light", &caps);
+    assert_eq!(
+        list[0].params.last(),
+        Some(&Param::Kelvin {
+            key: "color_temp".to_owned(),
+            min_mireds: 153,
+            max_mireds: 454,
+        })
+    );
+}

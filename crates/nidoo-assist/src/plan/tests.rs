@@ -15,6 +15,7 @@ fn on() -> Command {
         brightness: None,
         color: None,
         effect: None,
+        color_temp: None,
     }
 }
 
@@ -387,6 +388,7 @@ fn colour_goes_to_the_lights_that_take_one() {
         brightness: None,
         color: Some(nidoo_core::model::Hs { h: 0.0, s: 100.0 }),
         effect: None,
+        color_temp: None,
     };
     let plan = p("allume le salon en rouge");
     assert_eq!(
@@ -439,6 +441,7 @@ fn dimmed(brightness: u8, colour: Option<nidoo_core::model::Hs>) -> Command {
         brightness: Some(brightness),
         color: colour,
         effect: None,
+        color_temp: None,
     }
 }
 

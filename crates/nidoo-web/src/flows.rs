@@ -90,6 +90,7 @@ fn summary_label(lang: Lang, node: &Node) -> String {
         NodeKind::TriggerWakeUp(_) => flow_text(lang, FlowText::NodeWakeUp).into(),
         NodeKind::ClimateHold(_) => flow_text(lang, FlowText::NodeClimateHold).into(),
         NodeKind::ClimateEco(_) => flow_text(lang, FlowText::NodeClimateEco).into(),
+        NodeKind::MqttPublish(_) => flow_text(lang, FlowText::NodeMqtt).into(),
         NodeKind::Notify(_) => flow_text(lang, FlowText::Notify).into(),
         NodeKind::Speak(_) => flow_text(lang, FlowText::Speak).into(),
         NodeKind::Ask(_) => flow_text(lang, FlowText::Ask).into(),

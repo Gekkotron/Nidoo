@@ -19,7 +19,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::Value as Json;
 use sqlx::{
-    PgPool, Row,
+    AssertSqlSafe, PgPool, Row,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 
@@ -356,7 +356,8 @@ impl Db {
 
     /// The newest row of `select` (a `SELECT … WHERE entity_id = $1 AND time < $2 …` over a
     /// table with `time` and `seq`) before `at`: read within [`CARRY_LOOKBACK`] first, then
-    /// without a lower bound when nothing is that recent.
+    /// without a lower bound when nothing is that recent. `select` goes into the SQL as it is:
+    /// never build it from a value, bind those.
     pub(super) async fn last_row_before(
         &self,
         select: &str,
@@ -365,7 +366,7 @@ impl Db {
     ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
         const NEWEST: &str = "ORDER BY time DESC, seq DESC LIMIT 1";
         let recent = format!("{select} AND time >= $2 - {CARRY_LOOKBACK} {NEWEST}");
-        let row = sqlx::query(&recent)
+        let row = sqlx::query(AssertSqlSafe(recent))
             .bind(entity)
             .bind(micros_to_dt(at))
             .fetch_optional(&self.pool)
@@ -373,7 +374,7 @@ impl Db {
         if row.is_some() {
             return Ok(row);
         }
-        sqlx::query(&format!("{select} {NEWEST}"))
+        sqlx::query(AssertSqlSafe(format!("{select} {NEWEST}")))
             .bind(entity)
             .bind(micros_to_dt(at))
             .fetch_optional(&self.pool)

@@ -20,8 +20,8 @@ fn glob_matches_star_and_question_mark() {
 }
 
 #[test]
-fn the_twelve_domains() {
-    assert_eq!(DOMAINS.len(), 12);
+fn the_bridged_domains() {
+    assert_eq!(DOMAINS.len(), 13);
     for d in [
         "light",
         "switch",
@@ -35,6 +35,7 @@ fn the_twelve_domains() {
         "media_player",
         "scene",
         "button",
+        "vacuum",
     ] {
         assert!(DOMAINS.contains(&d), "{d}");
     }
@@ -54,7 +55,8 @@ fn filter_skips_disabled_hidden_mqtt_and_other_domains() {
     assert!(!f.bridged("light.k", Some(&hidden)));
     let mqtt = row(json!({"entity_id": "light.k", "platform": "mqtt"}));
     assert!(!f.bridged("light.k", Some(&mqtt)));
-    assert!(!f.bridged("vacuum.robot", None));
+    assert!(f.bridged("vacuum.robot", None));
+    assert!(!f.bridged("water_heater.tank", None));
     assert!(!f.bridged("automation.morning", None));
 }
 

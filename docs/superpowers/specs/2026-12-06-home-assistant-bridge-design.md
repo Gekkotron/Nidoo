@@ -13,16 +13,17 @@ history, the assistant, MCP and the apps then work with them like any other devi
 
 - Turn it on from Settings with HA's address and a long-lived access token. It is off by default and
   nothing leaves the LAN while it is off.
-- Every HA entity in the twelve v1 domains appears in Nidoo with its HA name and room. Its state follows
+- Every HA entity in the thirteen bridged domains (`vacuum` was added after v1) appears in Nidoo with its HA name and room. Its state follows
   HA live, and Nidoo's commands reach the device through HA.
 - When HA or the link goes away, its entities show offline, never stale. The link comes back on its own.
 - Turning the bridge off, or removing an entity in HA, removes the entity from Nidoo.
 
 ## Non-goals
 
-- Domains outside the twelve below (`alarm_control_panel`, `vacuum`, `water_heater`, `number`, `select`,
+- Domains outside the thirteen below (`alarm_control_panel`, `water_heater`, `number`, `select`,
   `input_number`, `input_select`, `humidifier`, `valve`, `siren`, `event`, `update`, and so on). They are
   follow-ups, one domain at a time.
+- Vacuum room or segment cleaning: the services are vendor specific.
 - HA automations, scripts, history, energy dashboards or users.
 - Writing to HA's registries (renaming, moving rooms). A Nidoo override renames or moves the entity on
   the Nidoo side only.
@@ -92,7 +93,7 @@ entity has no device block.
 
 An entity is bridged when all of these hold:
 
-1. Its domain is one of the twelve below.
+1. Its domain is one of the thirteen below.
 2. Its registry row is neither disabled (`disabled_by`) nor hidden (`hidden_by`). An entity with no
    registry row (a YAML-only entity) counts as neither.
 3. Its registry `platform` is not `mqtt`. HA reads those from a broker, most likely this one, so they
@@ -109,7 +110,7 @@ An entity is bridged when all of these hold:
   `null`, so the entity is the device itself. A label that starts with the device name loses that
   prefix, because the hub displays `<device> <label>`.
 
-### Domain mapping (v1)
+### Domain mapping
 
 | HA domain | Nidoo component | State publishes | Commands → HA service |
 |---|---|---|---|
@@ -124,6 +125,7 @@ An entity is bridged when all of these hold:
 | `media_player` | `media_player` | `state`: Nidoo's media-player JSON (`state`, `title`, `artist`, `album`, `duration_s`, `position_s`, `position_at`, `source`, `source_list`) | `{"command":"play"/"pause"/"next"/"previous"}` → `media_play`/`media_pause`/`media_next_track`/`media_previous_track` |
 | `scene` | `scene` (type table) | none | `ON` → `scene.turn_on` |
 | `button` | `button` | none | `PRESS` → `button.press` |
+| `vacuum` | `vacuum` | `state`: JSON `{"state","battery_level","fan_speed"}`; `state` is `cleaning`/`docked`/`paused`/`idle`/`returning`/`error`, else `null` | `start`/`pause`/`stop`/`return_to_base`/`locate` → the `vacuum` service of that name; `fan_speed/set` → `set_fan_speed` |
 
 Details the builder must keep:
 
@@ -139,6 +141,10 @@ Details the builder must keep:
   `NEXT_TRACK` 32, `PLAY` 16384. HA states map as `playing`/`buffering` → `playing`, `paused` →
   `paused`, everything else → `idle`. `entity_picture` is only passed as `image_url` when it is an
   absolute `http(s)` URL. HA's relative proxy URLs carry an access token and stay out.
+- Vacuum controls come from HA's `supported_features` bitmask: `PAUSE` 4, `STOP` 8, `RETURN_HOME` 16,
+  `FAN_SPEED` 32 (with a non-empty `fan_speed_list`), `LOCATE` 512, `START` 8192. The config always
+  lists `supported_features`, even empty, so the hub does not assume HA's MQTT defaults.
+  `battery_level` is passed when the entity has it (newer HA versions use a separate sensor).
 - A light's brightness is HA's 0–255 as is (`brightness_scale: 255`). HS colour is sent as HA's
   `hs_color`.
 
@@ -200,7 +206,7 @@ does. Turning it off in Settings therefore removes every HA entity after the res
 
 1. With the section off, the hub never opens a connection to HA, and a replayed retained HA config is
    cleared.
-2. With it on and a valid token, every entity of the twelve domains (not disabled, not hidden, not
+2. With it on and a valid token, every entity of the thirteen domains (not disabled, not hidden, not
    `mqtt`, matching the patterns) appears with its HA name and room. Its state follows HA within one
    event.
 3. A Nidoo command on such an entity (light on with brightness, switch off, cover position, climate

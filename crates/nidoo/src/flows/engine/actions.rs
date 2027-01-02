@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use nidoo_api::{StepOutcome, TriggerInfo};
+use nidoo_core::command::Publish;
 use nidoo_core::flow::answer::{first_number, match_answer, not_understood};
 use nidoo_core::flow::math::fit_to_entity;
-use nidoo_core::flow::template::{Lang, TRIGGER_FIELDS, render};
+use nidoo_core::flow::template::{Lang, TRIGGER_FIELDS, parse, render};
 use nidoo_core::flow::{
     ASK_NONE_PORT, AskParams, BACKUP_FAILED_PORT, BACKUP_OK_PORT, BACKUP_PARTIAL_PORT,
-    BackupRunParams, CommandParams, FlowEnableParams, FlowLabelParams, NotifyParams, Reading,
-    Scalar, SpeakParams, command_with_number,
+    BackupRunParams, CommandParams, FlowEnableParams, FlowLabelParams, MqttPublishParams,
+    NotifyParams, Reading, Scalar, SpeakParams, command_with_number, publish_topic_error,
 };
 use nidoo_core::model::Command;
 use serde_json::Value;
@@ -170,6 +171,36 @@ pub(super) async fn run_speak(
     }
 }
 
+/// `action.mqtt_publish`: publishes the payload on the node's topic with the hub's login.
+pub(super) fn run_mqtt_publish(
+    params: &MqttPublishParams,
+    hub: &Arc<Hub>,
+    trigger: Option<&TriggerInfo>,
+    results: &BTreeMap<String, f64>,
+) -> (StepOutcome, String, Vec<String>) {
+    // Checked here too: a flow published straight to the broker never met `set_flow`.
+    if let Some(reason) = publish_topic_error(&params.topic, &hub.reserved_topics) {
+        return failed(reason);
+    }
+    let payload = match parse(&params.payload).and_then(|template| {
+        let lookup = |id: &str| reading_in_run(hub, results, trigger, id);
+        template.render_raw(&lookup, trigger_reading(hub, trigger).as_ref())
+    }) {
+        Ok(payload) => payload,
+        Err(err) => return failed(err.reason),
+    };
+    let detail = format!("published to {}: {payload}", params.topic);
+    match hub.publish(Publish {
+        topic: params.topic.clone(),
+        payload,
+        retain: params.retain,
+        qos: params.qos,
+    }) {
+        Ok(()) => (StepOutcome::Ok, detail, Vec::new()),
+        Err(err) => failed(err.to_string()),
+    }
+}
+
 /// How many times a `command` node sends a command that is safe to resend when no echo comes
 /// back. A run nobody watches, such as the 01:00 lights-off, has no one to press again.
 const COMMAND_TRIES: u32 = 3;
@@ -250,40 +281,52 @@ fn fill_text(
     lang: Lang,
     text: &str,
 ) -> String {
-    let lookup = |id: &str| {
-        if TRIGGER_FIELDS.contains(&id) {
-            let key = id.strip_prefix("trigger.")?;
-            return trigger?.data.get(key).map(|text| Reading {
-                value: Scalar::Text(text.clone()),
-                unit: None,
-                device_class: None,
-            });
-        }
-        results
-            .get(id)
-            .map(|value| Reading {
-                value: Scalar::Number(*value),
-                unit: None,
-                device_class: None,
-            })
-            .or_else(|| hub.reading(id))
-    };
-    // The value the trigger carried, with the unit and words of its entity.
-    let trigger = trigger.and_then(|t| {
-        let value = Scalar::from_json(&t.value)?;
-        let mut reading = t
-            .entity
-            .as_deref()
-            .and_then(|id| hub.reading(id))
-            .unwrap_or(Reading {
-                value: value.clone(),
-                unit: None,
-                device_class: None,
-            });
-        reading.value = value;
-        Some(reading)
-    });
+    let lookup = |id: &str| reading_in_run(hub, results, trigger, id);
+    let trigger = trigger_reading(hub, trigger);
     render(text, lang, &lookup, trigger.as_ref()).unwrap_or_else(|_| text.to_owned())
+}
+
+/// What `{id}` reads in this run: a `{trigger.…}` field of the trigger, else a math result,
+/// which wins over an entity of the same name.
+fn reading_in_run(
+    hub: &Hub,
+    results: &BTreeMap<String, f64>,
+    trigger: Option<&TriggerInfo>,
+    id: &str,
+) -> Option<Reading> {
+    if TRIGGER_FIELDS.contains(&id) {
+        let key = id.strip_prefix("trigger.")?;
+        return trigger?.data.get(key).map(|text| Reading {
+            value: Scalar::Text(text.clone()),
+            unit: None,
+            device_class: None,
+        });
+    }
+    results
+        .get(id)
+        .map(|value| Reading {
+            value: Scalar::Number(*value),
+            unit: None,
+            device_class: None,
+        })
+        .or_else(|| hub.reading(id))
+}
+
+/// The value the trigger carried, with the unit and words of its entity.
+fn trigger_reading(hub: &Hub, trigger: Option<&TriggerInfo>) -> Option<Reading> {
+    let trigger = trigger?;
+    let value = Scalar::from_json(&trigger.value)?;
+    let mut reading = trigger
+        .entity
+        .as_deref()
+        .and_then(|id| hub.reading(id))
+        .unwrap_or(Reading {
+            value: value.clone(),
+            unit: None,
+            device_class: None,
+        });
+    reading.value = value;
+    Some(reading)
 }
 
 /// The language a spoken sentence's values are written in: French when the house speaks French,

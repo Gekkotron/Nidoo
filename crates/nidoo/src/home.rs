@@ -255,6 +255,7 @@ impl Hub {
             topic: topic(&self.ui_prefix),
             payload: payload.clone(),
             retain: true,
+            qos: 1,
         })?;
         self.ingest_home(payload.as_bytes());
         Ok(self.home_settings())

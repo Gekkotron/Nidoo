@@ -13,7 +13,7 @@ use futures_util::stream::{self, BoxStream};
 use futures_util::{StreamExt, TryStreamExt};
 use serde_json::Value;
 use sqlx::pool::PoolConnection;
-use sqlx::{Executor, PgPool, Postgres, Row};
+use sqlx::{AssertSqlSafe, Executor, PgPool, Postgres, Row};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -69,8 +69,11 @@ impl Snapshot {
         // end before it truncates. LOCK itself takes no snapshot.
         if !names.is_empty() {
             let list = ident_list(&names);
-            tx.execute(format!("LOCK TABLE {list} IN ACCESS SHARE MODE").as_str())
-                .await?;
+            // Table names come from the catalog, quoted by `ident_list`.
+            tx.execute(AssertSqlSafe(format!(
+                "LOCK TABLE {list} IN ACCESS SHARE MODE"
+            )))
+            .await?;
         }
         // A REPEATABLE READ snapshot is taken by the first statement that needs one, not by BEGIN
         // or LOCK: take it now so writes made after `begin` returns are not seen.
@@ -83,9 +86,12 @@ impl Snapshot {
         let listed = exported_tables(&mut *self.tx).await?;
         let mut out = Vec::with_capacity(listed.len());
         for (name, columns) in listed {
-            let rows: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {}", ident(&name)))
-                .fetch_one(&mut *self.tx)
-                .await?;
+            let rows: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT count(*) FROM {}",
+                ident(&name)
+            )))
+            .fetch_one(&mut *self.tx)
+            .await?;
             out.push(TableInfo {
                 name,
                 columns,
@@ -316,12 +322,12 @@ pub async fn fix_sequences(pool: &PgPool) -> Result<(), sqlx::Error> {
             continue;
         };
         // HAVING keeps setval from running at all on an empty table.
-        sqlx::query(&format!(
+        sqlx::query(AssertSqlSafe(format!(
             "SELECT setval($1::text::regclass, max({col}), true) FROM {table} \
              HAVING max({col}) IS NOT NULL",
             col = ident(&column),
             table = ident(&table),
-        ))
+        )))
         .bind(&sequence)
         .execute(pool)
         .await?;
@@ -360,10 +366,12 @@ pub async fn exported_table_names(pool: &PgPool) -> Result<Vec<String>, sqlx::Er
 /// The first exported table that holds a row, if any.
 pub async fn holds_history(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
     for (name, _) in exported_tables(pool).await? {
-        let any: bool =
-            sqlx::query_scalar(&format!("SELECT EXISTS (SELECT 1 FROM {})", ident(&name)))
-                .fetch_one(pool)
-                .await?;
+        let any: bool = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT EXISTS (SELECT 1 FROM {})",
+            ident(&name)
+        )))
+        .fetch_one(pool)
+        .await?;
         if any {
             return Ok(Some(name));
         }
@@ -376,7 +384,7 @@ pub async fn wipe(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     for (name, _) in exported_tables(&mut *tx).await? {
         // One table per statement: TimescaleDB handles TRUNCATE of each hypertable on its own.
-        sqlx::query(&format!("TRUNCATE {}", ident(&name)))
+        sqlx::query(AssertSqlSafe(format!("TRUNCATE {}", ident(&name))))
             .execute(&mut *tx)
             .await?;
     }

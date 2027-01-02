@@ -590,6 +590,7 @@ fn climate_row(id: &str, at: i64, target: Option<f64>, mode: &str) -> ValueRow {
             target,
             mode: Some(mode.into()),
             fan_mode: None,
+            preset: None,
             action: None,
         }),
         num: None,

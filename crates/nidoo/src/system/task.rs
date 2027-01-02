@@ -487,6 +487,7 @@ impl Hub {
                 topic,
                 payload,
                 retain: true,
+                qos: 1,
             })
             .is_ok()
         };

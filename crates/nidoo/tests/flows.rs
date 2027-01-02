@@ -3452,3 +3452,148 @@ async fn ask_gives_no_retry_when_under_five_seconds_remain() {
     assert_eq!(ask_ports(&run), ["none"], "{run:?}");
     assert_eq!(log.lock().expect("log").len(), 1, "no retry");
 }
+
+// ---- action.mqtt_publish ----
+
+/// A Manual card into an MQTT publish with `params`.
+fn mqtt_json(id: &str, params: serde_json::Value) -> String {
+    serde_json::json!({
+        "id": id, "name": id, "enabled": true, "mode": "single",
+        "nodes": [
+            { "id": "go", "type": "trigger.manual", "params": { "value": "hello" } },
+            { "id": "p", "type": "action.mqtt_publish", "params": params }
+        ],
+        "edges": [{ "from": "go", "to": "p" }]
+    })
+    .to_string()
+}
+
+/// Runs the flow `id` to its end; returns the run and everything it published.
+async fn run_to_end(
+    hub: &Arc<Hub>,
+    publisher: &mut mpsc::Receiver<Publish>,
+    id: &str,
+    status: RunStatus,
+) -> (RunView, Vec<Publish>) {
+    settle().await;
+    while publisher.try_recv().is_ok() {}
+    let mut events = hub.subscribe();
+    hub.run_flow(id).expect("run");
+    let run = next_run_event(&mut events, status).await;
+    settle().await;
+    let published = std::iter::from_fn(|| publisher.try_recv().ok()).collect();
+    (run, published)
+}
+
+#[tokio::test]
+async fn mqtt_publish_sends_the_exact_message() {
+    let (hub, mut publisher, _engine) = engine_hub();
+    motion(&hub, true);
+    let payload = format!("{{{{\"motion\":\"{{{MOTION_ID}}}\",\"say\":\"{{trigger}}\"}}}}");
+    hub.ingest(
+        "nidoo/automation/raw",
+        mqtt_json(
+            "raw",
+            serde_json::json!({
+                "topic": "cmnd/plug/POWER", "payload": payload, "qos": 1, "retain": true
+            }),
+        )
+        .as_bytes(),
+    );
+    let (run, published) = run_to_end(&hub, &mut publisher, "raw", RunStatus::Done).await;
+    assert_eq!(
+        published,
+        vec![Publish {
+            topic: "cmnd/plug/POWER".to_owned(),
+            payload: r#"{"motion":"ON","say":"hello"}"#.to_owned(),
+            retain: true,
+            qos: 1,
+        }]
+    );
+    assert_eq!(
+        run.steps.last().expect("step").detail,
+        r#"published to cmnd/plug/POWER: {"motion":"ON","say":"hello"}"#
+    );
+}
+
+#[tokio::test]
+async fn mqtt_publish_with_a_missing_value_publishes_nothing() {
+    let (hub, mut publisher, _engine) = engine_hub();
+    hub.ingest(
+        "nidoo/automation/raw",
+        mqtt_json(
+            "raw",
+            serde_json::json!({ "topic": "a/b", "payload": "{gone}" }),
+        )
+        .as_bytes(),
+    );
+    let (run, published) = run_to_end(&hub, &mut publisher, "raw", RunStatus::Failed).await;
+    assert_eq!(published, vec![]);
+    assert_eq!(
+        run.steps.last().expect("step").detail,
+        "no value for `gone`"
+    );
+}
+
+/// A hub whose alarm and push prefixes are not the defaults, so only the hub (not the pure
+/// validator) knows they are reserved.
+fn moved_hub() -> (Arc<Hub>, mpsc::Receiver<Publish>) {
+    let mut cfg = Config::default();
+    cfg.alarm.prefix = "house/alarm".to_owned();
+    cfg.push.prefix = "house/push".to_owned();
+    let (tx, rx) = mpsc::channel(64);
+    let hub = Hub::new(&cfg, tx);
+    hub.set_connection(ConnectionStatus::Online);
+    (hub, rx)
+}
+
+#[tokio::test]
+async fn set_flow_refuses_the_configured_alarm_and_push_topics() {
+    let (hub, mut publisher) = moved_hub();
+    for topic in ["house/alarm/panel/set", "house/push/notification/x"] {
+        let text = mqtt_json("raw", serde_json::json!({ "topic": topic }));
+        let flow = Flow::decode(text.as_bytes()).expect("flow");
+        match hub.set_flow(flow).await {
+            Err(HubError::InvalidFlow(reason)) => {
+                assert!(reason.contains("node `p`"), "{reason}");
+            }
+            other => panic!("{topic}: {other:?}"),
+        }
+    }
+    assert!(publisher.try_recv().is_err());
+}
+
+/// A flow published straight to the broker never went through `set_flow`.
+#[tokio::test]
+async fn a_retained_flow_cannot_publish_to_a_configured_reserved_topic() {
+    let (hub, mut publisher) = moved_hub();
+    let _engine = hub.start_engine();
+    hub.ingest(
+        "nidoo/automation/raw",
+        mqtt_json(
+            "raw",
+            serde_json::json!({ "topic": "house/alarm/panel/set", "payload": "DISARM" }),
+        )
+        .as_bytes(),
+    );
+    let (run, published) = run_to_end(&hub, &mut publisher, "raw", RunStatus::Failed).await;
+    assert_eq!(published, vec![]);
+    assert!(
+        run.steps.last().expect("step").detail.contains("alarm"),
+        "{run:?}"
+    );
+}
+
+#[tokio::test]
+async fn set_flow_refuses_an_unknown_entity_in_an_mqtt_payload() {
+    let (hub, _publisher) = hub_with_entities();
+    let text = mqtt_json(
+        "raw",
+        serde_json::json!({ "topic": "a/b", "payload": "{nope}" }),
+    );
+    let flow = Flow::decode(text.as_bytes()).expect("flow");
+    assert!(matches!(
+        hub.set_flow(flow).await,
+        Err(HubError::InvalidFlow(reason)) if reason.contains("unknown entity `nope`")
+    ));
+}

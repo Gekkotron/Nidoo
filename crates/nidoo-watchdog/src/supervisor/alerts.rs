@@ -19,8 +19,15 @@ fn arg(s: &str) -> Value {
 
 /// The alerts for `step`, in send order. Sets `alert_id` on each opened problem it announced.
 /// Empty when `notify` is off; recovered alerts only with `notify_recovered`. Problems closed
-/// because their entity vanished never push.
-pub fn alerts(step: &mut Step, notify: bool, notify_recovered: bool, now: u64) -> Vec<Value> {
+/// because their entity vanished never push. `room_of` gives the current name of a sensor's room,
+/// by entity id; `None` for a sensor without one.
+pub fn alerts(
+    step: &mut Step,
+    notify: bool,
+    notify_recovered: bool,
+    now: u64,
+    room_of: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Value> {
     if !notify {
         return Vec::new();
     }
@@ -29,14 +36,14 @@ pub fn alerts(step: &mut Step, notify: bool, notify_recovered: bool, now: u64) -
     if step.opened.len() > GROUP_OVER {
         let label = common_check(&step.opened).map_or("problem", Check::as_str);
         let id = format!("supervisor-group-{label}-{now}");
-        let names: Vec<&str> = step.opened.iter().map(|p| p.name.as_str()).collect();
+        let names: Vec<String> = step.opened.iter().map(|p| listed(p, room_of)).collect();
         out.push(group(&id, "warning", "wrong", "look wrong", &names));
         for p in &mut step.opened {
             p.alert_id = Some(id.clone());
         }
     } else {
         for p in &mut step.opened {
-            let alert = opened(p);
+            let alert = opened(p, room_of(&p.entity_id).as_deref());
             p.alert_id = Some(p.alert_key());
             out.push(alert);
         }
@@ -51,7 +58,7 @@ pub fn alerts(step: &mut Step, notify: bool, notify_recovered: bool, now: u64) -
             .collect();
         if recovered.len() > GROUP_OVER {
             let id = format!("supervisor-group-recovered-{now}");
-            let names: Vec<&str> = recovered.iter().map(|p| p.name.as_str()).collect();
+            let names: Vec<String> = recovered.iter().map(|p| listed(p, room_of)).collect();
             out.push(group(
                 &id,
                 "info",
@@ -60,7 +67,11 @@ pub fn alerts(step: &mut Step, notify: bool, notify_recovered: bool, now: u64) -
                 &names,
             ));
         } else {
-            out.extend(recovered.into_iter().map(back_to_normal));
+            out.extend(
+                recovered
+                    .into_iter()
+                    .map(|p| back_to_normal(p, room_of(&p.entity_id).as_deref())),
+            );
         }
     }
     out
@@ -69,6 +80,28 @@ pub fn alerts(step: &mut Step, notify: bool, notify_recovered: bool, now: u64) -
 fn common_check(problems: &[Problem]) -> Option<Check> {
     let first = problems.first()?.check;
     problems.iter().all(|p| p.check == first).then_some(first)
+}
+
+/// `room`, unless `name` already says it (ignoring case).
+fn unnamed_room<'a>(name: &str, room: Option<&'a str>) -> Option<&'a str> {
+    room.filter(|room| !name.to_lowercase().contains(&room.to_lowercase()))
+}
+
+/// `title · room`, for a sensor whose name does not say its room.
+fn titled(title: String, p: &Problem, room: Option<&str>) -> String {
+    match unnamed_room(&p.name, room) {
+        Some(room) => format!("{title} · {room}"),
+        None => title,
+    }
+}
+
+/// `p` in a grouped push: `name (room)`, or the name alone.
+fn listed(p: &Problem, room_of: &dyn Fn(&str) -> Option<String>) -> String {
+    let room = room_of(&p.entity_id);
+    match unnamed_room(&p.name, room.as_deref()) {
+        Some(room) => format!("{} ({room})", p.name),
+        None => p.name.clone(),
+    }
 }
 
 /// `15.0 °C`, or `15.0` without a unit.
@@ -83,8 +116,11 @@ fn value_text(p: &Problem) -> String {
     }
 }
 
-fn args(p: &Problem) -> Map<String, Value> {
+fn args(p: &Problem, room: Option<&str>) -> Map<String, Value> {
     let mut args = Map::new();
+    if let Some(room) = room {
+        args.insert("room".into(), arg(room));
+    }
     args.insert("name".into(), arg(&p.name));
     args.insert("check".into(), json!(p.check.as_str()));
     if let Some(v) = p.evidence.value {
@@ -103,7 +139,7 @@ fn args(p: &Problem) -> Map<String, Value> {
     args
 }
 
-fn opened(p: &Problem) -> Value {
+fn opened(p: &Problem, room: Option<&str>) -> Value {
     let hours = p.evidence.for_secs / 3600;
     let (key, title, body) = match p.check {
         Check::Stuck => (
@@ -138,17 +174,17 @@ fn opened(p: &Problem) -> Value {
         "id": p.alert_key(),
         "channel": "system",
         "severity": "warning",
-        "title": title,
+        "title": titled(title, p, room),
         "body": body,
         "entity_id": p.entity_id,
         "actions": [{"id": "mute", "label": "Mute this sensor"}],
         "silent": false,
         "ttl": TTL,
-        "loc": {"key": key, "args": args(p)},
+        "loc": {"key": key, "args": args(p, room)},
     })
 }
 
-fn back_to_normal(p: &Problem) -> Value {
+fn back_to_normal(p: &Problem, room: Option<&str>) -> Value {
     let body = match p.check {
         Check::Stuck => "Its value is changing again.",
         Check::Silent => "It is reporting again.",
@@ -159,17 +195,17 @@ fn back_to_normal(p: &Problem) -> Value {
         "id": format!("supervisor-recovered-{}-{}-{}", p.check.as_str(), p.entity_id, p.opened_at),
         "channel": "system",
         "severity": "info",
-        "title": format!("{} is back to normal", p.name),
+        "title": titled(format!("{} is back to normal", p.name), p, room),
         "body": body,
         "entity_id": p.entity_id,
         "silent": false,
         "ttl": TTL,
-        "loc": {"key": "supervisor.recovered", "args": args(p)},
+        "loc": {"key": "supervisor.recovered", "args": args(p, room)},
     })
 }
 
 /// One push for many problems: first three names, then "and N more".
-fn group(id: &str, severity: &str, state: &str, verb: &str, names: &[&str]) -> Value {
+fn group(id: &str, severity: &str, state: &str, verb: &str, names: &[String]) -> Value {
     let n = names.len();
     let shown = names[..n.min(GROUP_OVER)].join(", ");
     let body = if n > GROUP_OVER {

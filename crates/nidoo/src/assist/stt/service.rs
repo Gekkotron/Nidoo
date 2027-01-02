@@ -660,6 +660,7 @@ impl Voice {
             topic: HOLD_TOPIC.to_owned(),
             payload: payload.to_string(),
             retain: false,
+            qos: 1,
         };
         if let Err(e) = self.hub.publish(publish) {
             tracing::warn!(%sid, "hold not sent: {e}");

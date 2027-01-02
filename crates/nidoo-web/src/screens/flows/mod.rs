@@ -158,7 +158,7 @@ fn head_controls(head: SectionHead) -> AnyView {
                             aria-pressed=current.to_string()
                             on:click=switch(&label.id, LabelAction::Pick)
                         >
-                            {label.name}
+                            <span class="seg__label">{label.name}</span>
                         </button>
                     }
                 })

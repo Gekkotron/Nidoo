@@ -112,6 +112,7 @@ impl Hub {
             topic: self.push.responses_topic(),
             payload,
             retain: false,
+            qos: 1,
         })
     }
 

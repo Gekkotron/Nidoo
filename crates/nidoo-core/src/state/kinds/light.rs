@@ -54,9 +54,17 @@ fn hs(h: f64, s: f64) -> Option<Hs> {
     })
 }
 
-/// Mireds as published, rounded; negative or non-finite values are rejected.
-fn color_temp(raw: f64) -> Option<u32> {
-    (raw.is_finite() && raw >= 0.0).then(|| raw.round().min(f64::from(u32::MAX)) as u32)
+/// The published colour temperature as mireds, rounded; negative or non-finite values are
+/// rejected. A `color_temp_kelvin` light publishes Kelvin, turned into mireds (rounded down,
+/// as Home Assistant does).
+fn color_temp(config: &Value, raw: f64) -> Option<u32> {
+    let kelvin = config.get("color_temp_kelvin").and_then(Value::as_bool) == Some(true);
+    let mireds = if kelvin {
+        (raw >= 1.0).then(|| (1_000_000.0 / raw).floor())?
+    } else {
+        raw.round()
+    };
+    (mireds.is_finite() && mireds >= 0.0).then(|| mireds.min(f64::from(u32::MAX)) as u32)
 }
 
 fn apply_json(message: &Message<'_>, mut light: LightState) -> (LightState, Applied) {
@@ -93,7 +101,7 @@ fn apply_json(message: &Message<'_>, mut light: LightState) -> (LightState, Appl
     if let Some(mireds) = object
         .get("color_temp")
         .and_then(Value::as_f64)
-        .and_then(color_temp)
+        .and_then(|raw| color_temp(message.config, raw))
     {
         light.color_temp = Some(mireds);
         changed = true;
@@ -204,7 +212,7 @@ fn apply_default(
                 .map(|[x, y]| light.hs = Some(xy_to_hs(x, y)))
                 .is_some(),
             "color_temp_state_topic" => util::parse_number(&text)
-                .and_then(color_temp)
+                .and_then(|raw| color_temp(config, raw))
                 .map(|mireds| light.color_temp = Some(mireds))
                 .is_some(),
             "effect_state_topic" => {

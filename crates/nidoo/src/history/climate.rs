@@ -2,7 +2,7 @@
 //! writes, and the reads it needs (applied commands, target history, outdoor mean).
 
 use chrono::{DateTime, Utc};
-use sqlx::Row;
+use sqlx::{AssertSqlSafe, Row};
 
 use nidoo_core::history::Micros;
 
@@ -146,12 +146,12 @@ impl Db {
                 from,
             )
             .await?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT {COLUMNS}, time FROM entity_state
              WHERE entity_id = $1 AND value->>'type' = 'climate'
                AND time >= $2 AND time < $3
              ORDER BY time, seq"
-        ))
+        )))
         .bind(entity)
         .bind(micros_to_dt(from))
         .bind(micros_to_dt(to))

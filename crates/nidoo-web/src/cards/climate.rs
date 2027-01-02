@@ -1,5 +1,5 @@
 //! The climate card, centred: the room temperature large, the target between step buttons, then
-//! the mode and fan pickers side by side.
+//! the mode and fan pickers side by side, and in the sheet the preset chips.
 
 use leptos::prelude::*;
 use nidoo_api::EntityView;
@@ -11,6 +11,7 @@ use crate::components::card_frame::{CardFrame, open_entity};
 use crate::components::card_place::{CardPlace, use_card_place};
 use crate::components::dial::Dial;
 use crate::format::entity_title;
+use crate::i18n::flows::{field_label, preset_label};
 use crate::i18n::{Key, use_lang, use_text};
 use crate::live_icon::view::LivePicture;
 
@@ -61,6 +62,10 @@ pub fn ClimateCard(entity: EntityView) -> impl IntoView {
     let (current, target, mode, fan) = match &entity.state.value {
         StateValue::Climate(c) => (c.current, c.target, c.mode.clone(), c.fan_mode.clone()),
         _ => (None, None, None, None),
+    };
+    let chosen = match &entity.state.value {
+        StateValue::Climate(c) => c.preset.clone(),
+        _ => None,
     };
     let caps = &entity.capabilities;
     let is_off = mode.as_deref() == Some("off");
@@ -130,6 +135,44 @@ pub fn ClimateCard(entity: EntityView) -> impl IntoView {
         });
         view! { <ModeSelect label=Signal::derive(move || t(Key::ModeFan)) options=caps.fan_modes.clone() selected=fan on_select=on_select captioned=true modes=true /> }
     });
+
+    let preset_chips = (use_card_place() == CardPlace::Sheet && !caps.preset_modes.is_empty())
+        .then(|| {
+            let chips = caps
+                .preset_modes
+                .iter()
+                .map(|preset| {
+                    let selected = chosen.as_deref() == Some(preset.as_str());
+                    let (id, state) = (entity.id.clone(), entity.state.clone());
+                    let (value, label) = (preset.clone(), preset.clone());
+                    let on_click = move |_| {
+                        let picked = value.clone();
+                        let guess = with_climate(&state, |c| c.preset = Some(picked.clone()));
+                        sender.send(&id, Command::SetPreset { preset: picked }, guess);
+                    };
+                    view! {
+                        <button
+                            type="button"
+                            class="chip"
+                            class:chip--selected=selected
+                            aria-pressed=selected.to_string()
+                            on:click=on_click
+                        >
+                            {move || preset_label(lang(), &label)}
+                        </button>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div
+                    class="climate__presets chip-row"
+                    role="group"
+                    aria-label=move || field_label(lang(), "preset")
+                >
+                    {chips}
+                </div>
+            }
+        });
 
     // "It's 22°", or the mode when the unit reports no room temperature.
     let unit_mode = mode.clone();
@@ -205,6 +248,7 @@ pub fn ClimateCard(entity: EntityView) -> impl IntoView {
                     </button>
                 </div>
                 {fan_select}
+                {preset_chips}
             </div>
         </CardFrame>
     }

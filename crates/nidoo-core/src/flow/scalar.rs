@@ -147,6 +147,7 @@ mod tests {
             StateValue::Cover(CoverState {
                 state: state.map(str::to_owned),
                 position: None,
+                tilt: None,
             })
         };
         assert_eq!(Scalar::of_state(&cover(Some("open"))), text("open"));

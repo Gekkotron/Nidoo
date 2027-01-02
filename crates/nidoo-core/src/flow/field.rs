@@ -68,6 +68,7 @@ pub fn fields(
             info("current", number(unit, None, None), true),
             info("target", number(unit, None, None), false),
             info("fan_mode", words(&caps.fan_modes), false),
+            info("preset", words(&caps.preset_modes), false),
             info("action", Reports::Text, false),
         ],
         Kind::WaterHeater => vec![
@@ -117,6 +118,7 @@ pub fn field_scalar(value: &StateValue, field: &str) -> Option<Scalar> {
         (StateValue::Climate(c), "current") => number(c.current),
         (StateValue::Climate(c), "target") => number(c.target),
         (StateValue::Climate(c), "fan_mode") => text(&c.fan_mode),
+        (StateValue::Climate(c), "preset") => text(&c.preset),
         (StateValue::Climate(c), "action") => text(&c.action),
         (StateValue::WaterHeater(w), "current") => number(w.current),
         (StateValue::WaterHeater(w), "target") => number(w.target),

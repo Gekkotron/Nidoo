@@ -152,6 +152,7 @@ fn climate(mode: &str) -> EntityView {
             target: Some(15.5),
             mode: Some(mode.into()),
             fan_mode: Some("low".into()),
+            preset: None,
             action: None,
         }),
     );
@@ -171,6 +172,19 @@ fn mount_live(entity: EntityView) -> (web_sys::Element, House, Toasts) {
 
 /// Like [`mount_live`], with the card shown `copies` times (Favorites and its room on Home).
 fn mount_copies(entity: EntityView, copies: usize) -> (web_sys::Element, House, Toasts) {
+    mount_placed(entity, copies, None)
+}
+
+/// Like [`mount_live`], shown in `place`.
+fn mount_copies_in(entity: EntityView, place: CardPlace) -> (web_sys::Element, House, Toasts) {
+    mount_placed(entity, 1, Some(place))
+}
+
+fn mount_placed(
+    entity: EntityView,
+    copies: usize,
+    place: Option<CardPlace>,
+) -> (web_sys::Element, House, Toasts) {
     let document = web_sys::window().unwrap().document().unwrap();
     let host = document.create_element("div").unwrap();
     document.body().unwrap().append_child(&host).unwrap();
@@ -186,6 +200,9 @@ fn mount_copies(entity: EntityView, copies: usize) -> (web_sys::Element, House, 
             provide_context(house);
             provide_context(toasts);
             provide_context(Pending::new());
+            if let Some(place) = place {
+                provide_card_place(place);
+            }
             let card = Memo::new(move |_| house.entities.with(|m| m.get(&id).cloned()));
             let cards = (0..copies)
                 .map(|_| view! { {move || card.get().map(card_for)} })
@@ -344,6 +361,56 @@ async fn climate_sheet_has_full_controls() {
     tick().await;
     assert!(!has(&host, ".pick__select"));
     assert!(has(&host, ".card__trailing select.card__badge"));
+}
+
+fn with_presets(preset: &str) -> EntityView {
+    let mut e = climate("heat");
+    if let StateValue::Climate(c) = &mut e.state.value {
+        c.preset = Some(preset.into());
+    }
+    e.capabilities.preset_modes = vec!["eco".into(), "boost".into(), "frost_guard".into()];
+    e
+}
+
+#[wasm_bindgen_test]
+async fn climate_presets_are_chips_in_the_sheet_only() {
+    let host = mount(with_presets("eco"), Some(CardPlace::Sheet));
+    tick().await;
+    assert_eq!(
+        texts(&host, ".climate__presets .chip"),
+        ["Eco", "Boost", "Frost guard"]
+    );
+    assert_eq!(texts(&host, ".climate__presets .chip--selected"), ["Eco"]);
+    assert!(!has(&mount(with_presets("eco"), None), ".climate__presets"));
+    assert!(!has(
+        &mount(climate("heat"), Some(CardPlace::Sheet)),
+        ".climate__presets"
+    ));
+}
+
+#[wasm_bindgen_test]
+async fn a_tapped_preset_is_sent_and_a_report_selects_the_chip() {
+    let (host, house, toasts) = mount_copies_in(with_presets("eco"), CardPlace::Sheet);
+    tick().await;
+    let chip = host
+        .query_selector_all(".climate__presets .chip")
+        .unwrap()
+        .item(1)
+        .unwrap();
+    chip.unchecked_into::<web_sys::HtmlElement>().click();
+    tick().await;
+    assert_eq!(texts(&host, ".climate__presets .chip--selected"), ["Boost"]);
+    wait(900).await;
+    assert_eq!(toasts.0.with_untracked(Vec::len), 1, "one command sent");
+
+    house.entities.update(|m| {
+        m.insert("climate.bedroom".into(), with_presets("frost_guard"));
+    });
+    tick().await;
+    assert_eq!(
+        texts(&host, ".climate__presets .chip--selected"),
+        ["Frost guard"]
+    );
 }
 
 fn vacuum(activity: &str) -> EntityView {

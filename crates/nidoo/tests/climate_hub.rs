@@ -907,6 +907,37 @@ mod engine {
         assert_eq!(rig.zone().overrides, overrides);
     }
 
+    /// A preset is not a hand change by itself: only the target or mode it moves is.
+    #[tokio::test(start_paused = true)]
+    async fn a_preset_change_is_held_only_when_it_moves_the_target() {
+        let mut rig = Rig::new(None).await;
+        let mut config: serde_json::Value =
+            serde_json::from_slice(&fixture("climate__daikin_192_0_2_150__climate.json"))
+                .expect("json");
+        config["preset_modes"] = serde_json::json!(["eco", "boost"]);
+        config["preset_mode_state_topic"] = "test/preset".into();
+        config["preset_mode_command_topic"] = "test/preset/set".into();
+        rig.hub.ingest(
+            "nidoo/climate/daikin_192_0_2_150/climate/config",
+            config.to_string().as_bytes(),
+        );
+        rig.settings(heat_rules(17.0));
+        rig.pass(0).await;
+
+        rig.hub.ingest("test/preset", b"boost");
+        rig.hub.observe_climate(&rig.id, rig.t0 + 600);
+        assert!(rig.zone().overrides.is_empty());
+        let out = rig.pass(661).await;
+        assert!(commands(&out).is_empty(), "{out:?}");
+
+        rig.hub.ingest("test/preset", b"eco");
+        rig.sim.set(&rig.hub, 0, "heat", 15.0, 20.0);
+        rig.hub.observe_climate(&rig.id, rig.t0 + 700);
+        assert_eq!(rig.zone().overrides[0].setpoint, Some(Setpoint::Temp(15.0)));
+        let out = rig.pass(761).await;
+        assert!(commands(&out).is_empty(), "{out:?}");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_hand_change_while_off_is_not_held_once_back_on() {
         let mut rig = Rig::new(None).await;

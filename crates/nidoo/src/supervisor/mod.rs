@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, MutexGuard};
 
 use nidoo_api::{ProblemView, SupervisorSensitivity, SupervisorSettings, SupervisorView};
-use nidoo_core::model::Availability;
+use nidoo_core::model::{Availability, UNASSIGNED_AREA};
 use nidoo_watchdog::supervisor::{Baseline, Problem, Sensitivity, Supervisor};
 
 use crate::history::db::Db;
@@ -105,10 +105,11 @@ pub fn sensitivity(s: SupervisorSensitivity) -> Sensitivity {
     }
 }
 
-fn problem_view(p: &Problem) -> ProblemView {
+fn problem_view(p: &Problem, rooms: &HashMap<String, String>) -> ProblemView {
     ProblemView {
         entity_id: p.entity_id.clone(),
         name: p.name.clone(),
+        room: rooms.get(&p.entity_id).cloned(),
         check: p.check.as_str().to_owned(),
         opened_at: p.opened_at,
         evidence: serde_json::to_value(&p.evidence).unwrap_or_default(),
@@ -127,14 +128,30 @@ impl Hub {
         self.history().and_then(|h| h.db().ok()).cloned()
     }
 
+    /// The current room name of every entity that has a room, by entity id. Read it before
+    /// taking the supervisor lock.
+    pub(crate) fn supervisor_rooms(&self) -> HashMap<String, String> {
+        let reg = self.read();
+        let names: HashMap<String, String> = reg
+            .effective_areas()
+            .into_iter()
+            .filter(|a| a.id != UNASSIGNED_AREA)
+            .map(|a| (a.id, a.name))
+            .collect();
+        reg.entities()
+            .filter_map(|e| Some((e.unique_id.clone(), names.get(&e.area)?.clone())))
+            .collect()
+    }
+
     /// The supervisor page: settings, open problems, sensors still learning.
     pub fn supervisor_view(&self) -> SupervisorView {
         let available = self.supervisor_db().is_some();
+        let rooms = self.supervisor_rooms();
         let rt = self.supervisor_state();
         SupervisorView {
             available,
             settings: rt.settings.clone(),
-            problems: rt.engine.open().map(problem_view).collect(),
+            problems: rt.engine.open().map(|p| problem_view(p, &rooms)).collect(),
             learning: rt.learning,
         }
     }

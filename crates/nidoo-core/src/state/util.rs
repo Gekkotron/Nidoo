@@ -104,6 +104,19 @@ impl Message<'_> {
         applied: &mut Applied,
         slot: &mut Option<String>,
     ) -> Result<(), StateError> {
+        self.text_field_or(topic_key, template_key, None, applied, slot)
+    }
+
+    /// Like [`text_field`](Self::text_field), storing `none` instead of clearing the slot when
+    /// the device reports `None`.
+    pub(crate) fn text_field_or(
+        &self,
+        topic_key: &str,
+        template_key: &str,
+        none: Option<&str>,
+        applied: &mut Applied,
+        slot: &mut Option<String>,
+    ) -> Result<(), StateError> {
         match self.read(topic_key, &[template_key, "value_template"])? {
             Read::Other => {}
             Read::Value(text) => {
@@ -111,7 +124,7 @@ impl Message<'_> {
                 *applied = Applied::Changed;
             }
             Read::None => {
-                *slot = None;
+                *slot = none.map(str::to_owned);
                 *applied = Applied::Changed;
             }
             Read::Missing => *applied = strongest(*applied, Applied::Unchanged),
