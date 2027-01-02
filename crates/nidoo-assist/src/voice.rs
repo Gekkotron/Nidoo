@@ -45,7 +45,7 @@ impl Sensitive {
 pub fn sensitive(action: &Action, house: &House) -> Option<Sensitive> {
     // No wildcard: a new kind of action is classified before it builds.
     let entity = match action {
-        Action::Setpoint { .. } => return None,
+        Action::Setpoint { .. } | Action::Timer { .. } | Action::CancelTimer { .. } => return None,
         Action::Light { entity, .. }
         | Action::Cover { entity, .. }
         | Action::Switch { entity, .. }

@@ -893,7 +893,32 @@ pub const ROOM_NOUNS: &[RoomNoun] = &[
         said: &["escalier"],
         names: &["stairs", "stair", "staircase"],
     },
+    RoomNoun {
+        fr: "étage",
+        said: &["etage"],
+        names: &["upstairs"],
+    },
+    RoomNoun {
+        fr: "dehors",
+        said: &["dehors", "exterieur"],
+        names: &["outside", "outdoor", "outdoors"],
+    },
+    RoomNoun {
+        fr: "jardin",
+        said: &["jardin"],
+        names: &["garden", "yard"],
+    },
 ];
+
+/// The room nouns the folded `said` words name, in French or in English: "bathroom" and "salle
+/// bain" both name the bathroom.
+pub fn room_nouns_said(said: &[String]) -> Vec<&'static RoomNoun> {
+    let phrase = said.join(" ");
+    ROOM_NOUNS
+        .iter()
+        .filter(|n| n.said.contains(&phrase.as_str()) || n.names.contains(&phrase.as_str()))
+        .collect()
+}
 
 /// The room noun the folded `said` words name, exactly.
 pub fn room_noun(said: &[String]) -> Option<&'static RoomNoun> {

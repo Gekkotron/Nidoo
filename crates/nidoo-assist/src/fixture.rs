@@ -11,7 +11,7 @@ use nidoo_core::model::{
     MediaPlayerState, StateValue, VacuumState,
 };
 
-use crate::house::{HeatRange, House};
+use crate::house::{HeatRange, House, TimerView};
 
 /// The fixed "now" of the fixture, Unix seconds.
 pub const NOW: u64 = 1_800_000_000;
@@ -26,6 +26,8 @@ pub struct Fixture {
     pub stale_after_min: u32,
     pub range: HeatRange,
     pub now: u64,
+    pub utc_offset_s: i32,
+    pub timers: Vec<TimerView>,
 }
 
 impl Fixture {
@@ -38,6 +40,8 @@ impl Fixture {
             stale_after_min: self.stale_after_min,
             range: self.range,
             now: self.now,
+            utc_offset_s: self.utc_offset_s,
+            timers: &self.timers,
             lang: nidoo_core::flow::Lang::Fr,
         }
     }
@@ -397,6 +401,9 @@ pub fn house() -> Fixture {
         stale_after_min: 60,
         range: HeatRange::default(),
         now: NOW,
+        // Paris in winter.
+        utc_offset_s: 3600,
+        timers: Vec::new(),
     }
 }
 
@@ -431,5 +438,34 @@ pub fn person_rooms() -> Fixture {
             d.zone = rename(&d.zone);
         }
     }
+    f
+}
+
+/// A house whose area ids are English and names French, as discovery leaves them once renamed:
+/// `living` "Salon" (lights Canapé, Table and Télé), `office` "Bureau", `bath` "Salle de bain",
+/// `stair` "Escalier", `upstairs` "Étage" and `dehors` "Dehors" (a light and a shutter), one
+/// light each otherwise.
+pub fn english_ids() -> Fixture {
+    let mut f = house();
+    f.areas = vec![
+        area("living", "Salon"),
+        area("office", "Bureau"),
+        area("bath", "Salle de bain"),
+        area("stair", "Escalier"),
+        area("upstairs", "Étage"),
+        area("dehors", "Dehors"),
+    ];
+    f.entities = vec![
+        light("light_canape", "Canapé", "living", false),
+        light("light_table", "Table", "living", false),
+        light("light_tele", "Télé", "living", false),
+        light("light_bureau", "Plafonnier", "office", true),
+        light("light_bain", "Miroir", "bath", false),
+        light("light_escalier", "Escalier", "stair", false),
+        light("light_etage", "Palier", "upstairs", false),
+        light("light_dehors", "Lumière dehors", "dehors", true),
+        cover("cover_dehors", "Pergola", "dehors", true),
+    ];
+    f.zones = Vec::new();
     f
 }

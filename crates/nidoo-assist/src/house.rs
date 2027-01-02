@@ -20,6 +20,18 @@ impl Default for HeatRange {
     }
 }
 
+/// A running timer, as the hub keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimerView {
+    pub id: String,
+    /// The room it rings in.
+    pub area: String,
+    /// Its length, in seconds, as it was asked.
+    pub secs: u32,
+    /// When it rings, Unix seconds.
+    pub ends_at: u64,
+}
+
 /// What a plan reads: rooms, entities with their state, climate zones and a few settings.
 #[derive(Clone, Copy, Debug)]
 pub struct House<'a> {
@@ -33,6 +45,11 @@ pub struct House<'a> {
     pub range: HeatRange,
     /// Unix seconds.
     pub now: u64,
+    /// The house time zone's offset from UTC at `now`, in seconds: the time and the date are
+    /// said in it.
+    pub utc_offset_s: i32,
+    /// The running timers, soonest first.
+    pub timers: &'a [TimerView],
     /// The language sentences are read in and replies are written in.
     pub lang: Lang,
 }

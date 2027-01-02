@@ -10,6 +10,7 @@ repository.workspace = true
 nidoo-api = { path = "../nidoo-api" }
 nidoo-core = { path = "../nidoo-core" }
 nidoo-climate = { path = "../nidoo-climate" }
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars = { workspace = true, optional = true }

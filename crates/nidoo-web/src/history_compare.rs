@@ -134,7 +134,7 @@ pub fn counter_summary(
         shown: shown_total,
         compared,
         diff,
-        pct: (compared > 0.0).then(|| diff / compared * 100.0),
+        pct: (compared > 0.0).then_some(diff / compared * 100.0),
         left_out,
     })
 }
@@ -149,7 +149,7 @@ fn stats(points: impl Iterator<Item = Point>) -> Option<Point> {
         min = min.min(lo);
         max = max.max(hi);
     }
-    (n > 0).then(|| (sum / n as f64, min, max))
+    (n > 0).then_some((sum / n as f64, min, max))
 }
 
 pub fn sensor_summary(

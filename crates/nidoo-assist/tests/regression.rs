@@ -363,7 +363,9 @@ fn regression_table() {
                         | Action::Switch { .. }
                         | Action::Media { .. }
                         | Action::Speaker { .. }
-                        | Action::Vacuum { .. } => None,
+                        | Action::Vacuum { .. }
+                        | Action::Timer { .. }
+                        | Action::CancelTimer { .. } => None,
                     }
                 }
                 let want = if *on {

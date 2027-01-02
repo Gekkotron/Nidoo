@@ -7,6 +7,7 @@ mod hub;
 pub(crate) mod log;
 mod shortcuts;
 pub mod stt;
+mod timers;
 pub mod tts;
 
 pub use hub::{AssistState, MAX_CLIENT_LEN, PENDING_TTL_S, assist_turn_limit};

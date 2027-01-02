@@ -82,6 +82,26 @@ pub enum Intent {
         action: VacuumIntent,
         room: Vec<String>,
     },
+    /// "quelle heure est-il ?": read, never acted on.
+    Time,
+    /// "quel jour sommes-nous ?": read, never acted on.
+    Date,
+    Timer(TimerIntent),
+}
+
+/// What is asked of the timers.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TimerIntent {
+    /// A timer of `secs` seconds; `room`: the words that may name the room it rings in.
+    Start { secs: u32, room: Vec<String> },
+    /// "combien de temps reste-t-il ?"
+    Remaining,
+    /// "annule le minuteur": every running timer.
+    Cancel,
+    /// "mets un minuteur" with no duration: answered with an example.
+    Hint,
+    /// A duration outside 1 s – 24 h.
+    Range,
 }
 
 /// What is asked of the vacuum.
@@ -1347,6 +1367,8 @@ fn split_names(toks: &[Tok], roles: &[Option<Role>]) -> (Vec<String>, Vec<String
                 continue;
             }
             (Tok::Free(w), _) => w.clone(),
+            // "la lumière dehors": an outdoor word names the outdoor area here.
+            (Tok::Known(Class::Outdoor, w), _) => w.clone(),
             (Tok::Number(n), Some(Role::Name)) => number_text(*n),
             _ => continue,
         };

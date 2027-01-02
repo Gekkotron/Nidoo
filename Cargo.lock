@@ -3607,6 +3607,7 @@ dependencies = [
 name = "nidoo-assist"
 version = "0.1.136"
 dependencies = [
+ "chrono",
  "nidoo-api",
  "nidoo-assist",
  "nidoo-climate",

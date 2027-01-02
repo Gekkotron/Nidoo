@@ -447,79 +447,6 @@ pub struct Deleted {
     pub id: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use nidoo_core::model::{ENERGY_ROLES, LIGHT_ON_PRESETS, SHOW_AS};
-
-    /// The `patch` documentation is written by hand: it must name every app field and value.
-    #[test]
-    fn set_override_patch_doc_names_every_field_and_value() {
-        let schema = schemars::schema_for!(SetOverrideParams);
-        let description = schema.as_value()["properties"]["patch"]["description"]
-            .as_str()
-            .expect("patch is documented")
-            .to_owned();
-        for name in UiOverride::FIELDS
-            .iter()
-            .chain(ENERGY_ROLES)
-            .chain(LIGHT_ON_PRESETS)
-            .chain(SHOW_AS)
-        {
-            assert!(description.contains(name), "`{name}` is missing");
-        }
-    }
-
-    #[test]
-    fn include_defaults_to_primary_and_reads_lowercase() {
-        assert_eq!(Include::default(), Include::Primary);
-        assert_eq!(
-            serde_json::from_str::<Include>("\"all\"").expect("all"),
-            Include::All
-        );
-        assert!(serde_json::from_str::<Include>("\"All\"").is_err());
-    }
-
-    /// The `flow` documentation is written by hand: it must name every node type, both `if`
-    /// ports and both modes, since it is all an assistant reads before writing a flow.
-    #[test]
-    fn set_flow_doc_names_every_node_type_and_mode() {
-        let schema = schemars::schema_for!(SetFlowParams);
-        let description = schema.as_value()["properties"]["flow"]["description"]
-            .as_str()
-            .expect("flow is documented")
-            .to_owned();
-        for needle in [
-            "trigger.state",
-            "if",
-            "delay",
-            "command",
-            "restart",
-            "single",
-            "true",
-            "false",
-            "port",
-            "for",
-            "to",
-            "from",
-            "entity",
-            "op",
-            "mode",
-            "math",
-            "value_from",
-            "result",
-            "save_to",
-            "trigger.wake_up",
-            "before_minutes",
-            "climate.hold",
-            "climate.eco",
-            "catch_up_minutes",
-        ] {
-            assert!(description.contains(needle), "`{needle}` is missing");
-        }
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct SetVirtualParams {
     /// The id: 1 to 48 characters of `a-z`, `0-9` and `_`. The entity becomes `virtual_<id>`.
@@ -865,5 +792,78 @@ impl std::fmt::Debug for SetSettingsParams {
         f.debug_struct("SetSettingsParams")
             .field("section", &self.section)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nidoo_core::model::{ENERGY_ROLES, LIGHT_ON_PRESETS, SHOW_AS};
+
+    /// The `patch` documentation is written by hand: it must name every app field and value.
+    #[test]
+    fn set_override_patch_doc_names_every_field_and_value() {
+        let schema = schemars::schema_for!(SetOverrideParams);
+        let description = schema.as_value()["properties"]["patch"]["description"]
+            .as_str()
+            .expect("patch is documented")
+            .to_owned();
+        for name in UiOverride::FIELDS
+            .iter()
+            .chain(ENERGY_ROLES)
+            .chain(LIGHT_ON_PRESETS)
+            .chain(SHOW_AS)
+        {
+            assert!(description.contains(name), "`{name}` is missing");
+        }
+    }
+
+    #[test]
+    fn include_defaults_to_primary_and_reads_lowercase() {
+        assert_eq!(Include::default(), Include::Primary);
+        assert_eq!(
+            serde_json::from_str::<Include>("\"all\"").expect("all"),
+            Include::All
+        );
+        assert!(serde_json::from_str::<Include>("\"All\"").is_err());
+    }
+
+    /// The `flow` documentation is written by hand: it must name every node type, both `if`
+    /// ports and both modes, since it is all an assistant reads before writing a flow.
+    #[test]
+    fn set_flow_doc_names_every_node_type_and_mode() {
+        let schema = schemars::schema_for!(SetFlowParams);
+        let description = schema.as_value()["properties"]["flow"]["description"]
+            .as_str()
+            .expect("flow is documented")
+            .to_owned();
+        for needle in [
+            "trigger.state",
+            "if",
+            "delay",
+            "command",
+            "restart",
+            "single",
+            "true",
+            "false",
+            "port",
+            "for",
+            "to",
+            "from",
+            "entity",
+            "op",
+            "mode",
+            "math",
+            "value_from",
+            "result",
+            "save_to",
+            "trigger.wake_up",
+            "before_minutes",
+            "climate.hold",
+            "climate.eco",
+            "catch_up_minutes",
+        ] {
+            assert!(description.contains(needle), "`{needle}` is missing");
+        }
     }
 }
