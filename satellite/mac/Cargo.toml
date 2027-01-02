@@ -24,7 +24,7 @@ cpal = "0.16"
 hound = "3.5"
 # Held at rc.10: the last release with a prebuilt ONNX Runtime for Intel Macs
 # (x86_64-apple-darwin). From rc.11 on, build-app.sh fails on them.
-ort = "=2.0.0-rc.10"
+ort = "=2.0.0-rc.15"
 sha2 = "0.11"
 tao = "0.37"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
