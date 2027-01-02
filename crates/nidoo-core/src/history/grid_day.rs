@@ -65,7 +65,7 @@ pub fn fill_slots(
     let len = out.len();
     let index = |at: Micros| {
         (at >= first)
-            .then(|| ((at - first) / HALF_HOUR) as usize)
+            .then_some(((at - first) / HALF_HOUR) as usize)
             .filter(|&i| i < len)
     };
     for &(at, kwh) in bought {
