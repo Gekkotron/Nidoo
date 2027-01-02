@@ -214,9 +214,9 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
     let text = |i: usize| words.get(i).and_then(Word::text);
     let mut total = 0.0;
     let mut used = Vec::new();
-    // The unit said last and the index right after it: a bare number there, and only there,
-    // counts in the next smaller unit ("1 h 30"). One said later is another matter ("10 minutes
-    // pour une pizza").
+    // The unit said last and the index right after it, or after an "et"/"and" that follows it: a
+    // bare number there, and only there, counts in the next smaller unit ("1 h 30", "1 h et 30").
+    // One said later is another matter ("10 minutes pour une pizza").
     let mut last: Option<(f64, usize)> = None;
     let mut i = 0;
     while i < words.len() {
@@ -237,6 +237,9 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                             total += u / 2.0;
                             used.extend(i..=j);
                             i = j + 1;
+                        } else {
+                            // "2 minutes et 30": the bare number comes after the "et".
+                            last = Some((u, i + 1));
                         }
                     }
                     continue;
@@ -247,6 +250,10 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                 {
                     total += n * u / 60.0;
                     used.push(i);
+                    // "une heure et 30": the "et" before it is part of the duration.
+                    if text(i - 1).is_some_and(|t| w.and.contains(&t)) {
+                        used.push(i - 1);
+                    }
                 }
                 last = None;
             }
@@ -264,6 +271,9 @@ fn duration(words: &[Word], w: &Words) -> Option<(u32, Vec<usize>)> {
                     total += u / 2.0;
                     used.extend(i..=i + 2);
                     i += 3;
+                } else if text(i).is_some_and(|t| w.and.contains(&t)) {
+                    // "an hour and 30"
+                    last = Some((u, i + 1));
                 }
                 continue;
             }
@@ -347,6 +357,10 @@ mod tests {
         assert_eq!(fr("minuteur une heure et demie"), start(5400));
         assert_eq!(fr("mets un minuteur d'une demi-heure"), start(1800));
         assert_eq!(fr("minuteur 2 min 30"), start(150));
+        // A bare number after "et" still counts in the next smaller unit.
+        assert_eq!(fr("minuteur d'une heure et 30"), start(5400));
+        assert_eq!(fr("minuteur de 2 minutes et 30"), start(150));
+        assert_eq!(fr("minuteur 1 heure et 30 minutes"), start(5400));
         // A number said later is not part of the duration.
         assert_eq!(fr("minuteur d'une heure pour un gâteau"), start(3600));
         assert_eq!(
@@ -369,6 +383,8 @@ mod tests {
         assert_eq!(en("set a timer for an hour"), start(3600));
         assert_eq!(en("start a timer for half an hour"), start(1800));
         assert_eq!(en("set a timer for an hour and a half"), start(5400));
+        assert_eq!(en("timer for an hour and 30"), start(5400));
+        assert_eq!(en("timer for 2 minutes and 30"), start(150));
         assert_eq!(en("10 minute timer"), start(600));
     }
 
