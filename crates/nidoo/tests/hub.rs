@@ -1419,6 +1419,34 @@ async fn tilt_without_tilt_status_is_accepted_once_published() {
     }
 }
 
+/// A `tilt_status_topic` that is not a string (null, a number) is never read as a topic,
+/// so it can no more echo a tilt than a missing one: the tilt is done once published.
+#[tokio::test]
+async fn tilt_with_non_string_tilt_status_is_accepted_once_published() {
+    for status in [serde_json::Value::Null, serde_json::json!(7)] {
+        let (hub, mut publisher) = hub_with_timeout(5_000);
+        let id = feed_generic(
+            &hub,
+            "cover",
+            serde_json::json!({"name": "Blind", "unique_id": "u1", "command_topic": "b/set",
+                               "tilt_command_topic": "b/tilt", "tilt_status_topic": status}),
+        );
+        let mut events = hub.subscribe();
+        let started = std::time::Instant::now();
+        let (response, sends) = hub
+            .send_command_retrying(&id, Command::SetTilt { percent: 40 }, 3)
+            .await
+            .expect("accepted");
+        assert!(response.accepted, "{status}: {response:?}");
+        assert_eq!(sends, 1, "{status}: sent once");
+        assert!(started.elapsed() < Duration::from_secs(1), "{status}");
+        assert_eq!(publisher.try_recv().expect("published").topic, "b/tilt");
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, WsEvent::CommandFailed { .. }), "{event:?}");
+        }
+    }
+}
+
 /// A cover that reports its tilt still waits for that report.
 #[tokio::test]
 async fn tilt_with_tilt_status_waits_for_echo() {
