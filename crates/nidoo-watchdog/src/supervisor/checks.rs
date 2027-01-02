@@ -124,9 +124,13 @@ pub fn baseline(stats: &GapStats, now: u64, excluded: &[(u64, u64)]) -> Option<B
 
 /// The physically possible range for a `device_class` in its expected unit, or `None` when the
 /// class (or unit) is not range-checked. An unbounded side is infinite.
+///
+/// The temperature ceiling is the top of a type K thermocouple's range: a stove's flue probe
+/// or an oven probe runs at several hundred °C, and the hub cannot tell one from a room
+/// thermometer. The floor still catches the usual error values (-127, -327.68).
 pub fn physical_range(device_class: Option<&str>, unit: Option<&str>) -> Option<(f64, f64)> {
     let (range, expected_unit) = match device_class? {
-        "temperature" => ((-50.0, 150.0), Some("°C")),
+        "temperature" => ((-50.0, 1372.0), Some("°C")),
         "humidity" | "battery" | "moisture" => ((0.0, 100.0), Some("%")),
         "illuminance" => ((0.0, f64::INFINITY), None),
         "pressure" => ((800.0, 1200.0), Some("hPa")),

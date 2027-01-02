@@ -241,6 +241,23 @@ fn no_baseline_means_only_the_range_check() {
 }
 
 #[test]
+fn flue_probe_at_working_temperature_is_possible() {
+    // T-842: a stove's flue probe runs at several hundred °C.
+    let flue = |value: f64| Reading {
+        entity_id: "stove_controller_flue_temperature".into(),
+        name: "Poêle à granulés Température des fumées".into(),
+        value: Some(value),
+        baseline: None,
+        ..probe()
+    };
+    for hot in [150.5, 250.0, 480.0, 1372.0] {
+        assert!(checks(&flue(hot), &ctx()).is_empty(), "{hot} °C");
+    }
+    assert_eq!(checks(&flue(1500.0), &ctx()), vec![Check::Impossible]);
+    assert_eq!(checks(&flue(-127.0), &ctx()), vec![Check::Impossible]);
+}
+
+#[test]
 fn battery_flat_for_14_days_has_no_baseline() {
     let stats = GapStats {
         entity_id: "sensor.battery".into(),
@@ -301,7 +318,7 @@ fn excluded_outage_does_not_inflate_the_baseline() {
 fn ranges() {
     assert_eq!(
         physical_range(Some("temperature"), Some("°C")),
-        Some((-50.0, 150.0))
+        Some((-50.0, 1372.0))
     );
     assert_eq!(
         physical_range(Some("humidity"), Some("%")),
