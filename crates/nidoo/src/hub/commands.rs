@@ -8,6 +8,7 @@ use nidoo_api::{CommandResponse, ConnectionStatus, WsEvent, mask_secret};
 use nidoo_core::command::{Publish, echo_confirms, map_command};
 use nidoo_core::model::{Availability, Command, Entity, Kind};
 use nidoo_core::types::command::expects_echo;
+use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::Instant;
 
@@ -26,7 +27,7 @@ pub(super) enum Sent {
 
 /// Whether `cmd` sent to `entity` is done once published, because nothing will ever report
 /// it: a button press, a generic control with no state topic to echo on (a press, a scene),
-/// or a tilt on a cover that does not report its tilt (no `tilt_status_topic`).
+/// or a tilt on a cover that does not report its tilt (no string `tilt_status_topic`).
 pub(super) fn no_echo_expected(entity: &Entity, cmd: &Command) -> bool {
     match cmd {
         Command::Press => entity.kind == Kind::Button,
@@ -35,7 +36,15 @@ pub(super) fn no_echo_expected(entity: &Entity, cmd: &Command) -> bool {
                 .is_some_and(|def| !expects_echo(def, entity, control))
         }
         Command::SetTilt { .. } | Command::OpenTilt | Command::CloseTilt => {
-            entity.kind == Kind::Cover && entity.bindings.config.get("tilt_status_topic").is_none()
+            // The cover reader only reads a tilt from a string topic, so anything else
+            // (null, a number) can no more echo one than a missing key.
+            entity.kind == Kind::Cover
+                && entity
+                    .bindings
+                    .config
+                    .get("tilt_status_topic")
+                    .and_then(Value::as_str)
+                    .is_none()
         }
         _ => false,
     }
