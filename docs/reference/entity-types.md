@@ -39,7 +39,7 @@ A cover whose discovery config has a `tilt_command_topic` can tilt its slats; th
 | --- | --- |
 | `tilt_command_topic` (`tilt_cmd_t`) | Where the tilt is sent. Without it the cover has no tilt control. |
 | `tilt_command_template` (`tilt_cmd_tpl`) | Optional. Sees the device value as `value`, plus `tilt_position`, `tilt_min` and `tilt_max`. |
-| `tilt_status_topic` (`tilt_status_t`), `tilt_status_template` (`tilt_status_tpl`) | Where the tilt is read, and how. |
+| `tilt_status_topic` (`tilt_status_t`), `tilt_status_template` (`tilt_status_tpl`) | Where the tilt is read, and how. Without it nothing can confirm a tilt command, so it is accepted as soon as it is published. |
 | `tilt_min`, `tilt_max` | The device's range, default `0` to `100`. Nidoo shows and sends tilt as 0–100 %, scaled to this range: with `0` to `180`, 90 reads as 50 %. |
 | `tilt_opened_value`, `tilt_closed_value` (`tilt_opnd_val`, `tilt_clsd_val`) | The device values that **Open slats** and **Close slats** send, default `100` and `0`. |
 

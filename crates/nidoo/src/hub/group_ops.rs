@@ -15,7 +15,7 @@ use tokio::sync::broadcast;
 
 use crate::climate::ClimateHub;
 
-use super::commands::Sent;
+use super::commands::{Sent, no_echo_expected};
 use super::ingest::node_entity;
 use super::{Hub, HubError, MigrationOutcome, ShutterMarkOutcome};
 
@@ -81,6 +81,9 @@ impl Hub {
         let mut seen = self.state_seen.subscribe();
         let members = self.group_member_views(&spec);
         let mut targeted = BTreeSet::new();
+        // Targeted members that will never report this command (see [`no_echo_expected`]):
+        // confirmed once published.
+        let mut quiet = BTreeSet::new();
         let mut publishes = Vec::new();
         {
             let reg = self.read();
@@ -100,6 +103,9 @@ impl Hub {
                 match map_command(entity, state, &member_cmd, reg.templates()) {
                     Ok(mapped) => {
                         publishes.extend(mapped);
+                        if no_echo_expected(entity, &member_cmd) {
+                            quiet.insert(target.clone());
+                        }
                         targeted.insert(target);
                     }
                     Err(err) => {
@@ -111,7 +117,7 @@ impl Hub {
         let mut waiting: Vec<String> = spec
             .members
             .iter()
-            .filter(|m| targeted.contains(*m))
+            .filter(|m| targeted.contains(*m) && !quiet.contains(*m))
             .cloned()
             .collect();
         let accepted = || {
@@ -121,7 +127,7 @@ impl Hub {
                 state: None,
             }))
         };
-        if waiting.is_empty() {
+        if targeted.is_empty() {
             if confirmed.is_empty() {
                 return reject("no reachable member".to_owned());
             }
