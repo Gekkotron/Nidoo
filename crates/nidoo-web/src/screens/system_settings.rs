@@ -99,7 +99,7 @@ pub(crate) fn size(lang: Lang, bytes: u64) -> String {
 
 /// `used` of `total` as a whole percentage; `None` when the total is 0.
 fn share(used: u64, total: u64) -> Option<f64> {
-    (total > 0).then(|| used as f64 * 100.0 / total as f64)
+    (total > 0).then_some(used as f64 * 100.0 / total as f64)
 }
 
 /// One tile: a caption, a big value and a small line, a link when `href` is given.

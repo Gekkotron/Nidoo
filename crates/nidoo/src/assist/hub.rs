@@ -16,7 +16,8 @@ use nidoo_assist::view::{
 };
 use nidoo_assist::voice::{Sensitive, voice_gate};
 use nidoo_assist::{
-    HeatRange, House, Pending, PendingAnswer, answer_text_in, plan_request, sentence_lang,
+    HeatRange, House, Pending, PendingAnswer, TimerView, answer_text_in, plan_request,
+    sentence_lang,
 };
 use nidoo_climate::doc::{Override, OverrideOrigin, Setpoint};
 use nidoo_core::flow::Lang;
@@ -49,6 +50,8 @@ pub struct AssistState {
     /// Held across a read-modify-publish of the shortcuts; the payloads this hub published
     /// and has not yet seen come back from the broker, oldest first.
     pub(crate) teach: Mutex<std::collections::VecDeque<String>>,
+    /// The running timers.
+    pub(crate) timers: super::timers::Timers,
 }
 
 #[derive(Debug)]
@@ -156,7 +159,7 @@ impl AssistState {
 }
 
 /// A random id, 16 hex digits.
-fn new_id() -> String {
+pub(super) fn new_id() -> String {
     let mut bytes = [0u8; 8];
     let _ = getrandom::getrandom(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -299,6 +302,8 @@ fn what(action: &Action, lang: Lang) -> (String, String) {
             },
             _ => "clean the room".into(),
         },
+        Action::Timer { secs, .. } => format!("timer {}", reply::duration_in(*secs, lang)),
+        Action::CancelTimer { .. } => "cancel".into(),
     };
     (target, en)
 }
@@ -380,6 +385,11 @@ fn what_fr(action: &Action) -> (String, String) {
             };
             (entity.clone(), what.into())
         }
+        Action::Timer { area, secs } => (
+            area.clone(),
+            format!("minuteur {}", reply::duration_in(*secs, Lang::Fr)),
+        ),
+        Action::CancelTimer { id } => (id.clone(), "annuler".into()),
     }
 }
 
@@ -472,6 +482,9 @@ pub(crate) struct HouseData {
     range: HeatRange,
     /// The room of the satellite that spoke, if a satellite did.
     pub(crate) speaker_room: Option<String>,
+    /// The house time zone's offset from UTC now, in seconds.
+    utc_offset_s: i32,
+    timers: Vec<TimerView>,
 }
 
 impl HouseData {
@@ -484,6 +497,8 @@ impl HouseData {
             stale_after_min: self.stale_after_min,
             range: self.range,
             now,
+            utc_offset_s: self.utc_offset_s,
+            timers: &self.timers,
             lang,
         }
     }
@@ -509,7 +524,16 @@ impl Hub {
             .map(|c| (c.house.outdoor_entity, c.house.stale_after_min))
             .unwrap_or((None, 60));
         let (min, max) = self.home_settings().assist_range();
+        let utc_offset_s = {
+            use chrono::{Offset, TimeZone};
+            self.zone()
+                .offset_from_utc_datetime(&chrono::Utc::now().naive_utc())
+                .fix()
+                .local_minus_utc()
+        };
         HouseData {
+            utc_offset_s,
+            timers: self.assist.timers.views(),
             areas,
             entities,
             zones,
@@ -839,6 +863,22 @@ impl Hub {
                             failed(response.reason.unwrap_or_else(|| "no response".into()))
                         }
                         Err(err) => failed(err.to_string()),
+                    }
+                }
+                Action::Timer { area, secs } => {
+                    if let Some((said, english)) = self.timer_blocked(area, house.lang) {
+                        return (ActionResult::Failed(said), Some(english));
+                    }
+                    if !simulate {
+                        self.start_timer(area, *secs, house.lang, now);
+                    }
+                    (ActionResult::Ok, None)
+                }
+                Action::CancelTimer { id } => {
+                    if simulate || self.assist.timers.cancel(id) {
+                        (ActionResult::Ok, None)
+                    } else {
+                        (ActionResult::Skipped, None)
                     }
                 }
                 Action::Setpoint { zone, setpoint } => {

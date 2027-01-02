@@ -1,6 +1,8 @@
 //! Lights: on, off, brightness and colour.
 
-use super::{Action, Done, MAX_CHOICES, Plan, Request, answer, areas_of, named, pick_room, say};
+use super::{
+    Action, Done, MAX_CHOICES, Plan, Request, answer, areas_of, named, pick_room, say, split_room,
+};
 use crate::house::House;
 use crate::lexicon::Colour;
 use crate::reply::{Lack, dans, de, lack, place};
@@ -31,9 +33,11 @@ fn takes_colour(light: &EntityView) -> bool {
         .any(|m| light.capabilities.color_modes.contains(*m))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn lights(
     req: &Request,
     on: bool,
+    all: bool,
     colour: Option<Colour>,
     brightness: Option<u8>,
     names: &[String],
@@ -58,6 +62,12 @@ pub(super) fn lights(
         (colour.is_none() || takes_colour(l)) && (brightness.is_none() || l.capabilities.brightness)
     };
     let lack = lack(colour.is_some(), brightness.is_some(), house.lang);
+    // "la lumière du canapé au salon": the words before the room name the light.
+    let split = split_room(names, room, house);
+    let (names, room) = match &split {
+        Some((n, r)) => (&n[..], &r[..]),
+        None => (names, room),
+    };
     // In English the words before the light word may be part of its name, not a room ("turn on
     // the desk lamp": names `lamp`, room `desk`).
     let together: Vec<String> = names.iter().chain(room).cloned().collect();
@@ -86,6 +96,28 @@ pub(super) fn lights(
     } else {
         (names, room)
     };
+    // "toutes les lumières", "de la maison", "partout": the whole house, unless a room is called
+    // that.
+    let house_said = !room.is_empty()
+        && room.iter().all(|w| {
+            matches!(
+                fold(w).as_str(),
+                "maison" | "partout" | "house" | "everywhere"
+            )
+        })
+        && matches!(resolve_room(house, room), RoomMatch::Unknown);
+    if ((all && room.is_empty()) || house_said) && names.is_empty() && req.area.is_none() {
+        trace.room_how = Some("toute la maison".into());
+        return act(
+            light_members(on, None, house),
+            None,
+            on,
+            (colour, brightness),
+            &lack,
+            house,
+            trace,
+        );
+    }
     let all_named: Vec<&EntityView> = light_members(on, None, house)
         .into_iter()
         .filter(|l| names.is_empty() || named(l, names))
@@ -173,13 +205,45 @@ pub(super) fn lights(
             trace,
         };
     }
-    // A colour or a brightness goes to the lights that take it; the others are left as they are.
+    act(
+        chosen,
+        Some(area),
+        on,
+        (colour, brightness),
+        &lack,
+        house,
+        trace,
+    )
+}
+
+/// Switches `chosen` as asked, in `area` (`None`: the whole house). A colour or a brightness
+/// goes to the lights that take it; the others are left as they are.
+fn act(
+    chosen: Vec<&EntityView>,
+    area: Option<String>,
+    on: bool,
+    (colour, brightness): (Option<Colour>, Option<u8>),
+    lack: &Lack,
+    house: &House,
+    mut trace: Trace,
+) -> Plan {
+    let en = house.lang == Lang::En;
+    let able = |l: &&EntityView| {
+        (colour.is_none() || takes_colour(l)) && (brightness.is_none() || l.capabilities.brightness)
+    };
     let (chosen, unable): (Vec<&EntityView>, Vec<&EntityView>) = chosen.into_iter().partition(able);
     if chosen.is_empty() {
-        let reply = match (unable.as_slice(), en) {
-            ([one], false) => format!("« {} » {}.", one.name, lack.one),
-            ([one], true) => format!("\"{}\" {}.", one.name, lack.one),
-            _ => no_light_in(&area_name, &lack, house),
+        let reply = match (unable.as_slice(), en, &area) {
+            ([one], false, _) => format!("« {} » {}.", one.name, lack.one),
+            ([one], true, _) => format!("\"{}\" {}.", one.name, lack.one),
+            (_, _, Some(area)) => no_light_in(house.area_name(area), lack, house),
+            ([], ..) => say(
+                house,
+                "Pas de lumière dans la maison.",
+                "No lights in the house.",
+            ),
+            (_, false, None) => format!("Aucune lumière {}.", lack.none),
+            (_, true, None) => format!("No light {}.", lack.none),
         };
         return answer(reply, trace);
     }

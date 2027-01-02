@@ -1,6 +1,8 @@
 //! TVs and plugs, by their "Show as" type.
 
-use super::{Action, Done, MAX_CHOICES, Plan, Request, answer, areas_of, named, pick_room};
+use super::{
+    Action, Done, MAX_CHOICES, Plan, Request, answer, areas_of, named, pick_room, split_room,
+};
 use crate::house::House;
 use crate::reply::{dans, de, place};
 use crate::room::{RoomMatch, name_words, resolve_room};
@@ -54,6 +56,12 @@ pub(super) fn switches(
     let mut trace = Trace {
         intent: Some(format!("{intent}_{}", if on { "on" } else { "off" })),
         ..Default::default()
+    };
+    // "le volet pergola dehors": the words before the room name the device.
+    let split = split_room(names, room, house);
+    let (names, room) = match &split {
+        Some((n, r)) => (&n[..], &r[..]),
+        None => (names, room),
     };
     let together: Vec<String> = names.iter().chain(room).cloned().collect();
     // Words that name no device but do name a room are the room.

@@ -4,7 +4,7 @@ use nidoo_api::search::fold;
 use nidoo_core::model::UNASSIGNED_AREA;
 
 use crate::house::House;
-use crate::lexicon::{BEDROOM, Class, NOT_BEDROOM, class};
+use crate::lexicon::{BEDROOM, Class, NOT_BEDROOM, class, room_nouns_said};
 use crate::text::{Word, number_text, words};
 
 /// The area the room words name.
@@ -69,6 +69,35 @@ pub(crate) fn score(said: &[String], name: &[String]) -> u8 {
     )
 }
 
+/// The areas named by the room noun `said` is, said in either language: an area whose name or
+/// id has every word of one of the noun's French or English ways to say it; the ones that have
+/// nothing else beat the others.
+fn translated(house: &House, said: &[String]) -> Vec<String> {
+    let ways: Vec<Vec<String>> = room_nouns_said(said)
+        .into_iter()
+        .flat_map(|n| n.said.iter().chain(n.names))
+        .map(|w| w.split(' ').map(str::to_owned).collect())
+        .collect();
+    let mut best = 0;
+    let mut found = Vec::new();
+    for area in house.areas {
+        let s = [name_words(&area.name), name_words(&area.id)]
+            .iter()
+            .flat_map(|name| ways.iter().map(move |way| score(way, name)))
+            .max()
+            .unwrap_or(0);
+        if s == 0 || s < best {
+            continue;
+        }
+        if s > best {
+            best = s;
+            found.clear();
+        }
+        found.push(area.id.clone());
+    }
+    found
+}
+
 /// Resolves room words against the areas' ids and names (folded). An exact name beats a name
 /// that only contains the words; equally good areas are all returned.
 pub fn resolve_room(house: &House, room_words: &[String]) -> RoomMatch {
@@ -94,6 +123,11 @@ pub fn resolve_room(house: &House, room_words: &[String]) -> RoomMatch {
             found.clear();
         }
         found.push(area.id.clone());
+    }
+    // No room has these words: the same room noun in the other language ("bathroom" for a
+    // room named "Salle de bain", "dehors" for one whose id is `outside`).
+    if found.is_empty() {
+        found = translated(house, &said_flat);
     }
     // A bare "chambre" no room name holds: every room that may be a bedroom, to ask among, never
     // to act on.
