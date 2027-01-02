@@ -20,7 +20,7 @@ path = "src/main.rs"
 nidoo-satellite = { path = "../../crates/nidoo-satellite" }
 anyhow = "1"
 arboard = { version = "3.7", default-features = false }
-cpal = "0.16"
+cpal = "0.18"
 hound = "3.5"
 # Held at rc.10: the last release with a prebuilt ONNX Runtime for Intel Macs
 # (x86_64-apple-darwin). From rc.11 on, build-app.sh fails on them.
