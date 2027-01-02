@@ -1385,6 +1385,57 @@ async fn lock_command_waits_for_echo() {
     assert!(!response.accepted);
 }
 
+/// A tilt on a cover with no `tilt_status_topic` can never be echoed: it is done once
+/// published, not failed (and resent by flows) after the confirm timeout.
+#[tokio::test]
+async fn tilt_without_tilt_status_is_accepted_once_published() {
+    let (hub, mut publisher) = hub_with_timeout(5_000);
+    let id = feed_generic(
+        &hub,
+        "cover",
+        serde_json::json!({"name": "Blind", "unique_id": "u1", "state_topic": "b/s",
+                           "command_topic": "b/set", "tilt_command_topic": "b/tilt"}),
+    );
+    let mut events = hub.subscribe();
+    for cmd in [
+        Command::SetTilt { percent: 40 },
+        Command::OpenTilt,
+        Command::CloseTilt,
+    ] {
+        let started = std::time::Instant::now();
+        let (response, sends) = hub
+            .send_command_retrying(&id, cmd.clone(), 3)
+            .await
+            .expect("accepted");
+        assert!(response.accepted, "{cmd:?}: {response:?}");
+        assert_eq!(response.reason, None);
+        assert_eq!(response.state, None);
+        assert_eq!(sends, 1, "{cmd:?} sent once");
+        assert!(started.elapsed() < Duration::from_secs(1), "{cmd:?}");
+        assert_eq!(publisher.try_recv().expect("published").topic, "b/tilt");
+    }
+    while let Ok(event) = events.try_recv() {
+        assert!(!matches!(event, WsEvent::CommandFailed { .. }), "{event:?}");
+    }
+}
+
+/// A cover that reports its tilt still waits for that report.
+#[tokio::test]
+async fn tilt_with_tilt_status_waits_for_echo() {
+    let (hub, _publisher) = hub();
+    let id = feed_generic(
+        &hub,
+        "cover",
+        serde_json::json!({"name": "Blind", "unique_id": "u1", "command_topic": "b/set",
+                           "tilt_command_topic": "b/tilt", "tilt_status_topic": "b/tilt/state"}),
+    );
+    let response = hub
+        .send_command(&id, Command::SetTilt { percent: 40 })
+        .await
+        .expect("mapped");
+    assert!(!response.accepted, "{response:?}");
+}
+
 fn secret_text_config() -> serde_json::Value {
     serde_json::json!({"name": "Code", "unique_id": "u1", "mode": "password",
                        "state_topic": "t/s", "command_topic": "t/set"})
@@ -2468,6 +2519,79 @@ async fn light_command_counts_one() {
         .await
         .expect("published");
     assert_eq!(hub.commands_sent(), 1);
+}
+
+/// A venetian blind `n` with a tilt, reporting it on `b{n}/tilt/state` when `reports_tilt`.
+fn feed_tilt_cover(hub: &Hub, n: u8, reports_tilt: bool) -> String {
+    let mut config = serde_json::json!({"name": format!("Blind {n}"), "unique_id": format!("blind{n}"),
+                                        "command_topic": format!("b{n}/set"),
+                                        "tilt_command_topic": format!("b{n}/tilt")});
+    if reports_tilt {
+        config["tilt_status_topic"] = format!("b{n}/tilt/state").into();
+    }
+    hub.ingest(
+        &format!("nidoo/cover/blind{n}/cover/config"),
+        config.to_string().as_bytes(),
+    );
+    hub.snapshot()
+        .entities
+        .into_iter()
+        .find(|e| e.id.starts_with(&format!("blind{n}")))
+        .expect("cover entity")
+        .id
+}
+
+fn blinds_group(members: Vec<String>) -> nidoo_api::GroupSpec {
+    nidoo_api::GroupSpec {
+        kind: Kind::Cover,
+        name: "Blinds".to_owned(),
+        members,
+        hide_members: true,
+    }
+}
+
+/// A group tilt does not wait on the members that never report their tilt.
+#[tokio::test]
+async fn group_tilt_does_not_wait_on_members_without_tilt_status() {
+    let (hub, mut rx) = groups_hub();
+    let quiet = vec![
+        feed_tilt_cover(&hub, 1, false),
+        feed_tilt_cover(&hub, 2, false),
+    ];
+    hub.set_group("blinds", blinds_group(quiet))
+        .await
+        .expect("created");
+    drain(&mut rx);
+    let started = std::time::Instant::now();
+    let (response, sends) = hub
+        .send_command_retrying("group_blinds", Command::SetTilt { percent: 40 }, 3)
+        .await
+        .expect("accepted");
+    assert!(response.accepted, "{response:?}");
+    assert_eq!(sends, 1);
+    assert!(started.elapsed() < Duration::from_secs(1));
+    let topics: Vec<String> = drain(&mut rx).into_iter().map(|p| p.topic).collect();
+    assert!(topics.contains(&"b1/tilt".to_owned()), "{topics:?}");
+    assert!(topics.contains(&"b2/tilt".to_owned()), "{topics:?}");
+
+    // A member that reports its tilt is still waited for, and named alone when silent.
+    let reporting = feed_tilt_cover(&hub, 3, true);
+    let quiet = feed_tilt_cover(&hub, 4, false);
+    hub.set_group(
+        "mixed",
+        blinds_group(vec![quiet.clone(), reporting.clone()]),
+    )
+    .await
+    .expect("created");
+    drain(&mut rx);
+    let response = hub
+        .send_command("group_mixed", Command::OpenTilt)
+        .await
+        .expect("a response");
+    assert!(!response.accepted, "{response:?}");
+    let reason = response.reason.expect("reason");
+    assert!(reason.contains(&reporting), "{reason}");
+    assert!(!reason.contains(&quiet), "{reason}");
 }
 
 #[tokio::test]

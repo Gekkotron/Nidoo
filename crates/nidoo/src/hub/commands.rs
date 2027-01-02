@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use nidoo_api::{CommandResponse, ConnectionStatus, WsEvent, mask_secret};
 use nidoo_core::command::{Publish, echo_confirms, map_command};
-use nidoo_core::model::{Availability, Command, Kind};
+use nidoo_core::model::{Availability, Command, Entity, Kind};
 use nidoo_core::types::command::expects_echo;
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::Instant;
@@ -24,13 +24,31 @@ pub(super) enum Sent {
     NoEcho(String),
 }
 
+/// Whether `cmd` sent to `entity` is done once published, because nothing will ever report
+/// it: a button press, a generic control with no state topic to echo on (a press, a scene),
+/// or a tilt on a cover that does not report its tilt (no `tilt_status_topic`).
+pub(super) fn no_echo_expected(entity: &Entity, cmd: &Command) -> bool {
+    match cmd {
+        Command::Press => entity.kind == Kind::Button,
+        Command::Control { control, .. } if entity.kind == Kind::Generic => {
+            nidoo_core::types::type_def(&entity.component)
+                .is_some_and(|def| !expects_echo(def, entity, control))
+        }
+        Command::SetTilt { .. } | Command::OpenTilt | Command::CloseTilt => {
+            entity.kind == Kind::Cover && entity.bindings.config.get("tilt_status_topic").is_none()
+        }
+        _ => false,
+    }
+}
+
 impl Hub {
     /// Maps `cmd`, publishes it and waits up to `confirm_timeout_ms` for the entity's value to
     /// change or for a report on one of its state topics (a no-op command is echoed
-    /// unchanged). A button press, or a generic control with no state to report, is accepted
-    /// once published. An availability message alone confirms nothing. An unknown or offline
-    /// entity is rejected before anything is published, and a broker link that is down is
-    /// [`HubError::Publish`] right away rather than a wait for an echo that cannot come.
+    /// unchanged). A button press, a generic control with no state to report, or a tilt on a
+    /// cover with no `tilt_status_topic`, is accepted once published. An availability message
+    /// alone confirms nothing. An unknown or offline entity is rejected before anything is
+    /// published, and a broker link that is down is [`HubError::Publish`] right away rather
+    /// than a wait for an echo that cannot come.
     pub async fn send_command(&self, id: &str, cmd: Command) -> Result<CommandResponse, HubError> {
         Ok(match self.send_once(id, cmd, &mut BTreeSet::new()).await? {
             Sent::Answered(response) => *response,
@@ -119,16 +137,7 @@ impl Hub {
             if state.availability == Availability::Offline {
                 return Err(HubError::Rejected("entity is offline".to_owned()));
             }
-            // A button press, or a generic control with no state topic to echo on (a press,
-            // a scene), is done once published: nothing will ever report it.
-            let no_echo_expected = match &cmd {
-                Command::Press => entity.kind == Kind::Button,
-                Command::Control { control, .. } if entity.kind == Kind::Generic => {
-                    nidoo_core::types::type_def(&entity.component)
-                        .is_some_and(|def| !expects_echo(def, entity, control))
-                }
-                _ => false,
-            };
+            let no_echo_expected = no_echo_expected(entity, &cmd);
             (
                 map_command(entity, &state, &cmd, reg.templates())?,
                 state.value,
