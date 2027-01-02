@@ -16,7 +16,7 @@ use nidoo::backup::db::{
 use nidoo_core::history::{AvailabilityRow, Rows, ValueRow};
 use nidoo_core::model::{Availability, StateValue};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 
 /// The tables a hub writes history to; each gets rows in the round trip.
 const HISTORY: [&str; 5] = [
@@ -48,7 +48,7 @@ fn availability_row(id: &str, at: i64, availability: Availability) -> Availabili
     }
 }
 
-async fn exec(pool: &PgPool, sql: &str) {
+async fn exec(pool: &PgPool, sql: &'static str) {
     sqlx::query(sql).execute(pool).await.unwrap();
 }
 
@@ -108,10 +108,10 @@ async fn fill(pool: &PgPool, db: &nidoo::history::db::Db) {
 
 /// Every table's rows in a stable order, as JSON.
 async fn contents(pool: &PgPool, table: &str) -> Value {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text), '[]'::jsonb) \
          FROM \"{table}\" x"
-    ))
+    )))
     .fetch_one(pool)
     .await
     .unwrap()
@@ -256,11 +256,11 @@ async fn sequences_move_past_restored_rows() {
         ("assist_turn", "id"),
     ] {
         let new = if key == "id" { "new" } else { "%new" };
-        let (fresh, restored): (i64, i64) = sqlx::query_as(&format!(
+        let (fresh, restored): (i64, i64) = sqlx::query_as(AssertSqlSafe(format!(
             "SELECT max(seq) FILTER (WHERE {key} LIKE $1),
                     max(seq) FILTER (WHERE {key} NOT LIKE $1)
              FROM {table}"
-        ))
+        )))
         .bind(new)
         .fetch_one(pb)
         .await

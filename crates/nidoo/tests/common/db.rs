@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use nidoo::history::db::Db;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
 use url::Url;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -20,15 +20,18 @@ pub struct TestDb {
 impl TestDb {
     pub async fn drop_db(self) {
         self.db.close().await;
-        let _ = sqlx::query(&format!(
+        let _ = sqlx::query(AssertSqlSafe(format!(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{}'",
             self.name
-        ))
+        )))
         .execute(&self.admin)
         .await;
-        let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS \"{}\"", self.name))
-            .execute(&self.admin)
-            .await;
+        let _ = sqlx::query(AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS \"{}\"",
+            self.name
+        )))
+        .execute(&self.admin)
+        .await;
         self.admin.close().await;
     }
 }
@@ -55,7 +58,7 @@ pub async fn fresh_empty_db() -> Option<TestDb> {
         .connect(&base_url)
         .await
         .ok()?;
-    sqlx::query(&format!("CREATE DATABASE \"{name}\""))
+    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
         .execute(&admin)
         .await
         .ok()?;
@@ -75,15 +78,16 @@ pub async fn fresh_empty_db() -> Option<TestDb> {
 /// `if_not_compressed` only checks first, so "already compressed" (42710) still means the chunk
 /// is compressed, which is all a test needs.
 pub async fn compress_chunks(pool: &PgPool, table: &str) -> usize {
-    let chunks: Vec<String> =
-        sqlx::query_scalar(&format!("SELECT c::text FROM show_chunks('{table}') c"))
-            .fetch_all(pool)
-            .await
-            .unwrap();
+    let chunks: Vec<String> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT c::text FROM show_chunks('{table}') c"
+    )))
+    .fetch_all(pool)
+    .await
+    .unwrap();
     for chunk in &chunks {
-        let compressed = sqlx::query(&format!(
+        let compressed = sqlx::query(AssertSqlSafe(format!(
             "SELECT compress_chunk('{chunk}'::regclass, if_not_compressed => true)"
-        ))
+        )))
         .execute(pool)
         .await;
         match compressed {

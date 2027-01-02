@@ -32,7 +32,7 @@ use nidoo_core::history::{Rows, ValueRow};
 use nidoo_core::model::StateValue;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use tokio::io::AsyncWriteExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -293,10 +293,10 @@ fn ftp_source(port: u16) -> Value {
 
 /// Every row of `table` in a stable order, as JSON.
 async fn contents(pool: &PgPool, table: &str) -> Value {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text), '[]'::jsonb) \
          FROM \"{table}\" x"
-    ))
+    )))
     .fetch_one(pool)
     .await
     .unwrap()
