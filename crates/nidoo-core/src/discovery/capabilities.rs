@@ -75,6 +75,7 @@ fn by_kind(kind: Kind, cfg: &Value) -> Capabilities {
         Kind::Light => light(cfg),
         Kind::Cover => Capabilities {
             position: cfg.get("set_position_topic").is_some_and(Value::is_string),
+            tilt: has_str(cfg, "tilt_command_topic"),
             open_close: has_str(cfg, "command_topic"),
             // Home Assistant turns Stop off when `payload_stop` is published as null.
             stop: has_str(cfg, "command_topic")

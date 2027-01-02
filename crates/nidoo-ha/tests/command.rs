@@ -261,3 +261,14 @@ fn vacuum_commands() {
     assert_eq!(call("ha_vacuum_robot/set", "clean_spot"), None);
     assert_eq!(call("ha_vacuum_robot/fan_speed/set", ""), None);
 }
+
+#[test]
+fn cover_tilt_becomes_set_cover_tilt_position() {
+    expect(
+        "ha_cover_shutter/tilt/set",
+        "35",
+        "cover",
+        "set_cover_tilt_position",
+        json!({"tilt_position": 35}),
+    );
+}

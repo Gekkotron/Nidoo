@@ -278,6 +278,9 @@ fn command_sentence(command: &Command, entity: &str, ctx: &Ctx) -> String {
         Command::SetPosition { position } => {
             t::set_to(lang, &e, &with_unit(position.to_string(), Some("%")))
         }
+        Command::SetTilt { percent } => t::set_tilt(lang, &e, *percent),
+        Command::OpenTilt => t::slats(lang, &e, true),
+        Command::CloseTilt => t::slats(lang, &e, false),
         Command::SetTemperature { temperature } => {
             t::set_to(lang, &e, &with_unit(number(lang, *temperature), Some("°C")))
         }

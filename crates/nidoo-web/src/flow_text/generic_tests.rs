@@ -389,3 +389,25 @@ fn a_step_with_no_rooms_reads_a_placeholder() {
     }));
     assert_eq!(sentence(&eco, &ctx), "Eco in rooms\u{2026} until 18:00");
 }
+
+#[test]
+fn tilt_command_sentences_name_the_slats() {
+    let entities = BTreeMap::new();
+    let ctx = ctx_of(&entities);
+    assert_eq!(
+        command_sentence(&Command::SetTilt { percent: 40 }, "Blind", &ctx),
+        "Tilt the slats of Blind to 40 %"
+    );
+    assert_eq!(
+        command_sentence(&Command::OpenTilt, "Blind", &ctx),
+        "Open the slats of Blind"
+    );
+    let fr = Ctx {
+        lang: crate::i18n::Lang::Fr,
+        ..ctx_of(&entities)
+    };
+    assert_eq!(
+        command_sentence(&Command::CloseTilt, "Store", &fr),
+        "Fermer les lames de Store"
+    );
+}

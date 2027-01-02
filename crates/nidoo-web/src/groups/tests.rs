@@ -57,6 +57,7 @@ fn with_cover(mut e: EntityView, state: Option<&str>, position: Option<u8>) -> E
     e.state.value = StateValue::Cover(CoverState {
         state: state.map(Into::into),
         position,
+        tilt: None,
     });
     e
 }

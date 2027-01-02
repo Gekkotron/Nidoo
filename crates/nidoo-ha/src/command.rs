@@ -66,6 +66,10 @@ pub fn command(
             data.insert("position".into(), json!(percent(word)?));
             "set_cover_position"
         }
+        ("cover", Some("tilt")) => {
+            data.insert("tilt_position".into(), json!(percent(word)?));
+            "set_cover_tilt_position"
+        }
         ("climate", Some("mode")) => {
             data.insert("hvac_mode".into(), json!(non_empty(word)?));
             "set_hvac_mode"

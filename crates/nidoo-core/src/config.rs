@@ -39,3 +39,11 @@ pub(crate) fn brightness_scale(config: &Value) -> f64 {
         .filter(|scale| *scale > 0.0)
         .unwrap_or(255.0)
 }
+
+/// A cover's device tilt range, `(tilt_min, tilt_max)`, defaulting to 0..=100.
+pub(crate) fn tilt_range(config: &Value) -> (f64, f64) {
+    (
+        config_f64(config, "tilt_min").unwrap_or(0.0),
+        config_f64(config, "tilt_max").unwrap_or(100.0),
+    )
+}

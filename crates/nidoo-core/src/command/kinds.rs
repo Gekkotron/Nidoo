@@ -289,6 +289,9 @@ fn cover(m: &Mapper<'_>) -> Result<Vec<Publish>, CommandError> {
         Command::Close => ("payload_close", "CLOSE"),
         Command::Stop => ("payload_stop", "STOP"),
         Command::SetPosition { position } => return cover_position(m, *position),
+        Command::SetTilt { percent } => return cover_tilt(m, *percent),
+        Command::OpenTilt => return tilt_value(m, "tilt_opened_value", 100.0),
+        Command::CloseTilt => return tilt_value(m, "tilt_closed_value", 0.0),
         _ => return Err(m.unsupported()),
     };
     let word = m.word(key, default);
@@ -312,6 +315,47 @@ fn cover_position(m: &Mapper<'_>, position: u8) -> Result<Vec<Publish>, CommandE
         "set_position_topic",
         Some("set_position_template"),
         &scaled.to_string(),
+        &extra,
+    )?])
+}
+
+/// The 0 ..= 100 tilt mapped onto `tilt_min..=tilt_max` (defaults 0..=100).
+fn cover_tilt(m: &Mapper<'_>, percent: u8) -> Result<Vec<Publish>, CommandError> {
+    in_range(f64::from(percent), Some(0.0), Some(100.0), "tilt")?;
+    let (min, max) = config::tilt_range(m.config);
+    let scaled = (min + f64::from(percent) / 100.0 * (max - min)).round() as i64;
+    tilt_publish(m, &scaled.to_string(), json!(percent))
+}
+
+/// A configured device tilt value, sent as it is. As in Home Assistant, the template sees it as
+/// both `value` and `tilt_position`.
+fn tilt_value(m: &Mapper<'_>, key: &str, default: f64) -> Result<Vec<Publish>, CommandError> {
+    let value = config::config_f64(m.config, key).unwrap_or(default);
+    // A whole number is sent without its ".0".
+    let extra = if value.fract() == 0.0 {
+        json!(value as i64)
+    } else {
+        json!(value)
+    };
+    tilt_publish(m, &value.to_string(), extra)
+}
+
+/// `payload` on `tilt_command_topic`, through `tilt_command_template` when present.
+fn tilt_publish(
+    m: &Mapper<'_>,
+    payload: &str,
+    tilt_position: Value,
+) -> Result<Vec<Publish>, CommandError> {
+    let (min, max) = config::tilt_range(m.config);
+    let extra = [
+        ("tilt_position", tilt_position),
+        ("tilt_min", json!(min)),
+        ("tilt_max", json!(max)),
+    ];
+    Ok(vec![m.publish(
+        "tilt_command_topic",
+        Some("tilt_command_template"),
+        payload,
         &extra,
     )?])
 }
