@@ -336,13 +336,14 @@ fn ntfy_candidate(old: &NtfyConfig, input: NtfyInput) -> Result<NtfyConfig, ApiE
     if url.is_some() == topic.is_empty() {
         return Err(unprocessable("Enter both the ntfy server and the topic"));
     }
-    if let Some(url) = &url {
+    // With no token stored there is nothing a new server could collect (ntfy.sh needs none).
+    if let (Some(url), true) = (&url, old.token.is_some()) {
         let old_address = old.url.as_deref().map(address_of);
         secret::require_for_new_address(
             old_address.as_deref(),
             &address_of(url),
             &input.token,
-            old.token.is_some(),
+            true,
         )
         .map_err(|_| unprocessable("Enter the ntfy token for the new address"))?;
     }
@@ -714,6 +715,21 @@ mod tests {
             merged(body, &ntfy_set()).unwrap_err(),
             "Enter the ntfy token for the new address"
         );
+    }
+
+    #[test]
+    fn a_tokenless_ntfy_server_can_move() {
+        let first = json!({"ntfy": {"url": "https://ntfy.sh", "topic": "house"}});
+        let stored = merged(first, &Sections::default()).unwrap();
+        // The form posts an empty token, which keeps.
+        let body = json!({"ntfy": {"url": "https://elsewhere.example", "topic": "house",
+                                   "token": ""}});
+        let moved = merged(body, &stored).unwrap();
+        assert_eq!(
+            moved.push.ntfy.url.as_deref(),
+            Some("https://elsewhere.example")
+        );
+        assert_eq!(moved.push.ntfy.token, None);
     }
 
     #[test]
